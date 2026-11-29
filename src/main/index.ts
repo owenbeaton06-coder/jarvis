@@ -184,7 +184,7 @@ async function selfTest(): Promise<void> {
     const vad = await Vad.create(paths.models)
     report.vadSpeechHops = (await vad.push(pcm)).filter((p) => p > 0.5).length
     await vad.release()
-    const stt = await LocalWhisper.create(paths.models)
+    const stt = await LocalWhisper.create(paths.models, 'small.en')
     const t0 = Date.now()
     report.transcript = await stt.transcribe(pcm)
     report.sttMs = Date.now() - t0

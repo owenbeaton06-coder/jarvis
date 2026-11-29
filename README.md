@@ -1,10 +1,15 @@
-# J.A.R.V.I.S.
+# J.A.R.V.I.S. 2.0
 
 *Just A Rather Very Intelligent System*: a personal AI operating system for macOS.
 
-JARVIS is a desktop app with a cinematic HUD. It listens for "Hey JARVIS", talks back in a natural voice, and remembers what matters to you. It also does real work on your Mac: your calendar and reminders, tasks, notes, web research with citations, opening apps and your dev environment, reading documents, and approved terminal commands.
+JARVIS is a desktop app with a cinematic HUD. You talk to it with "Hey JARVIS", and it answers in a natural voice. It remembers what matters to you and does real work on your Mac:
 
-Voice runs entirely on-device by default: wake word, speech recognition and speech synthesis. Only the text of your requests goes to the AI provider you configure.
+- **Planning:** calendar, reminders, tasks and notes.
+- **Research:** web research and reports with citations, plus document and image analysis.
+- **Desktop control:** apps, files, Spotlight search, scripts and media.
+- **Awareness:** live system diagnostics and a daily briefing.
+
+Voice runs on-device by default: wake word, speech recognition and speech synthesis. Only the text of your requests goes to the AI provider you choose.
 
 ---
 
@@ -14,200 +19,252 @@ Requirements: an Apple Silicon Mac on macOS 14 or later, Node.js 20.19 or later,
 
 ```bash
 cd ~/Projects/jarvis
-npm run setup        # npm install + download voice models (~150 MB) + build the macOS helper
-npm run dev          # launch in development mode
+npm run setup        # install + download voice models (~650 MB) + build the macOS helper
+npm run dev          # run from source
+npm run dist         # or build dist/mac-arm64/JARVIS.app (+ a .dmg)
 ```
 
-Or build the app and run it like any other Mac app:
+To run the built app like any other Mac app, copy it into Applications:
 
 ```bash
-npm run dist                          # builds dist/JARVIS-0.1.0-arm64.dmg and dist/mac-arm64/JARVIS.app
 cp -R dist/mac-arm64/JARVIS.app ~/Applications/
 ```
 
-Once it is in Applications, turn on **Settings → General → Launch at login** and it will be waiting when you turn on your Mac. **⌥Space** summons it from anywhere and starts listening. You can change the shortcut in Settings.
+Then turn on **Settings → System → Launch at login**. **⌥Space** summons JARVIS from anywhere and starts listening.
 
-### First launch: connect your credentials
+### Connect your credentials
 
-JARVIS opens **Settings → AI Provider** automatically until a provider is configured.
+Until an AI provider is connected and verified, JARVIS shows one persistent banner in Comms and opens **Settings → AI Providers**. It does not repeat errors.
 
 | What | Needed for | Where to get it | Where it goes |
 | --- | --- | --- | --- |
-| **Anthropic API key** (required) | All conversation and reasoning | [console.anthropic.com](https://console.anthropic.com/settings/keys) → API Keys (pay-as-you-go) | Settings → AI Provider |
-| **Tavily API key** | Web research, "research this company", world news queries | [app.tavily.com](https://app.tavily.com) (free: 1,000 searches/month) | Settings → Integrations |
-| Your **location** | Weather | No key; Open-Meteo is free | Settings → General |
-| **Calendar & Reminders access** | Schedule, events, "remind me…" | macOS permission prompt | Click **Grant calendar access** in the Agenda panel |
-| **Microphone access** | Voice | macOS permission prompt | Appears the first time the mic turns on |
-| OpenAI key (optional) | OpenAI/GPT as the brain, OpenAI voices, cloud transcription | [platform.openai.com](https://platform.openai.com/api-keys) | Settings → AI Provider / Voice |
-| ElevenLabs key (optional) | Premium cloud voice | [elevenlabs.io](https://elevenlabs.io/app/settings/api-keys) | Settings → Voice |
+| **Anthropic API key** (recommended), or an **OpenAI key**, or a **custom** OpenAI-compatible endpoint such as Ollama | All conversation and reasoning | [console.anthropic.com](https://console.anthropic.com/settings/keys) (add credit under Billing) · [platform.openai.com](https://platform.openai.com/api-keys) | Settings → AI Providers |
+| **Tavily API key** | Web, news and company research | [app.tavily.com](https://app.tavily.com) (free: 1,000 searches/month) | Settings → System → Integrations |
+| **Location** | Weather and local time | No key needed (Open-Meteo) | Settings → System |
+| **Calendar & Reminders access** | Schedule, events, "remind me…" | macOS prompt | Agenda panel → **Grant calendar access** |
+| **Microphone access** | Voice | macOS prompt | Shown the first time the mic turns on, or via Settings → Voice |
+| ElevenLabs or OpenAI key (optional) | Cloud voices | elevenlabs.io / platform.openai.com | Settings → Voice |
 
-Keys are encrypted with Electron `safeStorage`, which is backed by the macOS Keychain. They never reach the UI process, logs, or the AI model. Settings only ever shows "stored (ends 1a2b)".
+How keys and connection status are handled:
 
-Use **Test connection** in Settings → AI Provider to confirm the key works.
-
-**Calendar accounts:** JARVIS reads macOS Calendar, so any Google, iCloud or Exchange calendar you add in *System Settings → Internet Accounts* is included automatically. You already have a *Google Calendar* app installed; adding the same Google account to macOS Calendar makes it visible to JARVIS.
-
-**Better voice:** The default voice is "Daniel" (British English). For a noticeably more natural voice, open *System Settings → Accessibility → Spoken Content → System Voice → Manage Voices*. Download an **Enhanced** or **Premium** English voice there, then pick it in Settings → Voice.
+- **Storage:** keys are encrypted with Electron `safeStorage`, which is backed by the macOS Keychain.
+- **Isolation:** keys never reach the interface, logs, the AI model, or child processes.
+- **Verification:** after you save a key, JARVIS checks it with a real API call (credentials plus model access).
+- **Status:** the AI status chip turns **online** only after that call succeeds. **Test connection** also generates a short reply to prove the model works end to end.
 
 ---
 
-## Using JARVIS
+## Operating modes
 
-Say **"Hey JARVIS"**, click the reactor or the mic, press ⌥Space, or type in the Comms panel.
+The selector at the top switches the whole interface:
+
+| Mode | Look | What changes |
+| --- | --- | --- |
+| **Standby** | Cyan. Core, diagnostics, agenda, Intelligence Centre, Comms | General assistance. Terminal and file-moving tools are not offered. |
+| **Voice** | Full-size core with live captions | A hands-free conversation. The mic turns on, every reply is spoken, follow-ups need no wake word, and replies are short with no markdown. Reasoning effort is set to low. |
+| **Intelligence** | Electric blue. Intel workspace takes the center | Research mode: several searches, primary sources, comparison tables, cited reports. Reasoning effort is set to high. |
+| **Command** | Amber. Command console with authorization queue, live operations feed, scripts and capabilities | Unlocks computer-changing operations: terminal, registered scripts, moving files, Trash. Each still requires your approval. |
+
+## Talking to JARVIS
 
 | You say | What happens |
 | --- | --- |
-| "Hey JARVIS." | It greets you by time of day and listens for your request. |
+| "Hey JARVIS." | It greets you by time of day, then listens for your request. |
 | "Hey JARVIS, good morning." | It greets you and offers a briefing. |
-| "How does my day look?" / "Brief me." | `daily_briefing` reports the date, weather, today's events, reminders due, top tasks and headlines. |
-| "What's on my schedule today?" | It reads macOS Calendar. |
-| "Research Anthropic." | It runs several Tavily searches, reads pages and gives an answer with [1][2] citations. |
-| "What's happening in the world today?" | It reads headlines from your RSS feeds plus a news search. |
-| "Open my development environment." | It opens your editor (Cursor by default) on the project set in Settings → Desktop. |
-| "Remember that I take my coffee black." | It saves a long-term memory that you can view, edit and delete in Operations → Memory. |
-| "Create a reminder for tomorrow at nine to call Pepper." | It creates a macOS Reminders item with an alert, which syncs to your iPhone and Watch. |
-| "Summarize this document." | It opens a file picker. You can also drag a PDF, Word, Pages, text or code file onto the window. |
-| "Add a high-priority task to…", "Mark it done." | It updates the task manager. |
-| "How are we looking?" | It reads live system diagnostics. |
+| "Brief me." | It speaks a summary and opens the **briefing panel**: date and time, weather, calendar, tasks due, reminders, headlines, and alerts such as low battery, a full disk, overdue tasks or pending approvals. A section without its integration shows as *unavailable*, with the fix. |
+| "Research Anthropic." / Intel → Company | It writes a company brief with a facts table and numbered sources, saved as a report. |
+| "Open my development environment." | It opens your editor on the project folder set in Settings → System. |
+| "Remember that I take my coffee black." | It saves a long-term memory, which you can edit in Memory. |
+| "Create a reminder for tomorrow at nine to call Pepper." | It creates a macOS Reminders item, which syncs to your iPhone and Watch. |
+| Drop a PDF, Word file or image into Comms, then "Analyze this document." | It reads documents as text and gives images to the model as vision input. |
+| "What's happening with my system?" | It reports live diagnostics: CPU, memory, storage, battery, network and open applications. |
+| "Find the Q3 budget spreadsheet." | It runs a Spotlight search, scoped to your allowed folders or asking first. |
+| "Pause Spotify." / "Set the volume to 30." | It controls media and system volume. |
 
-**Conversation flow:**
+Interrupting and approving:
 
-- **Follow-ups:** after JARVIS answers, it listens about five more seconds for a follow-up, with no wake word needed. You can turn this off in Settings → Voice.
-- **Interrupting:** say "Hey JARVIS", press Esc, or click Stop to cut JARVIS off mid-sentence.
-- **Approvals:** when something needs your permission, a card shows the exact command or effect. Click **Authorize** or **Deny**, or just say "yes" or "no".
+- **To interrupt,** say "Hey JARVIS", click the core, press Esc, or click Stop.
+- **To answer an approval card,** click Authorize or Deny, or say "yes" or "no".
 
 ---
 
-## What's real, what's tested, and what isn't
+## Final report
 
-Everything shown on screen comes from a real integration. There are no mock widgets or canned AI replies. When a source isn't configured, its panel says so and links to the setting.
+**Status key:**
 
-### Automated tests
+- ✅ **Implemented and tested:** automated tests, or verified against the real system.
+- 🟡 **Implemented, partially verified:** works, but part of it can't be tested without your input.
+- 🔑 **Awaiting credentials or permission:** implemented, but untestable until you add a key or grant access.
 
-| Suite | Command | What it checks |
+### 1. Fixes
+
+| Requirement | Status | Evidence |
 | --- | --- | --- |
-| Unit and integration | `npm test` | 51 tests. Database and full-text search, the key vault, the orchestrator tool loop with a scripted model, permission tiers, approve and deny, destructive-command detection, history repair, live Open-Meteo, RSS, system metrics, PDF extraction, macOS speech synthesis, and the **voice pipeline on real models with synthesized speech**. |
-| End-to-end, real Electron app | `npm run test:e2e` | 7 tests. Boot, key storage that never exposes plaintext to the UI, a rejected-key error from the live Anthropic API, tasks UI, memory create/search/edit/delete, the permissions screen. |
-| Live Claude | `ANTHROPIC_API_KEY=… npm run test:live` | Real tool use (add and complete a task), memory recalled across sessions, the utility model. **Skipped until you supply a key; not yet run.** |
-| Packaged-app self-test | `npm run selftest` | Inside the built `.app`, speech goes through the wake word and Whisper. The last run scored 0.999 and transcribed exactly in 435 ms. |
-| Wake-word benchmark | `npm run test:bench` | Detection and false-accept rates across 10 voices (see below). |
+| Repeated API-key errors replaced by one persistent banner | ✅ | End-to-end test: three sends produce one banner, zero error bubbles and zero stored messages, and the unsent text is restored. |
+| Real connection testing; never "online" without a verified call | ✅ | Unit and end-to-end tests against the live Anthropic API: a rejected key shows as `error`, an unreachable endpoint as `offline`, and a missing key as `unconfigured`. |
+| Anthropic, OpenAI and custom providers; model lists from the API | ✅ / 🔑 | Code paths and error handling are tested. A successful conversation needs your key. |
+| Keys in OS credential storage, never in frontend code | ✅ | Tests confirm the stored database never contains plaintext and the renderer never receives a key. |
+| Consistent status indicators | ✅ | Battery reads from `pmset` everywhere (tested to match the menu bar). AI, mic, wake and network chips each have one source. |
 
-### Voice results
+### 2. Core
 
-The wake word was measured, not assumed. These results come from synthesized speech using macOS voices, not live microphones.
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Rings, geometry, particles, waveforms, energy glow, transitions | ✅ | One canvas with an intensity setting. Low intensity runs at 30 fps with no particles. |
+| Six states | ✅ | Standby, listening, processing, speaking, executing and error each have a distinct look. Executing appears while an approved non-read action runs. Error shows briefly on failure. |
+| Audio-reactive | ✅ | Listening draws the real microphone waveform from the audio worklet. Speaking draws the real playback waveform from the audio analyser. |
 
-<!-- WAKE_BENCH -->
+### 3. Voice
 
-The voice pipeline tests feed audio through the real wake-word, voice-activity and Whisper models. They confirm these flows:
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| "Hey JARVIS" wake word, on-device | ✅ | openWakeWord, then Whisper confirms it heard "Jarvis". Benchmark below. |
+| Speech-to-text | ✅ | Whisper small.en is the new default (see the benchmark). Your real-microphone transcripts on base.en were poor, which prompted the upgrade. |
+| Text-to-speech, voice selection, speed | ✅ | macOS voices, plus OpenAI and ElevenLabs 🔑. If a cloud voice fails, JARVIS falls back to the macOS voice. |
+| Continuous conversation, interruptible, voice activity detection | ✅ | Eight voice-flow tests on real models with synthesized speech. |
+| Microphone permission handling and device selection | ✅ / 🟡 | The permission status and System Settings link work. Device switching is implemented, but only the default input was available to test. |
+| Turning off the mic and the wake word | ✅ | The top bar, center stage and Settings all control them, and the status reflects the real engine state. |
 
-- **"Hey JARVIS, &lt;command&gt;" in one breath** submits the command without the wake phrase.
-- **A bare "Hey JARVIS"** gets a greeting, then JARVIS captures the follow-up.
-- **"Hey Travis"** is rejected.
-- **Ordinary speech** does not wake it.
-- **Barge-in** stops playback.
-- **Continuous follow-ups** work without the wake word.
-- **Spoken "yes"** approves a pending action.
+### 4. Comms panel
 
-### Not yet verified: please check on first run
+| Requirement | Status |
+| --- | --- |
+| Streaming replies, typing indicator, activity line, timestamps, markdown, code, tables, clickable [n] citations | ✅ (verified by rendering) / 🔑 (streaming needs a key) |
+| Sessions (switch, rename, delete), copy, regenerate, stop | ✅ (regenerate and stop are unit-tested; the UI is verified) |
+| File attachments, image uploads (vision), document analysis | ✅ for extraction and message construction; 🔑 for the model's answer |
+| Voice message input | ✅ (the mic button is push-to-talk; the reply is sent when you pause) |
 
-- **A live Claude conversation.** No Anthropic key was available while building. Error handling against the real API is verified, and a rejected key shows a clean message. Add your key, use **Test connection**, then run `npm run test:live`.
-- **Tavily research.** It is implemented against the documented API but has not been called with a key yet.
-- **Calendar and Reminders reads and writes.** The Swift EventKit helper compiles and reports permission status. The read and create paths run only after you grant access, which requires your click on the macOS prompt.
-- **A real microphone, room acoustics and your own voice.** Every voice test uses synthesized speech. Real-world accuracy, especially with background noise or music, may differ. If JARVIS wakes too easily, raise **Wake sensitivity**. If it misses you, lower it.
-- **OpenAI and ElevenLabs voices and OpenAI transcription.** These are implemented but untested without keys. If a cloud voice fails, JARVIS falls back to the macOS voice automatically.
+### 5. Intelligence Centre
 
-### Known limitations
+| Tab | Status |
+| --- | --- |
+| **Tasks:** priorities, deadlines, lists, search, filters (due today, overdue, done), voice creation through JARVIS | ✅ (unit and end-to-end tests) |
+| **Notes:** categories, editing, search, preview, "Save to notes" from replies and reports | ✅ |
+| **Memory:** search, categories and preferences, edit, delete, automatic learning with review | ✅ (extraction needs a key 🔑) |
+| **Intel:** research, news, company, compare and document reports with sources, run in the background, saved and exportable to Notes | ✅ for the runner, storage and UI (unit-tested with a scripted model); 🔑 for live output (Tavily and AI keys) |
+| **Activity:** full audit trail, status filters, expandable details, CSV export | ✅ |
 
-- **Desktop control is limited to its tools.** JARVIS opens apps, files, URLs and your editor, and runs approved shell commands. It does not click around inside other apps' interfaces.
-- **The wake-word model license** is CC BY-NC-SA 4.0 for the openWakeWord "hey jarvis" model. That is fine for personal use, but not for selling.
-- **Voice latency.** After you stop talking, about 0.8 s of silence ends your turn, then local transcription takes roughly 0.4–0.8 s, then Claude responds. Speech starts as soon as the first sentence arrives. Set Effort to *low* for snappier voice replies.
-- **The Electron name in permissions.** When running from source (`npm run dev`), macOS permission prompts and System Settings list the app as **Electron**. The packaged app is listed as **JARVIS**.
+### 6. Computer control
+
+Every action passes through the permission manager, which you can configure per capability in Settings → System. Every action is written to the activity log.
+
+| Capability | Status |
+| --- | --- |
+| Open apps, websites, Finder reveal, dev environment | ✅ |
+| Read selected files: PDF, Word, Pages, RTF, text, code | ✅ |
+| Create documents | ✅ |
+| Spotlight file search | ✅ |
+| Move files and move to Trash. Command mode only, always asks. | ✅ |
+| Registered scripts. Command mode only, asks by default. | ✅ |
+| Terminal commands. Command mode only, always asks, destructive patterns flagged. | ✅ |
+| Running applications through NSWorkspace | ✅ |
+| System volume | ✅ |
+| Music and Spotify control. macOS asks once for Automation permission. | 🟡 |
+
+There are no messaging, purchase or software-install tools. Install commands typed into the terminal are flagged and need approval.
+
+### 7. Diagnostics
+
+| Metric | Status |
+| --- | --- |
+| CPU, RAM used and available, storage, battery and power source, network throughput and status, running applications, uptime, busiest processes | ✅ (live) |
+| History charts for CPU, memory and network | ✅ (live) |
+
+- **Unavailable metrics:** shown as "unavailable", never estimated.
+- **Wi-Fi name:** macOS withholds it without Location permission, so it is shown as unavailable rather than "REDACTED".
+
+### 8–11. Modes, briefing, settings, visuals
+
+| Requirement | Status |
+| --- | --- |
+| Four modes with distinct visuals, tool sets and effort | ✅ (unit and end-to-end tests) |
+| Briefing panel with real sources and explicit unavailable sections | ✅ (end-to-end test). Calendar and Reminders sections 🔑 until you grant access. |
+| Settings sections | ✅ Providers, Voice, System, Memory, Appearance |
+| Setting areas covered | ✅ Permissions, integrations, scripts, notifications, retention, personalization, themes (Arc lab, Mark armor, Stealth), accents, animation intensity |
+| Native notifications | 🟡 Due tasks, low battery, replies while hidden, failed actions. Implemented, but not observed live in this session. |
+
+### Measured voice results
+
+These are on synthesized speech using macOS voices.
+
+**Wake word** (`npm run test:bench`, 10 macOS voices, normal and quiet speech, Whisper base.en verification):
+
+| | Wake model alone | With Whisper verification |
+| --- | --- | --- |
+| "Hey JARVIS" detected | 74 / 80 (92.5%) | 70 / 80 (87.5%) |
+| False wakes on 160 other sentences | 3 (all "Hey Travis") | **0** |
+
+Most misses were "Hey, Jarvis" said with a pause. Verification now uses small.en, which should confirm more real wakes than base.en did. That rerun has not been measured yet: it stalled because the GPU was busy with the running app.
+
+**Speech recognition** (32 sentences across 4 voices, with and without background noise at about 10 dB):
+
+| Model | Clean error rate | Noisy error rate | Time per command (M4) |
+| --- | --- | --- | --- |
+| base.en (old default) | 3.4% | 14.8% | 0.1 s |
+| **small.en (new default)** | 3.7% | **5.0%** | 0.3 s |
+| large-v3-turbo ("Maximum") | 2.8% | 4.9% | 1.6–1.8 s |
+
+
+### Not yet verified, and how to check
+
+1. **A live conversation.**
+   - Add an Anthropic key and click **Test connection**.
+   - Then run `ANTHROPIC_API_KEY=… npm run test:live`. It runs real tool use and recalls a memory across sessions.
+2. **Research.** Add a Tavily key, then run Intel → Company → "Anthropic".
+3. **Calendar and Reminders.** Grant access, then say "Create a reminder for tomorrow at nine to test JARVIS" and check the Reminders app.
+4. **Your real voice in your room.** If JARVIS wakes too easily, raise Wake sensitivity. If it misses you, lower it. For the best accuracy, choose **Maximum** in Voice → Accuracy.
 
 ---
 
 ## Security model
 
-- **Explicit permissions.** Every capability is a tool with a risk tier, and you can change each one in Settings → Permissions:
-  - **Safe** (reading tasks, memory, weather, search) runs automatically.
-  - **Confirm** (creating events, opening apps, writing files) runs automatically by default and can be set to *Ask* or *Disable*.
-  - **Always ask** (terminal commands, moving files, moving to Trash) always shows an approval card. These can be disabled, but never set to run silently.
-- **Input-dependent escalation.**
-  - Reading a file outside the folders you allowed requires approval.
-  - Sensitive paths such as `~/.ssh`, `.env` files and keychains are flagged red.
-  - Overwriting a file always requires approval.
+- **Explicit permissions.** Each capability has a risk tier, and you can set each to Allow, Ask first or Disable:
+  - **Safe** capabilities run automatically.
+  - **Confirm** capabilities are configurable.
+  - **Always ask** capabilities can be disabled but never set to run silently.
+- **Command mode gating.** Terminal, scripts, moving files and moving to Trash are offered to the model only in Command mode.
+- **Path-aware escalation.**
+  - Files outside your allowed folders require approval.
+  - Sensitive paths are flagged: `~/.ssh`, `.env`, keychains and JARVIS's own data.
+  - Overwrites always ask.
 - **Shell safety.**
-  - Commands that delete, use `sudo`, redirect over files, pipe downloads into a shell, force-push, change system settings or contact other machines are highlighted red, with the reason shown.
-  - Child processes run with API keys and tokens scrubbed from their environment.
-- **Files are never permanently deleted.** `file_trash` uses the macOS Trash.
-- **No messaging, purchases or contacting third parties.** JARVIS has no tools for these, and its instructions forbid them.
-- **Activity log.** Operations → Activity records every tool call: arguments, result, status, and whether it was auto-approved or approved by you. Secrets are redacted.
-- **Window hardening.**
-  - The UI runs sandboxed with context isolation.
-  - The preload bridge exposes only a fixed allow-list of methods.
-  - A strict Content Security Policy is applied.
+  - Dangerous patterns are highlighted with reasons: `rm`, `sudo`, redirects, curl piped into a shell, force-push, installers, network tools.
+  - Child processes run with API keys and tokens removed from their environment.
+- **Files are never deleted permanently.** They go to the Trash.
+- **No outward actions.** There are no tools to send messages, buy things, or contact anyone.
+- **Hardened app shell.**
+  - The renderer is sandboxed with context isolation.
+  - IPC is limited to an allow-list.
+  - A strict Content Security Policy is applied in the packaged app.
   - Navigation is locked, and external links open in your browser.
-
----
 
 ## Architecture
 
 ```
-Renderer (React · TypeScript · Tailwind · Framer Motion)          Main process (Node/TypeScript)
-┌───────────────────────────────────────────────┐   typed IPC   ┌───────────────────────────────────────────────┐
-│ HUD: Arc reactor canvas (state + audio level) │ ◄───────────► │ Orchestrator: streaming tool loop, approvals,   │
-│ Comms · Agenda · Diagnostics · Operations     │   (RPC table   │   summaries, memory extraction                 │
-│ Settings · Approvals                          │   + events)    │ LLM providers: Anthropic | OpenAI-compatible   │
-│ Mic: AudioWorklet 16 kHz → main              │               │ Tools (35): memory, tasks, notes, web, news,   │
-│ Speaker: plays TTS clips (echo-cancelled)     │               │   weather, system, calendar, reminders, files, │
-└───────────────────────────────────────────────┘               │   apps, dev env, shell, briefing               │
-                                                                │ Voice: openWakeWord → Whisper verify → Silero │
-                                                                │   VAD → whisper.cpp STT → TTS (say/OpenAI/11L)│
-                                                                │ SQLite (Drizzle, FTS5) · Keychain vault        │
-                                                                │ jarvis-native (Swift: EventKit, PDFKit)        │
-                                                                └───────────────────────────────────────────────┘
+Renderer (React · Tailwind · Framer Motion)                 Main process (TypeScript)
+  Core canvas · Comms · Intelligence Centre      typed      ProviderManager (single status) → Anthropic | OpenAI | custom
+  Diagnostics · Agenda · Briefing · Settings  ◄──IPC──►     Orchestrator (streaming tool loop, approvals, memory)
+  Mic: AudioWorklet 16 kHz (+waveform)                      IntelService (background research → reports)
+  Speaker: TTS clips (echo-cancelled, analysed)             Tools (41) · permissions · activity log · notifier
+                                                            Voice: openWakeWord → Whisper verify → Silero VAD → Whisper STT → TTS
+                                                            SQLite (Drizzle, FTS5, migrations) · Keychain vault
+                                                            jarvis-native (Swift: EventKit, PDFKit, NSWorkspace)
 ```
 
-| Concern | Choice | Why |
-| --- | --- | --- |
-| Shell | Electron | Full Node access to the OS. There is no Rust toolchain on this machine, so Tauri was out. |
-| Real-time transport | Typed Electron IPC with an RPC table and pushed events | The same real-time streaming as WebSockets, without opening a network port. |
-| Database | SQLite through better-sqlite3 and Drizzle ORM, with FTS5 | The schema uses portable types such as ISO timestamps and JSON as text. Moving to PostgreSQL means swapping the Drizzle dialect and replacing the two FTS5 tables with `tsvector` indexes inside `src/main/db/repos/`. |
-| AI | `LLMProvider` interface. Claude is the default, using `claude-opus-5-5` with adaptive thinking and server-side refusal fallbacks. An OpenAI-compatible adapter covers OpenAI, Ollama, OpenRouter and Gemini. | Switch providers in Settings with no rebuild. |
-| Memory | Short-term: recent turns. Rolling summaries via `claude-haiku-5-5` past about 48 rows. Long-term: FTS-ranked memories injected each turn, with automatic extraction after conversations. | Searchable and manageable in the UI. |
-| Voice | Each stage sits behind an interface (`SpeechToText`, `TextToSpeech`) | Engines swap from Settings. |
+The plan and findings behind 2.0 are in [docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md).
 
-Prompt and caching notes:
+### Tests
 
-- The system prompt and tool list stay fixed for a conversation, so prompt caching works.
-- The current time, location and relevant memories are attached to each user turn instead.
-- Thinking blocks are replayed only within a turn's tool loop, which keeps history valid under Claude's preserved-thinking rules.
-
-### Project layout
-
-```
-src/main/        index.ts (lifecycle, window, tray, hotkey) · app.ts (composition root + RPC handlers)
-  db/            schema, migrations, repositories
-  llm/           provider interface, anthropic.ts, openaiCompat.ts, orchestrator.ts, prompts/jarvis.ts
-  memory/        summarizer, extractor
-  tools/         registry (risk tiers, approvals, activity log) · core · info · desktop
-  voice/         wakeWord.ts, stt.ts, tts.ts, speech.ts, controller.ts (conversation state machine)
-  integrations/  native (Swift bridge), tavily, weather, news, system
-src/preload/     the only bridge between UI and main
-src/renderer/    HUD, panels, settings, audio capture/playback, store
-native/          jarvis-native Swift helper (EventKit calendar/reminders, PDF text)
-scripts/         fetch-models, build-native, patch-electron-plist (dev permissions), make-icons
-tests/           unit · e2e (Playwright + Electron) · live (real Claude) · bench (wake word)
-```
-
-### Extending
-
-- **Add a tool.** Define it with `defineTool({ name, description, schema (zod), risk, describe, run })` in `src/main/tools/`, then register it in `app.ts`. It shows up in the model's tool list, the Permissions screen and the activity log automatically.
-- **Add a provider.** Implement `LLMProvider` (`run` with streaming and tool calls, plus `complete`).
-- **Add a voice engine.** Implement `TextToSpeech` or `SpeechToText`.
+| Command | What runs |
+| --- | --- |
+| `npm test` | Unit and integration tests, including the real voice models, live weather, RSS, system metrics and a live check that a bad key is rejected. |
+| `npm run test:e2e` | 10 end-to-end tests that drive the real Electron app. |
+| `npm run test:live` | Real Claude tests. Requires `ANTHROPIC_API_KEY`. |
+| `npm run test:bench` | Wake-word and speech-recognition benchmarks. |
+| `npm run selftest` | Checks the voice stack inside the packaged `.app`. |
 
 ### Troubleshooting
 
-- **`npm run dev` fails with `bad option: --remote-debugging-port`.** Your editor terminal sets `ELECTRON_RUN_AS_NODE`. The npm scripts already unset it, so run the npm scripts rather than invoking `electron` directly.
-- **Calendar shows "denied".** Open System Settings → Privacy & Security → Calendars and Reminders, enable JARVIS (or Electron when running from source), then restart.
-- **The microphone does nothing.** Open System Settings → Privacy & Security → Microphone. The top bar's **Mic** chip shows the voice engine's status and errors.
-- **Your data** lives in `~/Library/Application Support/JARVIS/jarvis.db`. Deleting that file resets JARVIS.
+- **`bad option: --remote-debugging-port`.** Your editor's terminal sets `ELECTRON_RUN_AS_NODE`. Use the npm scripts, which clear it.
+- **Calendar shows "denied".** Use the button in Settings → System to open Privacy & Security → Calendars and Reminders. Running from source, the app is listed as "Electron".
+- **Your data** lives in `~/Library/Application Support/JARVIS/jarvis.db`. Deleting the file resets JARVIS.

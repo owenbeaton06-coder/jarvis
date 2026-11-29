@@ -20,7 +20,7 @@ const NEG = [
 
 it('benchmark', async () => {
   const wake = await WakeWordDetector.create(MODELS)
-  const stt = await LocalWhisper.create(MODELS)
+  const stt = await LocalWhisper.create(MODELS, 'small.en')
   const score = async (pcm: Int16Array) => {
     await wake.reset()
     let best = 0

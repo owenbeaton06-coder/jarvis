@@ -69,6 +69,17 @@ function showWindow(): void {
   win.focus()
 }
 
+/** Summon JARVIS and start listening (global hotkey / tray). Starts the microphone if needed. */
+function talk(): void {
+  showWindow()
+  win?.webContents.send('event', { type: 'focus-input' })
+  const j = jarvis
+  if (!j || process.env.JARVIS_NO_MIC) return
+  j.startVoice()
+    .then(() => j.pushToTalk(true))
+    .catch(() => undefined) // status/error is surfaced in the UI via voice-status
+}
+
 function createTray(): void {
   const iconPath = join(app.isPackaged ? process.resourcesPath : join(__dirname, '..', '..', 'resources'), 'trayTemplate.png')
   const img = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
@@ -78,7 +89,7 @@ function createTray(): void {
   tray.setToolTip('J.A.R.V.I.S.')
   const menu = Menu.buildFromTemplate([
     { label: 'Show JARVIS', click: showWindow },
-    { label: 'Talk (push-to-talk)', click: () => (showWindow(), jarvis?.pushToTalk(true)) },
+    { label: 'Talk (push-to-talk)', click: talk },
     { type: 'separator' },
     { label: 'Quit JARVIS', click: () => ((quitting = true), app.quit()) }
   ])
@@ -121,11 +132,7 @@ app.whenReady().then(async () => {
   win = createWindow()
   jarvis.attach(win)
   createTray()
-  jarvis.registerHotkey(() => {
-    showWindow()
-    win?.webContents.send('event', { type: 'focus-input' })
-    jarvis?.pushToTalk(true)
-  })
+  jarvis.registerHotkey(talk)
   jarvis.applyLoginItem()
   app.on('activate', showWindow)
 })

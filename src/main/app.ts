@@ -297,10 +297,15 @@ export class JarvisApp {
   }
 
   applyLoginItem(): void {
-    if (process.platform === 'darwin' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: this.settings.launchAtLogin })
+    if (process.platform !== 'darwin' || !app.isPackaged) return
+    const want = this.settings.launchAtLogin
+    if (app.getLoginItemSettings().openAtLogin !== want) app.setLoginItemSettings({ openAtLogin: want })
   }
 
+  private hotkeyHandler: () => void = () => undefined
+
   registerHotkey(onTrigger: () => void): void {
+    this.hotkeyHandler = onTrigger
     globalShortcut.unregisterAll()
     const accel = this.settings.hotkey
     if (!accel) return
@@ -321,7 +326,7 @@ export class JarvisApp {
       'settings.update': (patch) => {
         const before = this.settings
         const next = r.settings.update(patch)
-        if (before.hotkey !== next.hotkey) this.registerHotkey(() => this.emit({ type: 'focus-input' }))
+        if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
         if (before.launchAtLogin !== next.launchAtLogin) this.applyLoginItem()
         if (this.voice && before.voice.wakeWordEnabled !== next.voice.wakeWordEnabled) this.setVoiceStatus({ wakeWord: next.voice.wakeWordEnabled ? 'ready' : 'disabled' })
         return next

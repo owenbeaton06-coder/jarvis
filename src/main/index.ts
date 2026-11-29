@@ -1,0 +1,186 @@
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { RPC_METHODS, type RpcMethod } from '@shared/api'
+import { JarvisApp, resolvePaths } from './app'
+
+app.setName('JARVIS')
+// Test/isolation hook: run against a separate data directory (used by the e2e suite).
+if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USER_DATA)
+let jarvis: JarvisApp | null = null
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+
+const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+
+function createWindow(): BrowserWindow {
+  const w = new BrowserWindow({
+    width: 1520,
+    height: 940,
+    minWidth: 1180,
+    minHeight: 760,
+    show: false,
+    backgroundColor: '#020509',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    title: 'J.A.R.V.I.S.',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+      backgroundThrottling: false // keep the wake-word audio pipeline running when unfocused
+    }
+  })
+  w.once('ready-to-show', () => w.show())
+  // External links open in the user's browser; the app window never navigates away.
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  w.webContents.on('will-navigate', (e, url) => {
+    const allowed = isDev ? url.startsWith(process.env.ELECTRON_RENDERER_URL!) : url.startsWith('file://')
+    if (!allowed) {
+      e.preventDefault()
+      if (/^https?:/.test(url)) void shell.openExternal(url)
+    }
+  })
+  w.on('close', (e) => {
+    // Closing the window hides JARVIS to the menu bar; Quit from the tray or ⌘Q exits.
+    if (!quitting && process.platform === 'darwin') {
+      e.preventDefault()
+      w.hide()
+    }
+  })
+  if (isDev) void w.loadURL(process.env.ELECTRON_RENDERER_URL!)
+  else void w.loadFile(join(__dirname, '../renderer/index.html'))
+  return w
+}
+
+function showWindow(): void {
+  if (!win || win.isDestroyed()) {
+    win = createWindow()
+    jarvis?.attach(win)
+  }
+  win.show()
+  win.focus()
+}
+
+function createTray(): void {
+  const iconPath = join(app.isPackaged ? process.resourcesPath : join(__dirname, '..', '..', 'resources'), 'trayTemplate.png')
+  const img = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
+  img.setTemplateImage(true)
+  tray = new Tray(img)
+  if (img.isEmpty()) tray.setTitle('J')
+  tray.setToolTip('J.A.R.V.I.S.')
+  const menu = Menu.buildFromTemplate([
+    { label: 'Show JARVIS', click: showWindow },
+    { label: 'Talk (push-to-talk)', click: () => (showWindow(), jarvis?.pushToTalk(true)) },
+    { type: 'separator' },
+    { label: 'Quit JARVIS', click: () => ((quitting = true), app.quit()) }
+  ])
+  tray.setContextMenu(menu)
+  tray.on('click', showWindow)
+}
+
+function lockDownSession(): void {
+  const ses = session.defaultSession
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'media')
+  if (!isDev) {
+    ses.webRequest.onHeadersReceived((details, cb) =>
+      cb({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': ["default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:"]
+        }
+      })
+    )
+  }
+}
+
+const single = app.requestSingleInstanceLock()
+if (!single) app.quit()
+app.on('second-instance', showWindow)
+
+app.whenReady().then(async () => {
+  if (process.env.JARVIS_SELFTEST) return selfTest()
+  lockDownSession()
+  jarvis = new JarvisApp(resolvePaths())
+  const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
+  const allowed = new Set<string>(RPC_METHODS)
+  ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {
+    if (!win || event.sender !== win.webContents) throw new Error('Unauthorized sender')
+    if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
+    return handlers[method as RpcMethod](...(Array.isArray(args) ? args : []))
+  })
+
+  win = createWindow()
+  jarvis.attach(win)
+  createTray()
+  jarvis.registerHotkey(() => {
+    showWindow()
+    win?.webContents.send('event', { type: 'focus-input' })
+    jarvis?.pushToTalk(true)
+  })
+  jarvis.applyLoginItem()
+  app.on('activate', showWindow)
+})
+
+app.on('before-quit', (e) => {
+  quitting = true
+  if (jarvis) {
+    e.preventDefault()
+    const j = jarvis
+    jarvis = null
+    void j.shutdown().finally(() => app.exit(0))
+  }
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+/**
+ * Headless check that the on-device voice stack and native helper work inside this build:
+ * synthesizes "Hey JARVIS, what's on my schedule today?" with macOS speech, runs it through
+ * wake word -> Whisper, and prints a JSON report.  Usage: JARVIS_SELFTEST=1 <app binary>
+ */
+async function selfTest(): Promise<void> {
+  const { WakeWordDetector } = await import('./voice/wakeWord')
+  const { LocalWhisper, Vad } = await import('./voice/stt')
+  const { MacSay } = await import('./voice/tts')
+  const { NativeBridge } = await import('./integrations/native')
+  const paths = resolvePaths()
+  const report: Record<string, unknown> = { packaged: app.isPackaged }
+  try {
+    const clip = await new MacSay('Samantha', 175).synthesize('Hey Jarvis, what is on my schedule today?')
+    // resample 22.05 kHz -> 16 kHz (linear) for the pipeline
+    const src = new Int16Array(clip.audio.buffer, clip.audio.byteOffset + 44, (clip.audio.length - 44) >> 1)
+    const n = Math.floor((src.length * 16000) / 22050)
+    const pcm = new Int16Array(n + 32000)
+    for (let i = 0; i < n; i++) pcm[16000 + i] = src[Math.min(src.length - 1, Math.round((i * 22050) / 16000))]
+    const wake = await WakeWordDetector.create(paths.models)
+    let best = 0
+    for (let i = 0; i < pcm.length; i += 1280) best = Math.max(best, await wake.process(pcm.subarray(i, i + 1280)))
+    report.wakeScore = Number(best.toFixed(3))
+    const vad = await Vad.create(paths.models)
+    report.vadSpeechHops = (await vad.push(pcm)).filter((p) => p > 0.5).length
+    await vad.release()
+    const stt = await LocalWhisper.create(paths.models)
+    const t0 = Date.now()
+    report.transcript = await stt.transcribe(pcm)
+    report.sttMs = Date.now() - t0
+    await stt.release()
+    report.native = await new NativeBridge(paths.nativeBin).access()
+    report.ok = best > 0.5 && /schedule/i.test(String(report.transcript))
+  } catch (e) {
+    report.ok = false
+    report.error = e instanceof Error ? e.stack : String(e)
+  }
+  process.stdout.write(`SELFTEST ${JSON.stringify(report)}\n`)
+  app.exit(report.ok ? 0 : 1)
+}

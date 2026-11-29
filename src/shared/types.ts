@@ -43,6 +43,9 @@ export interface Settings {
   devEnv: { app: string; path: string }
   allowedFolders: string[]
   appearance: { accent: 'cyan' | 'amber' | 'crimson'; reduceMotion: boolean }
+  micOnLaunch: boolean
+  launchAtLogin: boolean
+  hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
 }
 
 export interface SecretStatus {
@@ -179,6 +182,14 @@ export interface NewsItem {
   publishedAt: string | null
 }
 
+export interface VoiceStatus {
+  micOn: boolean
+  mode: 'off' | 'standby' | 'capturing' | 'transcribing' | 'responding'
+  wakeWord: 'ready' | 'disabled' | 'missing-model' | 'error'
+  stt: 'ready' | 'missing-model' | 'error' | 'loading'
+  error: string | null
+}
+
 export interface IntegrationStatus {
   calendar: 'granted' | 'denied' | 'unknown' | 'unavailable'
   reminders: 'granted' | 'denied' | 'unknown' | 'unavailable'
@@ -203,3 +214,8 @@ export type MainEvent =
   | { type: 'wake'; score: number }
   | { type: 'voice-error'; error: string }
   | { type: 'toast'; level: 'info' | 'warn' | 'error'; text: string }
+  | { type: 'tts-audio'; gen: number; seq: number; audio: Uint8Array; mime: string; text: string }
+  | { type: 'tts-final'; gen: number; count: number }
+  | { type: 'tts-stop' }
+  | { type: 'voice-status'; status: VoiceStatus }
+  | { type: 'focus-input' }

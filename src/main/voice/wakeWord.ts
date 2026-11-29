@@ -21,7 +21,7 @@ export class WakeWordDetector {
   private pending: number[] = [] // samples not yet forming a full chunk
   private melFrames: Float32Array[] = []
   private features: Float32Array[] = []
-  private warmup = 5
+  private warmup = FEATURE_FRAMES
   private cooldownUntil = 0
   private samplesSeen = 0
 
@@ -43,7 +43,7 @@ export class WakeWordDetector {
     const noise = new Float32Array(16000 * 4)
     for (let i = 0; i < noise.length; i++) noise[i] = Math.floor(Math.random() * 2000) - 1000
     this.features = await this.embedAll(await this.melspec(noise))
-    this.warmup = 5
+    this.warmup = FEATURE_FRAMES // ignore scores until the noise-initialised window has fully scrolled out
   }
 
   private async melspec(samples: Float32Array): Promise<Float32Array[]> {

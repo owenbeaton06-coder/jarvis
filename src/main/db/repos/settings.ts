@@ -33,7 +33,10 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   devEnv: { app: 'Cursor', path: '' },
   allowedFolders: [],
-  appearance: { accent: 'cyan', reduceMotion: false }
+  appearance: { accent: 'cyan', reduceMotion: false },
+  micOnLaunch: true,
+  launchAtLogin: false,
+  hotkey: 'Alt+Space'
 }
 
 function deepMerge<T>(base: T, patch: unknown): T {

@@ -18,6 +18,7 @@ import type {
   Settings,
   SystemSnapshot,
   Task,
+  VoiceStatus,
   Weather
 } from './types'
 
@@ -82,11 +83,14 @@ export interface Rpc {
   'voice.stopSpeaking': () => void
   'voice.speak': (text: string) => void
   'voice.voices': () => { name: string; locale: string; quality: string }[]
+  'voice.playback': (state: 'started' | 'finished', gen: number) => void
+  'voice.status': () => VoiceStatus
 
   'app.pickFolder': () => string | null
   'app.pickFile': () => string | null
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
+  'app.grantPath': (path: string) => string
 }
 
 export type RpcMethod = keyof Rpc
@@ -100,11 +104,13 @@ export const RPC_METHODS: RpcMethod[] = [
   'activity.list', 'tools.list',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices',
-  'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info'
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status',
+  'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath'
 ]
 
 export interface JarvisBridge {
   call<M extends RpcMethod>(method: M, ...args: Parameters<Rpc[M]>): Promise<Awaited<ReturnType<Rpc[M]>>>
   on(listener: (e: MainEvent) => void): () => void
+  /** Absolute path of a file the user dropped onto the window. */
+  pathForFile(file: File): string
 }

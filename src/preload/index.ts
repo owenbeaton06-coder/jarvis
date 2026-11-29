@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { RPC_METHODS, type JarvisBridge } from '../shared/api'
 import type { MainEvent } from '../shared/types'
 
@@ -13,7 +13,8 @@ const bridge: JarvisBridge = {
     const fn = (_e: IpcRendererEvent, payload: MainEvent) => listener(payload)
     ipcRenderer.on('event', fn)
     return () => ipcRenderer.removeListener('event', fn)
-  }
+  },
+  pathForFile: (file) => webUtils.getPathForFile(file)
 }
 
 contextBridge.exposeInMainWorld('jarvis', bridge)

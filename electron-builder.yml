@@ -1,0 +1,40 @@
+appId: com.jarvis.assistant
+productName: JARVIS
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asarUnpack:
+  - "**/*.node"
+  - "**/node_modules/onnxruntime-node/**"
+  - "**/node_modules/@fugood/**"
+extraResources:
+  - from: resources/models
+    to: models
+    filter: ["*.onnx", "*.bin"]
+  - from: resources/bin
+    to: bin
+  - from: resources
+    to: .
+    filter: ["trayTemplate*.png"]
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  hardenedRuntime: false
+  identity: null
+  extendInfo:
+    NSMicrophoneUsageDescription: JARVIS listens for "Hey JARVIS" and your spoken requests. Audio is processed on this Mac.
+    NSCalendarsFullAccessUsageDescription: JARVIS reads and creates calendar events when you ask about or update your schedule.
+    NSCalendarsUsageDescription: JARVIS reads and creates calendar events when you ask about or update your schedule.
+    NSRemindersFullAccessUsageDescription: JARVIS reads and creates reminders when you ask.
+    NSRemindersUsageDescription: JARVIS reads and creates reminders when you ask.
+    NSAppleEventsUsageDescription: JARVIS opens applications you ask for.
+    LSUIElement: false
+npmRebuild: false
+afterPack: build/afterPack.cjs

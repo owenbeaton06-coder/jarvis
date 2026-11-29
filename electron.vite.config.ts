@@ -17,6 +17,8 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { ...shared, '@renderer': resolve('src/renderer/src') } },
-    plugins: [react(), tailwindcss()]
+    plugins: [react(), tailwindcss()],
+    // Never inline assets as data: URLs — the audio worklet must load from 'self' under the CSP.
+    build: { assetsInlineLimit: 0, chunkSizeWarningLimit: 2500 }
   }
 })

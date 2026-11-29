@@ -31,11 +31,13 @@ export async function systemSnapshot(): Promise<SystemSnapshot> {
       .finally(() => (procRefreshing = false))
   }
   if (Date.now() - ssidCache.at > 30000) {
-    const wifi = await si.wifiConnections().catch(() => [])
-    ssidCache = { at: Date.now(), ssid: wifi[0]?.ssid || null }
+    ssidCache.at = Date.now() // refresh in the background; Wi-Fi queries can take seconds on macOS
+    si.wifiConnections()
+      .then((w) => (ssidCache = { at: Date.now(), ssid: w[0]?.ssid || null }))
+      .catch(() => undefined)
   }
   const st = stats.find((s) => s.iface === ifaceDefault) ?? stats[0]
-  const online = await isOnline()
+  const online = onlineNow()
   return {
     cpuLoad: Math.round(load.currentLoad * 10) / 10,
     cpuCores: load.cpus.map((c) => Math.round(c.load)),
@@ -49,16 +51,14 @@ export async function systemSnapshot(): Promise<SystemSnapshot> {
   }
 }
 
-let onlineCache = { at: 0, online: false }
-async function isOnline(): Promise<boolean> {
-  if (Date.now() - onlineCache.at < 15000) return onlineCache.online
-  let online = false
-  try {
-    const r = await fetch('https://www.apple.com/library/test/success.html', { method: 'HEAD', signal: AbortSignal.timeout(4000) })
-    online = r.ok
-  } catch {
-    online = false
+let onlineCache: { at: number; online: boolean | null } = { at: 0, online: null }
+/** Cached connectivity; refreshed in the background every 15 s. Assumes online until the first probe finishes. */
+function onlineNow(): boolean {
+  if (Date.now() - onlineCache.at > 15000) {
+    onlineCache.at = Date.now()
+    fetch('https://www.apple.com/library/test/success.html', { method: 'HEAD', signal: AbortSignal.timeout(4000) })
+      .then((r) => (onlineCache.online = r.ok))
+      .catch(() => (onlineCache.online = false))
   }
-  onlineCache = { at: Date.now(), online }
-  return online
+  return onlineCache.online ?? true
 }

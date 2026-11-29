@@ -24,14 +24,17 @@ import type {
   SystemSnapshot,
   Task,
   VoiceStatus,
-  Weather
+  Weather,
+  AccountStatus,
+  Project,
+  JarvisNotification
 } from '@shared/types'
 import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type SettingsSection = 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
-export type DeckTab = 'tasks' | 'notes' | 'memory' | 'intel' | 'activity'
+export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
+export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
   id: number
   level: 'info' | 'warn' | 'error'
@@ -106,6 +109,9 @@ interface State {
   intelKindRequest: import('@shared/types').ReportKind | null
   inputFocusTick: number
   draft: string
+  account: AccountStatus | null
+  projects: Project[]
+  notifications: JarvisNotification[]
 }
 
 export const useStore = create<State>(() => ({
@@ -165,7 +171,10 @@ export const useStore = create<State>(() => ({
   deckTab: 'tasks',
   intelKindRequest: null,
   inputFocusTick: 0,
-  draft: ''
+  draft: '',
+  account: null,
+  projects: [],
+  notifications: []
 }))
 
 const set = useStore.setState
@@ -214,6 +223,15 @@ export const load = {
   },
   async activity() {
     set({ log: await call('activity.list') })
+  },
+  async projects() {
+    set({ projects: await call('projects.list', true) })
+  },
+  async notifications() {
+    set({ notifications: await call('notifications.list') })
+  },
+  async account() {
+    set({ account: await call('account.status') })
   },
   async reports() {
     set({ reports: await call('intel.list') })
@@ -369,6 +387,9 @@ export function handleEvent(e: MainEvent): void {
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
       break
+    case 'account-status':
+      set({ account: e.status })
+      break
     case 'memory-pending':
       set({ memPending: e.count })
       break
@@ -378,7 +399,13 @@ export function handleEvent(e: MainEvent): void {
       else if (e.entity === 'memories') void load.memories()
       else if (e.entity === 'activity') void load.activity()
       else if (e.entity === 'reports') void load.reports()
-      else if (e.entity === 'conversations') void load.conversations()
+      else if (e.entity === 'conversations') {
+        void load.conversations()
+        // A conversation continued on another device: show its new messages if it is open here.
+        if (get().assistant === 'idle' && get().conversationId) void load.chat(get().conversationId!)
+      } else if (e.entity === 'projects') void load.projects()
+      else if (e.entity === 'notifications') void load.notifications()
+      else if (e.entity === 'settings') void load.settings()
       else if (e.entity === 'mail') {
         set((st) => ({ mailTick: st.mailTick + 1 }))
         void call('mail.overview').then((mailOverview) => set({ mailOverview })).catch(() => undefined)

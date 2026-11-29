@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Activity, Bot, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
+import { Activity, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
 import type { FishVoice, GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { listMicrophones } from '../audio/capture'
 import { providerChip } from '../lib/status'
 import { DiagnosticsSection } from './Diagnostics'
+import { AccountSection, isWeb } from './Account'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
+  { id: 'account', label: 'Account', icon: <CloudCog size={15} /> },
   { id: 'providers', label: 'AI Providers', icon: <Bot size={15} /> },
   { id: 'voice', label: 'Voice', icon: <Mic size={15} /> },
   { id: 'system', label: 'System', icon: <Cog size={15} /> },
@@ -18,6 +20,9 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'about', label: 'About', icon: <Info size={15} /> }
 ]
 
+/** On the website, only what applies to the account (voice, system and diagnostics belong to the Mac). */
+const WEB_SECTIONS = new Set<SettingsSection>(['account', 'providers', 'memory', 'appearance', 'about'])
+
 export function Settings() {
   const open = useStore((s) => s.settingsOpen)
   const section = useStore((s) => s.settingsSection)
@@ -26,20 +31,21 @@ export function Settings() {
   const close = () => useStore.setState({ settingsOpen: false })
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="hud-panel flex h-[min(800px,90vh)] w-[min(1080px,94vw)]">
-        <nav className="w-52 shrink-0 border-r border-[rgba(var(--accent-rgb),0.12)] p-3">
-          <div className="hud-label mb-4 px-2 pt-1">System config</div>
-          {SECTIONS.map((s) => (
-            <button key={s.id} onClick={() => useStore.setState({ settingsSection: s.id })} className={`mb-0.5 flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] transition ${section === s.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
+      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="hud-panel flex h-[100dvh] w-full flex-col md:h-[min(800px,90vh)] md:w-[min(1080px,94vw)] md:flex-row">
+        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin">
+          <div className="hud-label mb-4 hidden px-2 pt-1 md:block">System config</div>
+          {SECTIONS.filter((s) => !isWeb() || WEB_SECTIONS.has(s.id)).map((s) => (
+            <button key={s.id} onClick={() => useStore.setState({ settingsSection: s.id })} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${section === s.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
               {s.icon}
               {s.label}
             </button>
           ))}
         </nav>
-        <div key={section} className="selectable relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-6 scroll-thin">
+        <div key={section} className="selectable relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6 scroll-thin">
           <button className="absolute top-4 right-4 text-muted hover:text-accent" onClick={close} title="Close (Esc)">
             <X size={18} />
           </button>
+          {section === 'account' && <AccountSection s={settings} />}
           {section === 'providers' && <Providers s={settings} />}
           {section === 'voice' && <Voice s={settings} />}
           {section === 'system' && <System s={settings} />}
@@ -55,7 +61,7 @@ export function Settings() {
 
 // ---------- primitives ----------
 
-function H(props: { children: ReactNode; sub?: ReactNode }) {
+export function H(props: { children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="mb-5">
       <h3 className="font-display text-[14px] tracking-[0.22em] text-accent uppercase">{props.children}</h3>
@@ -63,13 +69,13 @@ function H(props: { children: ReactNode; sub?: ReactNode }) {
     </div>
   )
 }
-function Sub(props: { children: ReactNode }) {
+export function Sub(props: { children: ReactNode }) {
   return <h4 className="hud-label mt-7 mb-3 border-t border-white/5 pt-5">{props.children}</h4>
 }
-function Row(props: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Row(props: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mb-4 grid grid-cols-[200px_minmax(0,1fr)] items-start gap-4">
-      <div className="pt-2">
+    <div className="mb-4 grid grid-cols-1 items-start gap-1 md:grid-cols-[200px_minmax(0,1fr)] md:gap-4">
+      <div className="md:pt-2">
         <div className="text-[14px] text-ink">{props.label}</div>
         {props.hint && <div className="mt-0.5 text-[12px] leading-snug text-muted">{props.hint}</div>}
       </div>
@@ -77,7 +83,7 @@ function Row(props: { label: string; hint?: ReactNode; children: ReactNode }) {
     </div>
   )
 }
-function Toggle(props: { value: boolean; onChange: (v: boolean) => void; label?: string }) {
+export function Toggle(props: { value: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button onClick={() => props.onChange(!props.value)} className="flex items-center gap-2.5 pt-1.5 text-left">
       <span className={`relative h-5 w-9 shrink-0 rounded-full border transition ${props.value ? 'border-accent bg-accent-soft' : 'border-faint bg-black/40'}`}>
@@ -114,7 +120,7 @@ function SecretField(props: { name: SecretName; placeholder: string; help: React
       await call('secrets.set', props.name, value)
       setValue('')
       await load.settings()
-      toast('Key encrypted and stored in the Keychain-backed vault. Verifying…')
+      toast(isWeb() ? 'Key encrypted on the JARVIS server and shared with your Mac. Verifying…' : 'Key encrypted and stored in the Keychain-backed vault. Verifying…')
     } catch (e) {
       toast(errText(e), 'error')
     } finally {
@@ -249,12 +255,12 @@ function Providers({ s }: { s: S }) {
   ]
   return (
     <>
-      <H sub="Intelligence, voice and transcription are independent — each has its own provider and its own verified status. Keys are encrypted with the macOS Keychain and never leave the main process.">AI Providers</H>
+      <H sub={isWeb() ? 'Keys you enter here are encrypted on the JARVIS server, shared with your Mac when it is signed in, and never sent back to a browser.' : 'Intelligence, voice and transcription are independent — each has its own provider and its own verified status. Keys are encrypted with the macOS Keychain and never leave the main process. When you are signed in to your JARVIS account they are also shared, encrypted, with your account.'}>AI Providers</H>
       <h4 className="hud-label mb-3">Intelligence</h4>
       <ProviderStatusCard />
       <Row label="AI provider">
-        <div className="grid grid-cols-4 gap-2">
-          {PROVIDERS.map((p) => (
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {PROVIDERS.filter((p) => !isWeb() || p.id !== 'custom').map((p) => (
             <button key={p.id} onClick={() => updateSettings({ provider: p.id })} className={`rounded-sm border p-3 text-left transition ${s.provider === p.id ? 'border-[rgba(var(--accent-rgb),0.7)] bg-accent-soft' : 'border-white/10 hover:border-white/25'}`}>
               <div className="text-[14px] text-ink">{p.label}</div>
               <div className="text-[11.5px] text-muted">{p.sub}</div>
@@ -315,6 +321,8 @@ function Providers({ s }: { s: S }) {
         </>
       )}
 
+      {!isWeb() && (
+        <>
       <Sub>Voice (speech synthesis)</Sub>
       <ServiceCard title="Voice" st={services?.tts} onTest={() => call('voice.testTts')} testLabel="Test & speak" />
       <Row label="Voice provider" hint="Configure voices, speed and Fish Audio in Settings → Voice.">
@@ -333,6 +341,8 @@ function Providers({ s }: { s: S }) {
             <option value="whisper-large-v3">whisper-large-v3 (most accurate)</option>
           </select>
         </Row>
+      )}
+        </>
       )}
     </>
   )

@@ -1,0 +1,153 @@
+// Cross-platform continuity: the real website (in Chromium) and the real Mac app (Electron) signed
+// in to one account on a local JARVIS server. Sign-in uses server/scripts/dev-auth.mjs, a local
+// GoTrue-compatible stand-in, because Supabase itself cannot run here without Docker.
+import { _electron as electron, chromium, expect, test, type Browser, type ElectronApplication, type Page } from '@playwright/test'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+const root = join(import.meta.dirname, '../..')
+const AUTH_PORT = 9998
+const PORT = 8788
+const SITE = `http://localhost:${PORT}`
+const email = `owen.${Date.now()}@example.com`
+const password = 'correct horse battery'
+const procs: ChildProcess[] = []
+let browser: Browser
+let web: Page
+let mac: ElectronApplication
+let macPage: Page
+
+function cleanEnv(extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v
+  return { ...env, ...extra }
+}
+async function waitFor(url: string) {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(url)).ok) return
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  throw new Error(`${url} did not start`)
+}
+const macCall = (method: string, ...args: unknown[]) => macPage.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const)
+const webCall = (method: string, ...args: unknown[]) => web.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const)
+
+test.beforeAll(async () => {
+  const data = mkdtempSync(join(tmpdir(), 'jarvis-platform-'))
+  procs.push(spawn('node', ['server/scripts/dev-auth.mjs'], { cwd: root, env: cleanEnv({ PORT: String(AUTH_PORT) }), stdio: 'ignore' }))
+  await waitFor(`http://localhost:${AUTH_PORT}/auth/v1/.well-known/jwks.json`)
+  procs.push(
+    spawn('node', ['server/dist/index.js'], {
+      cwd: root,
+      env: cleanEnv({ SUPABASE_URL: `http://localhost:${AUTH_PORT}`, SUPABASE_ANON_KEY: 'dev-anon', JARVIS_MASTER_KEY: randomBytes(32).toString('base64'), DATABASE_URL: `pglite:${join(data, 'hub')}`, DATA_DIR: data, PORT: String(PORT), MODELS_DIR: join(root, 'resources/models'), WEB_ROOT: join(root, 'out/web') }),
+      stdio: 'ignore'
+    })
+  )
+  await waitFor(`${SITE}/api/health`)
+  browser = await chromium.launch()
+  web = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+})
+test.afterAll(async () => {
+  await mac?.close().catch(() => undefined)
+  await browser?.close()
+  for (const p of procs) p.kill()
+})
+
+test('signs up on the website and lands in the JARVIS interface', async () => {
+  await web.goto(SITE)
+  await web.getByRole('button', { name: 'Create', exact: true }).click()
+  await web.getByLabel('Name').fill('Owen')
+  await web.getByLabel('Email').fill(email)
+  await web.getByLabel('Password').fill(password)
+  await web.getByRole('button', { name: 'Create account' }).click()
+  await expect(web.getByText('Intelligence centre')).toBeVisible({ timeout: 20000 })
+  // A new account has no AI key yet, so JARVIS opens AI Providers first.
+  await expect(web.getByText('System config')).toBeVisible()
+  await expect(web.getByText('Keys you enter here are encrypted on the JARVIS server', { exact: false })).toBeVisible()
+  await web.keyboard.press('Escape')
+  // Mac-only parts are not offered on the website.
+  await expect(web.getByText('Diagnostics', { exact: true })).toHaveCount(0)
+  await expect(web.getByTitle(/Voice message/)).toHaveCount(0)
+  const tools = (await webCall('tools.list')) as { name: string }[]
+  expect(tools.map((t) => t.name)).not.toContain('shell_run')
+})
+
+test('creates a project and a task on the website', async () => {
+  await web.getByRole('button', { name: /^Projects/ }).click()
+  await web.getByPlaceholder('New project…').fill('Website relaunch')
+  await web.getByPlaceholder('New project…').press('Enter')
+  await web.getByPlaceholder('Add a task to this project…').fill('Write the launch post')
+  await web.getByPlaceholder('Add a task to this project…').press('Enter')
+  await expect(web.getByText('Write the launch post')).toBeVisible()
+})
+
+test('the Mac app signs in to the same account and receives everything', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'jarvis-platform-mac-'))
+  mac = await electron.launch({ args: [join(root, 'out/main/index.js')], env: cleanEnv({ JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_SERVER_URL: SITE }) })
+  macPage = await mac.firstWindow()
+  await macPage.waitForSelector('text=J.A.R.V.I.S.')
+  // Something made on the Mac before signing in must survive and upload.
+  await macCall('notes.add', { title: 'Written on the Mac before sign-in', body: 'offline note' })
+  await macPage.getByRole('button', { name: 'Account' }).first().click()
+  await macPage.getByLabel('Email').fill(email)
+  await macPage.getByLabel('Password').fill(password)
+  await macPage.getByRole('button', { name: 'Sign in' }).last().click()
+  await expect(macPage.getByText('Synced', { exact: true })).toBeVisible({ timeout: 20000 })
+  await expect.poll(async () => ((await macCall('tasks.list', 'open')) as { title: string }[]).map((t) => t.title), { timeout: 15000 }).toContain('Write the launch post')
+  const projects = (await macCall('projects.list')) as { name: string; openTasks: number }[]
+  expect(projects).toEqual([expect.objectContaining({ name: 'Website relaunch', openTasks: 1 })])
+  const st = (await macCall('account.status')) as { email: string; name: string }
+  expect(st.email).toBe(email)
+  expect(st.name).toBe('Owen')
+})
+
+test('changes on the Mac appear on the website live', async () => {
+  await web.getByRole('button', { name: /^Notes/ }).click()
+  await expect(web.getByText('Written on the Mac before sign-in')).toBeVisible({ timeout: 15000 })
+  await macCall('notes.add', { title: 'Live from the Mac', body: 'hello browser' })
+  await expect(web.getByText('Live from the Mac')).toBeVisible({ timeout: 15000 })
+  // Preferences follow the account.
+  await macCall('settings.update', { userName: 'Owen B', hotkey: 'Alt+K' })
+  await expect.poll(async () => ((await webCall('settings.get')) as { userName: string }).userName, { timeout: 15000 }).toBe('Owen B')
+  expect(((await webCall('settings.get')) as { hotkey: string }).hotkey).toBe('Alt+Space') // device setting stays on the Mac
+})
+
+test('a key entered on the Mac is shared with the account but never shown to the browser', async () => {
+  await macCall('secrets.set', 'tavily', 'tvly-e2e-abcdefghijklmnop4321')
+  await expect.poll(async () => ((await webCall('secrets.status')) as { name: string; configured: boolean; hint: string }[]).find((s) => s.name === 'tavily'), { timeout: 15000 }).toMatchObject({ configured: true, hint: '4321' })
+  const leaked = await web.evaluate(async () => {
+    const { data } = await (window as any).jarvis.call('account.status')
+    return JSON.stringify(data ?? '') + document.body.innerText
+  })
+  expect(leaked).not.toContain('tvly-e2e-abcdefghijklmnop')
+  // The plaintext export needs a device credential, which the browser does not have.
+  const status = await web.evaluate(async () => {
+    const token = JSON.parse(Object.entries(localStorage).find(([k]) => k.includes('auth-token'))![1] as string).access_token
+    return (await fetch('/api/secrets/export', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })).status
+  })
+  expect(status).toBe(403)
+})
+
+test('works at phone size without horizontal scrolling', async () => {
+  await web.setViewportSize({ width: 390, height: 844 })
+  await expect(web.getByRole('navigation', { name: 'Sections' })).toBeVisible()
+  for (const tab of ['Intel', 'Today', 'Comms']) {
+    await web.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: tab }).click()
+    expect(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+  await web.screenshot({ path: 'test-results/web-mobile.png' })
+  await web.setViewportSize({ width: 1440, height: 900 })
+  await web.screenshot({ path: 'test-results/web-desktop.png' })
+})
+
+test('signing out of the website returns to the sign-in screen', async () => {
+  await webCall('account.signOut').catch(() => undefined)
+  await expect(web.getByRole('button', { name: 'Sign in' }).last()).toBeVisible({ timeout: 10000 })
+})

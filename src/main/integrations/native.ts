@@ -14,14 +14,17 @@ export interface EventPatch {
 type Access = 'granted' | 'denied' | 'unknown' | 'write-only'
 
 export class NativeBridge {
-  constructor(private binPath: string) {}
+  constructor(
+    private binPath: string,
+    private unavailable = 'The macOS helper is not built. Run "npm run build:native".'
+  ) {}
 
   get available(): boolean {
     return process.platform === 'darwin' && existsSync(this.binPath)
   }
 
   private call<T>(cmd: string, args: Record<string, unknown> = {}, timeoutMs = 30000): Promise<T> {
-    if (!this.available) return Promise.reject(new Error('The macOS helper is not built. Run "npm run build:native".'))
+    if (!this.available) return Promise.reject(new Error(this.unavailable))
     return new Promise((resolve, reject) => {
       execFile(this.binPath, [cmd, JSON.stringify(args)], { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
         const text = stdout?.toString().trim()

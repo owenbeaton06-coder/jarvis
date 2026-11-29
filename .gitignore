@@ -8,3 +8,10 @@ resources/bin/
 *.log
 test-results/
 playwright-report/
+
+# account server
+server/node_modules
+server/dist
+server/data
+server/.env
+out/web

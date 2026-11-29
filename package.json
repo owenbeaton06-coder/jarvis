@@ -2,7 +2,7 @@
   "name": "jarvis",
   "productName": "JARVIS",
   "version": "0.1.0",
-  "description": "J.A.R.V.I.S. \u2014 a personal AI operating system for macOS",
+  "description": "J.A.R.V.I.S. — a personal AI operating system for macOS",
   "main": "./out/main/index.js",
   "author": "Owen Beaton",
   "license": "UNLICENSED",
@@ -23,7 +23,11 @@
     "test:live": "vitest run tests/live --reporter=verbose",
     "selftest": "env -u ELECTRON_RUN_AS_NODE JARVIS_SELFTEST=1 ./dist/mac-arm64/JARVIS.app/Contents/MacOS/JARVIS",
     "setup": "npm install && npm run models && npm run build:native",
-    "test:bench": "vitest run --config vitest.bench.config.ts"
+    "test:bench": "vitest run --config vitest.bench.config.ts",
+    "build:web": "vite build --config vite.web.config.ts",
+    "dev:web": "vite --config vite.web.config.ts",
+    "build:server": "npm --prefix server run build",
+    "build:deploy": "npm run build:web && npm run build:server"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -42,6 +46,7 @@
     "@fontsource/orbitron": "^5.3.0",
     "@fontsource/rajdhani": "^5.3.0",
     "@playwright/test": "^1.65.1",
+    "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.0.0",

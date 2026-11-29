@@ -35,7 +35,12 @@ import type {
   SystemSnapshot,
   Task,
   VoiceStatus,
-  Weather
+  Weather,
+  AccountStatus,
+  AccountDetails,
+  Project,
+  ProjectStatus,
+  JarvisNotification
 } from './types'
 
 export interface DiagStepView {
@@ -104,8 +109,8 @@ export interface Rpc {
   'memory.stats': () => { memories: number; messages: number; conversations: number }
 
   'tasks.list': (filter?: 'open' | 'done' | 'all') => Task[]
-  'tasks.add': (t: { title: string; priority?: Priority; dueAt?: string | null; notes?: string | null; list?: string }) => Task
-  'tasks.update': (id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list'>>) => Task | null
+  'tasks.add': (t: { title: string; priority?: Priority; dueAt?: string | null; notes?: string | null; list?: string; projectId?: number | null }) => Task
+  'tasks.update': (id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list' | 'projectId'>>) => Task | null
   'tasks.search': (q: string) => Task[]
   'tasks.lists': () => string[]
   'tasks.complete': (id: number, completed: boolean) => Task | null
@@ -113,8 +118,8 @@ export interface Rpc {
 
   'notes.list': () => Note[]
   'notes.search': (q: string) => Note[]
-  'notes.add': (n: { title: string; body: string; tags?: string[]; category?: string }) => Note
-  'notes.update': (id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string }) => Note | null
+  'notes.add': (n: { title: string; body: string; tags?: string[]; category?: string; projectId?: number | null }) => Note
+  'notes.update': (id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string; projectId?: number | null }) => Note | null
   'notes.categories': () => string[]
   'notes.delete': (id: number) => boolean
 
@@ -144,6 +149,30 @@ export interface Rpc {
   'intel.cancel': () => void
   'intel.toNote': (id: number) => Note
   'tools.list': () => ToolInfo[]
+
+  'account.status': () => AccountStatus
+  'account.signIn': (email: string, password: string) => AccountStatus
+  'account.signUp': (email: string, password: string, name: string) => { confirmEmail: boolean }
+  'account.resetPassword': (email: string) => void
+  'account.signOut': () => AccountStatus
+  'account.resolveChoice': (mode: 'merge' | 'replace') => AccountStatus
+  'account.syncNow': () => AccountStatus
+  'account.details': () => AccountDetails
+  'account.updateProfile': (name: string) => AccountStatus
+  'account.changePassword': (current: string, next: string) => void
+  'account.changeEmail': (email: string) => void
+  'account.revokeSession': (id: string) => void
+  'account.revokeDevice': (id: string) => void
+  'account.signOutOthers': () => number
+  'account.deleteAccount': (password: string) => AccountStatus
+
+  'projects.list': (includeArchived?: boolean) => Project[]
+  'projects.add': (p: { name: string; description?: string; status?: ProjectStatus; color?: string }) => Project
+  'projects.update': (id: number, patch: { name?: string; description?: string; status?: ProjectStatus; color?: string }) => Project | null
+  'projects.delete': (id: number) => boolean
+  'notifications.list': () => JarvisNotification[]
+  'notifications.markRead': (id?: number | null) => void
+  'notifications.delete': (id: number) => boolean
 
   'system.snapshot': () => SystemSnapshot
   'weather.current': () => Weather | null
@@ -187,6 +216,8 @@ export const RPC_METHODS: RpcMethod[] = [
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
+  'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount',
+  'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
@@ -196,6 +227,8 @@ export const RPC_METHODS: RpcMethod[] = [
 export interface JarvisBridge {
   call<M extends RpcMethod>(method: M, ...args: Parameters<Rpc[M]>): Promise<Awaited<ReturnType<Rpc[M]>>>
   on(listener: (e: MainEvent) => void): () => void
+  /** 'web' in the browser build; absent in the Mac app. */
+  platform?: 'web'
   /** Absolute path of a file the user dropped onto the window. */
   pathForFile(file: File): string
 }

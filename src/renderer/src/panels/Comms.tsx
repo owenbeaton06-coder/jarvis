@@ -8,6 +8,7 @@ import { Panel } from '../components/Panel'
 import { Approvals } from './Approvals'
 import { load, openSettings, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
+import { isWeb } from '../settings/Account'
 import { fmtDay, fmtTime } from '../lib/format'
 import { IMAGE_TYPES, prepareImage } from '../lib/images'
 
@@ -246,9 +247,9 @@ export function Comms() {
         {messages.length === 0 && (
           <div className="mt-6 space-y-3 px-2 text-center text-[14px] text-muted">
             <p className="font-display text-[11px] tracking-[0.2em] text-accent uppercase">At your service</p>
-            <p>Say “Hey JARVIS”, click the core, or type below. Drop images or documents here to analyze them.</p>
+            <p>{isWeb() ? 'Type below, or attach an image. Conversations continue on your Mac and on any signed-in browser.' : 'Say “Hey JARVIS”, click the core, or type below. Drop images or documents here to analyze them.'}</p>
             <div className="mx-auto grid max-w-xs gap-1.5 pt-2 text-left text-[13px]">
-              {['Good morning — brief me.', "What's on my schedule today?", 'Research Anthropic and summarize their latest news.', 'Remember that I prefer flat whites.', "What's happening with my system?"].map((q) => (
+              {(isWeb() ? ['Good morning — brief me.', 'What are my open tasks?', 'Research Anthropic and summarize their latest news.', 'Remember that I prefer flat whites.', 'What did we decide last time?'] : ['Good morning — brief me.', "What's on my schedule today?", 'Research Anthropic and summarize their latest news.', 'Remember that I prefer flat whites.', "What's happening with my system?"]).map((q) => (
                 <button key={q} onClick={() => useStore.setState({ draft: q })} className="rounded-sm border border-[rgba(var(--accent-rgb),0.12)] px-2.5 py-1.5 text-ink/80 transition hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-ink">
                   {q}
                 </button>
@@ -312,9 +313,11 @@ export function Comms() {
                   <button className="flex items-center gap-1 hover:text-accent" onClick={() => (navigator.clipboard.writeText(m.text), toast('Copied.'))}>
                     <Copy size={11} /> Copy
                   </button>
-                  <button className="flex items-center gap-1 hover:text-accent" onClick={() => call('voice.speak', m.text)}>
-                    <Volume2 size={11} /> Speak
-                  </button>
+                  {!isWeb() && (
+                    <button className="flex items-center gap-1 hover:text-accent" onClick={() => call('voice.speak', m.text)}>
+                      <Volume2 size={11} /> Speak
+                    </button>
+                  )}
                   <button
                     className="flex items-center gap-1 hover:text-accent"
                     onClick={async () => {
@@ -395,9 +398,11 @@ export function Comms() {
             placeholder="Instruct JARVIS…"
             className="hud-input max-h-44 min-h-[40px] flex-1 resize-none scroll-thin"
           />
-          <button className="hud-btn !px-2.5 !py-2.5" title="Voice message (speak, JARVIS stops listening when you pause)" onClick={ptt}>
-            <Mic size={16} />
-          </button>
+          {!isWeb() && (
+            <button className="hud-btn !px-2.5 !py-2.5" title="Voice message (speak, JARVIS stops listening when you pause)" onClick={ptt}>
+              <Mic size={16} />
+            </button>
+          )}
           {busy ? (
             <button className="hud-btn danger !px-2.5 !py-2.5" title="Stop generating (Esc)" onClick={() => call('chat.cancel')}>
               <Square size={16} />

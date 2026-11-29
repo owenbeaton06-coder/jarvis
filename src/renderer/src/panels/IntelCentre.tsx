@@ -8,6 +8,8 @@ import { Empty, Panel } from '../components/Panel'
 import { load, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { fmtDay, fmtTime, relDue } from '../lib/format'
+import { Projects } from './Projects'
+import { Notifications } from './Notifications'
 
 export function IntelCentre({ className = '' }: { className?: string }) {
   const tab = useStore((s) => s.deckTab)
@@ -16,11 +18,15 @@ export function IntelCentre({ className = '' }: { className?: string }) {
   const nMem = useStore((s) => s.memStats.memories)
   const memPending = useStore((s) => s.memPending)
   const running = useStore((s) => s.reports.some((r) => r.status === 'running'))
+  const nProjects = useStore((s) => s.projects.filter((p) => p.status === 'active').length)
+  const unread = useStore((s) => s.notifications.filter((n) => !n.readAt).length)
   const tabs: { id: DeckTab; label: string; n?: number | string }[] = [
     { id: 'tasks', label: 'Tasks', n: nTasks || undefined },
     { id: 'notes', label: 'Notes', n: nNotes || undefined },
+    { id: 'projects', label: 'Projects', n: nProjects || undefined },
     { id: 'memory', label: 'Memory', n: memPending ? `${memPending}?` : nMem || undefined },
     { id: 'intel', label: 'Intel', n: running ? '●' : undefined },
+    { id: 'alerts', label: 'Alerts', n: unread ? `${unread}!` : undefined },
     { id: 'activity', label: 'Activity' }
   ]
   return (
@@ -30,12 +36,12 @@ export function IntelCentre({ className = '' }: { className?: string }) {
       className={className}
       bodyClass="min-h-0 flex flex-col"
       right={
-        <nav className="flex gap-0.5">
+        <nav className="flex min-w-0 gap-0.5 overflow-x-auto scroll-thin">
           {tabs.map((t) => (
-            <button key={t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`rounded-sm px-2 py-0.5 font-display text-[9.5px] tracking-[0.16em] uppercase transition ${tab === t.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
+            <button key={t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`shrink-0 rounded-sm px-2 py-0.5 font-display text-[9.5px] tracking-[0.16em] uppercase transition ${tab === t.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
               {t.label}
               {t.n !== undefined && (
-                <span className={`data ml-1 text-[9px] ${t.n === '●' ? 'animate-pulse text-amber' : String(t.n).endsWith('?') ? 'text-amber' : 'opacity-70'}`} title={String(t.n).endsWith('?') ? 'Memories awaiting your review' : undefined}>
+                <span className={`data ml-1 text-[9px] ${t.n === '●' ? 'animate-pulse text-amber' : String(t.n).endsWith('?') || String(t.n).endsWith('!') ? 'text-amber' : 'opacity-70'}`} title={String(t.n).endsWith('?') ? 'Memories awaiting your review' : undefined}>
                   {t.n}
                 </span>
               )}
@@ -47,7 +53,9 @@ export function IntelCentre({ className = '' }: { className?: string }) {
       {tab === 'tasks' && <Tasks />}
       {tab === 'notes' && <Notes />}
       {tab === 'memory' && <Memories />}
+      {tab === 'projects' && <Projects />}
       {tab === 'intel' && <Intel />}
+      {tab === 'alerts' && <Notifications />}
       {tab === 'activity' && <ActivityLog />}
     </Panel>
   )

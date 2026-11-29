@@ -98,15 +98,24 @@ export const coreTools: Tool[] = [
 
   defineTool({
     name: 'tasks_list',
-    description: "List or search the user's tasks, ordered by priority then due date. Optionally filter to one list (project) or a search term.",
-    schema: z.object({ filter: z.enum(['open', 'done', 'all']).default('open'), list: z.string().optional(), query: z.string().optional() }),
+    description: "List or search the user's tasks, ordered by priority then due date. Optionally filter to one list, one project, or a search term. With no tasks it also lists the user's projects.",
+    schema: z.object({ filter: z.enum(['open', 'done', 'all']).default('open'), list: z.string().optional(), project: z.string().optional(), query: z.string().optional() }),
     risk: 'safe',
     describe: () => ({ title: 'List tasks', detail: '' }),
     run: async (i, ctx) => {
       let t = i.query ? ctx.repos.tasks.search(i.query) : ctx.repos.tasks.list(i.filter, 100)
       if (i.query && i.filter !== 'all') t = t.filter((x) => (i.filter === 'open' ? !x.completedAt : !!x.completedAt))
       if (i.list) t = t.filter((x) => x.list.toLowerCase() === i.list!.toLowerCase())
-      return t.length ? t.slice(0, 50).map(fmtTask).join('\n') : `No matching tasks. Lists in use: ${ctx.repos.tasks.lists().join(', ') || 'Inbox'}.`
+      const projects = ctx.repos.projects.list()
+      if (i.project) {
+        const p = ctx.repos.projects.byName(i.project)
+        t = p ? t.filter((x) => x.projectId === p.id) : []
+      }
+      const pname = (id: number | null) => projects.find((p) => p.id === id)?.name
+      const projectLine = projects.length ? `\nProjects: ${projects.map((p) => `${p.name} (${p.status}, ${p.openTasks} open)`).join('; ')}` : ''
+      return t.length
+        ? t.slice(0, 50).map((x) => fmtTask(x) + (x.projectId ? ` · project ${pname(x.projectId)}` : '')).join('\n') + projectLine
+        : `No matching tasks. Lists in use: ${ctx.repos.tasks.lists().join(', ') || 'Inbox'}.${projectLine}`
     }
   }),
   defineTool({
@@ -117,13 +126,16 @@ export const coreTools: Tool[] = [
       priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
       dueAt: isoDate.optional(),
       notes: z.string().optional(),
-      list: z.string().optional().describe('project/list name, e.g. "Work", "Home"; defaults to Inbox')
+      list: z.string().optional().describe('list name, e.g. "Work", "Home"; defaults to Inbox'),
+      project: z.string().optional().describe('project name; an existing project is reused, otherwise a new project is created')
     }),
     risk: 'confirm',
-    describe: (i) => ({ title: 'Add task', detail: `${i.title} [${i.priority}]${i.dueAt ? ` due ${i.dueAt}` : ''}${i.list ? ` · ${i.list}` : ''}` }),
+    describe: (i) => ({ title: 'Add task', detail: `${i.title} [${i.priority}]${i.dueAt ? ` due ${i.dueAt}` : ''}${i.list ? ` · ${i.list}` : ''}${i.project ? ` · project ${i.project}` : ''}` }),
     run: async (i, ctx) => {
-      const t = ctx.repos.tasks.add({ title: i.title, priority: i.priority, dueAt: i.dueAt ?? null, notes: i.notes ?? null, list: i.list })
+      const project = i.project?.trim() ? (ctx.repos.projects.byName(i.project) ?? ctx.repos.projects.add({ name: i.project })) : null
+      const t = ctx.repos.tasks.add({ title: i.title, priority: i.priority, dueAt: i.dueAt ?? null, notes: i.notes ?? null, list: i.list, projectId: project?.id ?? null })
       ctx.emit({ type: 'data-changed', entity: 'tasks' })
+      if (project) ctx.emit({ type: 'data-changed', entity: 'projects' })
       return { text: `Added ${fmtTask(t)}`, summary: `Task added: ${t.title}` }
     }
   }),

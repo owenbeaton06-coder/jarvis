@@ -176,6 +176,29 @@ Promotions, social mail and automated senders rank low.
 | Assistant with Gmail not connected | ✅ Verified in the app with your Groq key: JARVIS reports it isn't connected and invents nothing. |
 | Real inbox, search, threads, drafts and sending with your account | 🔑 Needs your Google Cloud OAuth client and your consent in the browser. Then run `GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… GOOGLE_REFRESH_TOKEN=… npm run test:live` (add `GMAIL_TEST_SEND_TO=you@gmail.com` to test sending to yourself). |
 
+## JARVIS account and website
+
+The Mac app and the website are two interfaces to one JARVIS.
+
+**What syncs.** When you sign in on both, the following sync through your account:
+
+- memories
+- conversations: start on the Mac and continue in a browser
+- tasks, notes and projects
+- saved research
+- notifications
+- preferences
+
+**What stays on the Mac.** Microphone, wake word, shortcuts, folders, scripts and tool permissions stay per device. A web session can never loosen what the Mac may run.
+
+**Offline.** The Mac works offline and syncs when the connection returns. If the same item was edited on two devices, the newer edit wins and the other version is kept: as a conflict copy for notes, and in the notification list for everything else.
+
+**Keys.** API keys are entered once. They are encrypted on the server and shared with your signed-in Macs, and never shown to a browser.
+
+**On the website.** Chat, memory, tasks, notes, projects, research, news, weather, the briefing and the account settings work on desktop and phone browsers. Voice, files, apps, the shell, system status, the macOS calendar and reminders, and Gmail stay in the Mac app, and the website says so.
+
+**Setup.** See [server/README.md](server/README.md): create a Supabase project, deploy the server, then open Settings → Account on the Mac. The design is in [docs/WEB_PLATFORM.md](docs/WEB_PLATFORM.md).
+
 ## Operating modes
 
 The selector at the top switches the whole interface:

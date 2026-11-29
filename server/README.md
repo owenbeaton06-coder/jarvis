@@ -1,0 +1,112 @@
+# JARVIS account server
+
+This server joins the macOS app and the website into one JARVIS. It does three jobs:
+
+- Hosts the website.
+- Runs the shared sync hub, which stores memories, conversations, tasks, notes, projects, research, notifications and preferences.
+- Runs a JARVIS workspace for each signed-in browser.
+
+Accounts and the database live in your own **Supabase** project. API keys are entered once and shared by both platforms. They are encrypted with AES-256-GCM under `JARVIS_MASTER_KEY`, and are never sent to a browser.
+
+## 1. Create the Supabase project (about 5 minutes)
+
+1. Create a free project at https://supabase.com/dashboard and choose a strong database password.
+2. In **Authentication → Sign In / Providers**, under Email:
+   - Keep **Confirm email** on.
+   - Set the **minimum password length** to 10.
+3. In **Authentication → URL Configuration**:
+   - **Site URL**: your server's public address, for example `https://jarvis-yourname.fly.dev`.
+   - **Redirect URLs**: add `https://jarvis-yourname.fly.dev/**`.
+4. In **Project Settings → JWT Keys**, make sure asymmetric signing keys (ECC P-256) are in use. This is the default for new projects. JARVIS verifies tokens against the project's public JWKS.
+5. Collect these values:
+
+   | Value | Where to find it | Secret? |
+   | --- | --- | --- |
+   | Project URL and the **anon** (publishable) key | **Project Settings → API** | No, the anon key is public |
+   | **service_role** key | **Project Settings → API** | Yes |
+   | **Session pooler** connection string, with your database password filled in | **Connect** | Yes |
+
+The server creates its own tables in a separate `jarvis` schema the first time it starts. Supabase's public REST API never exposes that schema: row-level security is enabled with no policies, and the API roles have no privileges on it.
+
+## 2. Deploy
+
+Build the deployable files on your Mac:
+
+```sh
+npm run build:deploy          # website -> out/web, server -> server/dist
+```
+
+### Fly.io
+
+Fly.io runs one small machine, at roughly US$2–5 a month.
+
+```sh
+fly launch --no-deploy --name jarvis-yourname       # accept the Dockerfile; 1 machine, shared-cpu-1x, 512 MB
+fly secrets set SUPABASE_URL=… SUPABASE_ANON_KEY=… SUPABASE_SERVICE_ROLE_KEY=… DATABASE_URL=… \
+  JARVIS_MASTER_KEY="$(openssl rand -base64 32)" PUBLIC_URL=https://jarvis-yourname.fly.dev
+fly deploy
+```
+
+Keep it to a **single machine**, because each user's workspace lives in one process. Workspace files are only a cache and are rebuilt from Supabase when needed, so no volume is required.
+
+### Any Docker host
+
+Render, Railway and a VPS all work. Use the same `Dockerfile` and the same environment variables, and expose port 8080 behind HTTPS.
+
+**Keep `JARVIS_MASTER_KEY` safe.** If it changes, the stored API keys can no longer be decrypted, and you will have to enter them again. No other data is affected.
+
+## 3. Connect the Mac app
+
+In JARVIS, open **Settings → Account**. Enter the server address, then sign in or create an account.
+
+On the first sign-in the Mac does three things:
+
+1. Registers itself as a device. The server re-checks your password for this.
+2. Uploads everything already on the Mac.
+3. Shares its API keys with the account.
+
+## Run everything locally (development)
+
+```sh
+npm run build:deploy
+node server/scripts/dev-auth.mjs &      # local stand-in for Supabase Auth, development only
+SUPABASE_URL=http://localhost:9999 SUPABASE_ANON_KEY=dev JARVIS_MASTER_KEY=$(openssl rand -base64 32) \
+  DATABASE_URL=pglite:server/data/hub WEB_ROOT=out/web MODELS_DIR=resources/models node server/dist/index.js
+# open http://localhost:8787 ; in the Mac app set Settings → Account → server to http://localhost:8787
+```
+
+`npx playwright test tests/e2e/platform.spec.ts` runs the full scenario automatically: the website and the Mac app on one account.
+
+## Security summary
+
+**Authentication:**
+
+- Every API request needs a Supabase access token, verified locally against the project's JWKS.
+- The token's session must still exist in `auth.sessions`, so a revoked session stops working immediately.
+- The WebSocket authenticates with its first message, not with a token in the URL.
+
+**Isolation between accounts:**
+
+- Every hub query is scoped by the verified user id.
+- Each user's workspace is a separate SQLite file.
+- Tests prove that one account cannot read another's records, keys or device credentials.
+
+**Keys:**
+
+- Encrypted per user, with the user id and key name as associated data.
+- A browser can only set or clear a key and see its last four characters.
+- Plaintext export needs the Mac's device credential, which is issued only after the server re-checks the password and is stored in the Mac Keychain.
+
+**The website can never:**
+
+- Run shell, file, app, system or macOS calendar tools. They are never registered on the server.
+- Change the Mac's tool permissions, scripts, folders or endpoints. Those settings never sync.
+
+**Outbound requests:** server-side fetches of user-supplied URLs (news feeds) cannot reach private or internal addresses. Every redirect, and the address at connection time, are checked.
+
+**Hardening:**
+
+- Strict CSP, HSTS and `frame-ancestors 'none'`.
+- Rate limits on password-checked endpoints.
+- Request bodies are size-limited and validated with zod.
+- Errors carry no internal details.

@@ -31,6 +31,10 @@ export interface OrchestratorDeps {
   log?: (msg: string, err?: unknown) => void
   /** Long-term memory (hybrid retrieval). Defaults to a keyword-only service. */
   memory?: MemoryService
+  /** The user's timezone when it is not the machine's (the website runs on a server). */
+  timezone?: () => string | undefined
+  /** Where this conversation is happening, when it is not the Mac app (shapes what JARVIS offers). */
+  surface?: string
 }
 
 export interface Attachments {
@@ -136,8 +140,8 @@ export class Orchestrator {
       this.d.log?.('memory recall failed', e)
       memories = repos.memories.search(text, 6).map((m) => m.content)
     }
-    const tz = settings.location?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice })
+    const tz = settings.location?.timezone ?? this.d.timezone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice, surface: this.d.surface })
     const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]
     const meta: RowMeta = { voice, ...(att?.views.length ? { attachments: att.views } : {}) }
     const row = repos.conversations.addMessage(conversationId, { role: 'user', text, content, meta })

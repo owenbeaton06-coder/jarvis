@@ -1,0 +1,86 @@
+// window.jarvis for the browser: the same typed RPC surface as the Mac app's preload bridge, sent
+// to the user's workspace on the JARVIS server over HTTPS, with live events over a WebSocket.
+import { RPC_METHODS, type JarvisBridge } from '@shared/api'
+import type { MainEvent } from '@shared/types'
+import type { WebAccount } from './account'
+
+const allowed = new Set<string>(RPC_METHODS)
+
+export function webBridge(account: WebAccount): JarvisBridge {
+  const listeners = new Set<(e: MainEvent) => void>()
+  const dispatch = (e: MainEvent) => listeners.forEach((l) => l(e))
+  account.onStatus((status) => dispatch({ type: 'account-status', status }))
+
+  // Live events: chat streaming, approvals, and data changes made on other devices.
+  let retry = 0
+  const connect = () => {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`)
+    ws.onopen = async () => {
+      try {
+        ws.send(JSON.stringify({ type: 'auth', token: await account.token(), web: true }))
+      } catch {
+        ws.close()
+      }
+    }
+    ws.onmessage = (m) => {
+      const msg = JSON.parse(String(m.data)) as { type: string; event?: MainEvent }
+      if (msg.type === 'ready') {
+        retry = 0
+        account.connected = true
+        account.changed()
+        // Anything missed while disconnected: refresh the lists.
+        for (const entity of ['conversations', 'tasks', 'notes', 'memories', 'projects', 'notifications', 'reports'] as const) dispatch({ type: 'data-changed', entity })
+      } else if (msg.type === 'event' && msg.event) dispatch(msg.event)
+      else if (msg.type === 'account-deleted') void account.signOut()
+    }
+    ws.onclose = (e) => {
+      account.connected = false
+      account.changed()
+      if (e.code === 4401) return void account.signOut()
+      retry = Math.min(retry + 1, 6)
+      setTimeout(connect, 1000 * 2 ** retry)
+    }
+  }
+  connect()
+
+  const local: Record<string, (...a: never[]) => unknown> = {
+    'account.status': () => account.status(),
+    'account.signIn': (e: string, p: string) => account.signIn(e, p),
+    'account.signUp': (e: string, p: string, n: string) => account.signUp(e, p, n),
+    'account.resetPassword': (e: string) => account.resetPassword(e),
+    'account.signOut': () => account.signOut(),
+    'account.resolveChoice': () => account.status(),
+    'account.syncNow': () => account.status(),
+    'account.details': () => account.details(),
+    'account.updateProfile': (n: string) => account.updateProfile(n),
+    'account.changePassword': (c: string, n: string) => account.changePassword(c, n),
+    'account.changeEmail': (e: string) => account.changeEmail(e),
+    'account.revokeSession': (id: string) => account.revokeSession(id),
+    'account.revokeDevice': (id: string) => account.revokeDevice(id),
+    'account.signOutOthers': () => account.signOutOthers(),
+    'account.deleteAccount': (p: string) => account.deleteAccount(p),
+    'app.openExternal': (url: string) => {
+      const u = new URL(url)
+      if (u.protocol === 'https:' || u.protocol === 'http:') window.open(u.toString(), '_blank', 'noopener,noreferrer')
+    },
+    'app.pickFile': () => Promise.reject(new Error('Choosing files from disk is available in the JARVIS Mac app.')),
+    'app.pickFolder': () => Promise.reject(new Error('Choosing folders is available in the JARVIS Mac app.')),
+    'app.grantPath': () => Promise.reject(new Error('Local files are available in the JARVIS Mac app.'))
+  }
+
+  return {
+    platform: 'web',
+    call: async (method, ...args) => {
+      if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
+      const l = local[method]
+      if (l) return (await (l as (...a: unknown[]) => unknown)(...args)) as never
+      const { result } = await account.api<{ result: unknown }>('POST', '/api/rpc', { method, args })
+      return result as never
+    },
+    on: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    pathForFile: () => ''
+  }
+}

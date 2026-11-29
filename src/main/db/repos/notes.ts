@@ -9,18 +9,18 @@ const toNote = (r: Row): Note => ({ ...r, tags: JSON.parse(r.tags) as string[] }
 export class NoteRepo {
   constructor(private db: Db) {}
 
-  add(input: { title: string; body: string; tags?: string[]; category?: string }): Note {
+  add(input: { title: string; body: string; tags?: string[]; category?: string; projectId?: number | null }): Note {
     const ts = now()
     return toNote(
       this.db
         .insert(notes)
-        .values({ title: input.title.trim(), body: input.body, tags: JSON.stringify(input.tags ?? []), category: input.category?.trim() || 'General', createdAt: ts, updatedAt: ts })
+        .values({ title: input.title.trim(), body: input.body, tags: JSON.stringify(input.tags ?? []), category: input.category?.trim() || 'General', projectId: input.projectId ?? null, createdAt: ts, updatedAt: ts })
         .returning()
         .get()
     )
   }
 
-  update(id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string }): Note | null {
+  update(id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string; projectId?: number | null }): Note | null {
     const { tags, ...rest } = patch
     const r = this.db
       .update(notes)

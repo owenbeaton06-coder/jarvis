@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -64,6 +64,8 @@ export interface Settings {
   micOnLaunch: boolean
   launchAtLogin: boolean
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
+  /** The JARVIS account server this Mac syncs with (per device, never synced). */
+  account: { serverUrl: string }
 }
 
 export type ProviderState = 'unconfigured' | 'untested' | 'testing' | 'online' | 'error' | 'offline'
@@ -196,6 +198,7 @@ export interface Task {
   list: string
   completedAt: string | null
   createdAt: string
+  projectId: number | null
 }
 
 export interface Note {
@@ -206,6 +209,55 @@ export interface Note {
   category: string
   createdAt: string
   updatedAt: string
+  projectId: number | null
+}
+
+export type ProjectStatus = 'active' | 'paused' | 'done' | 'archived'
+export interface Project {
+  id: number
+  name: string
+  description: string
+  status: ProjectStatus
+  color: string
+  createdAt: string
+  updatedAt: string
+  openTasks: number
+  notes: number
+}
+
+/** A stored notification (shown in the notification list on every signed-in device). */
+export interface JarvisNotification {
+  id: number
+  kind: string
+  title: string
+  body: string
+  level: 'info' | 'warn' | 'error'
+  readAt: string | null
+  createdAt: string
+}
+
+export interface AccountDetails {
+  userId: string
+  email: string | null
+  sessionId: string | null
+  counts: Record<string, number>
+  devices: { id: string; name: string; platform: string; createdAt: string; lastSeenAt: string | null }[]
+  sessions: { id: string; createdAt: string; refreshedAt: string | null; userAgent: string | null; ip: string | null }[]
+}
+
+export type SyncState = 'signed-out' | 'idle' | 'syncing' | 'offline' | 'error'
+export interface AccountStatus {
+  /** False when this build has no server configured (sync unavailable, not "failed"). */
+  configured: boolean
+  serverUrl: string | null
+  signedIn: boolean
+  email: string | null
+  name: string | null
+  userId: string | null
+  deviceName: string | null
+  sync: { state: SyncState; lastSyncAt: string | null; pending: number; error: string | null; keys: 'synced' | 'pending' | 'error' | null }
+  /** Set when this Mac holds data from a different account than the one signing in. */
+  accountChoice: { previousEmail: string | null } | null
 }
 
 export type MemoryCategory = 'preference' | 'habit' | 'person' | 'project' | 'decision' | 'objective' | 'workflow' | 'instruction' | 'fact' | 'general'
@@ -410,7 +462,8 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' }
+  | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }
   | { type: 'show-mail'; messageId?: string; threadId?: string }

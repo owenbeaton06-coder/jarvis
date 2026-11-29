@@ -73,7 +73,8 @@ export const tasks = sqliteTable('tasks', {
   dueAt: text('due_at'),
   list: text('list_name').notNull().default('Inbox'),
   completedAt: text('completed_at'),
-  createdAt: text('created_at').notNull()
+  createdAt: text('created_at').notNull(),
+  projectId: integer('project_id')
 })
 
 export const notes = sqliteTable('notes', {
@@ -83,7 +84,8 @@ export const notes = sqliteTable('notes', {
   tags: text('tags').notNull().default('[]'),
   category: text('category').notNull().default('General'),
   createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull()
+  updatedAt: text('updated_at').notNull(),
+  projectId: integer('project_id')
 })
 
 export const activity = sqliteTable('activity_log', {
@@ -108,4 +110,26 @@ export const reports = sqliteTable('reports', {
   conversationId: integer('conversation_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull()
+})
+
+// Sync bookkeeping columns (uid, dirty, changed_at) exist on synced tables but are managed by
+// triggers and the sync engine with raw SQL, so they are deliberately not part of these schemas.
+export const projects = sqliteTable('projects', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  status: text('status', { enum: ['active', 'paused', 'done', 'archived'] }).notNull().default('active'),
+  color: text('color').notNull().default('cyan'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const notifications = sqliteTable('notifications', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  level: text('level', { enum: ['info', 'warn', 'error'] }).notNull().default('info'),
+  readAt: text('read_at'),
+  createdAt: text('created_at').notNull()
 })

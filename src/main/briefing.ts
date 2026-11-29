@@ -15,7 +15,7 @@ async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
   }
 }
 
-export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource }): Promise<Briefing> {
+export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource; /** Set when running off the Mac (website): why Mac-only sections are empty. */ offMac?: string }): Promise<Briefing> {
   const { repos, native, settings } = deps
   const now = new Date()
   const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
@@ -23,6 +23,7 @@ export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; 
 
   const calendarAccess = native.available ? await native.access().catch(() => null) : null
   const needCalendar = (which: 'calendar' | 'reminders') => {
+    if (deps.offMac) throw new Error(deps.offMac)
     if (!native.available) throw new Error('The macOS helper is not installed.')
     const st = calendarAccess?.[which]
     if (st !== 'granted') throw new Error(st === 'denied' ? `${which === 'calendar' ? 'Calendar' : 'Reminders'} access is denied in System Settings → Privacy & Security.` : `${which === 'calendar' ? 'Calendar' : 'Reminders'} access hasn't been granted yet (Agenda panel → Grant access).`)
@@ -43,7 +44,7 @@ export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; 
       return (await native.reminders(false)).filter((r) => !r.dueAt || Date.parse(r.dueAt) <= endOfDay.getTime())
     }),
     section(async () => (await fetchHeadlines(settings.newsFeeds, 3)).slice(0, 8)),
-    systemSnapshot(native).catch(() => null)
+    deps.offMac ? Promise.resolve(null) : systemSnapshot(native).catch(() => null)
   ])
 
   const tasksDue: BriefingSection<Task[]> = await section(async () => {

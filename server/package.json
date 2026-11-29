@@ -1,0 +1,37 @@
+{
+  "name": "jarvis-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "JARVIS account server: sync hub, web app API and per-user workspaces",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/index.js",
+    "dev": "node build.mjs && node --env-file-if-exists=.env dist/index.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.7",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "jose": "^6.2.18",
+    "onnxruntime-node": "^1.31.1",
+    "openai": "^7.65.0",
+    "pg": "^8.23.1",
+    "rss-parser": "^3.13.0",
+    "undici": "^8.14.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "onnxruntime-node@1.31.1": true
+  }
+}

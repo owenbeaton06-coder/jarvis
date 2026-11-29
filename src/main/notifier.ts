@@ -12,7 +12,7 @@ export class Notifier {
   private timer: NodeJS.Timeout | null = null
 
   constructor(
-    private d: { repos: Repos; native: NativeBridge; settings: () => Settings; show: () => void; windowVisible: () => boolean }
+    private d: { repos: Repos; native: NativeBridge; settings: () => Settings; show: () => void; windowVisible: () => boolean; stored?: () => void }
   ) {}
 
   start(): void {
@@ -25,7 +25,12 @@ export class Notifier {
     if (this.timer) clearInterval(this.timer)
   }
 
-  notify(title: string, body: string): void {
+  /** Show a macOS notification; with a kind it is also kept in the notification list (synced to the account). */
+  notify(title: string, body: string, kind?: string, level: 'info' | 'warn' | 'error' = 'info'): void {
+    if (kind) {
+      this.d.repos.notifications.add({ kind, title, body, level })
+      this.d.stored?.()
+    }
     if (!Notification.isSupported()) return
     const n = new Notification({ title, body, silent: false })
     n.on('click', this.d.show)
@@ -45,7 +50,7 @@ export class Notifier {
         if (this.notifiedTasks.has(t.id)) continue
         this.notifiedTasks.add(t.id)
         const overdue = Date.parse(t.dueAt!) < Date.now()
-        this.notify(overdue ? 'Task overdue' : 'Task due soon', `${t.title}${t.priority === 'critical' || t.priority === 'high' ? ` (${t.priority})` : ''}`)
+        this.notify(overdue ? 'Task overdue' : 'Task due soon', `${t.title}${t.priority === 'critical' || t.priority === 'high' ? ` (${t.priority})` : ''}`, 'task-due', overdue ? 'warn' : 'info')
       }
     }
     if (n.lowBattery) {
@@ -53,13 +58,13 @@ export class Notifier {
       const b = s?.battery
       if (b && !b.charging && b.percent <= 15 && !this.lowBatteryWarned) {
         this.lowBatteryWarned = true
-        this.notify('Battery low', `${b.percent}% remaining. I would suggest finding a charger.`)
+        this.notify('Battery low', `${b.percent}% remaining. I would suggest finding a charger.`, 'battery', 'warn')
       }
       if (b && (b.charging || b.percent > 20)) this.lowBatteryWarned = false
     }
     if (n.failedActions) {
       const fresh = this.d.repos.activity.list(50).filter((a) => a.id > this.lastActivityId)
-      for (const a of fresh.filter((x) => x.status === 'error')) this.notify('Action failed', `${a.tool}: ${(a.result ?? '').slice(0, 140)}`)
+      for (const a of fresh.filter((x) => x.status === 'error')) this.notify('Action failed', `${a.tool}: ${(a.result ?? '').slice(0, 140)}`, 'action-failed', 'error')
       if (fresh.length) this.lastActivityId = Math.max(...fresh.map((a) => a.id))
     }
   }

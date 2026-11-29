@@ -50,10 +50,11 @@ export const DEFAULT_SETTINGS: Settings = {
   calendarSource: 'auto',
   micOnLaunch: true,
   launchAtLogin: false,
-  hotkey: 'Alt+Space'
+  hotkey: 'Alt+Space',
+  account: { serverUrl: process.env.JARVIS_SERVER_URL ?? '' }
 }
 
-function deepMerge<T>(base: T, patch: unknown): T {
+export function deepMerge<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return (patch as T) ?? base
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) }
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
@@ -68,7 +69,7 @@ export class SettingsRepo {
 
   get(): Settings {
     const row = this.db.select().from(settings).where(eq(settings.key, 'app')).get()
-    return deepMerge(DEFAULT_SETTINGS, row ? migrateLegacy(JSON.parse(row.value)) : {})
+    return parseSettings(row?.value)
   }
 
   update(patch: Partial<Settings>): Settings {
@@ -81,6 +82,11 @@ export class SettingsRepo {
       .run()
     return next
   }
+}
+
+/** Stored settings JSON (or nothing) merged over the defaults. */
+export function parseSettings(json: string | null | undefined): Settings {
+  return deepMerge(DEFAULT_SETTINGS, json ? migrateLegacy(JSON.parse(json)) : {})
 }
 
 /** Settings saved by v0.1 used provider "openai-compatible" + openaiBaseUrl for every OpenAI-style endpoint. */

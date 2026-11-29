@@ -23,7 +23,9 @@ export const SECRET_ENV: Record<SecretName, string> = {
   elevenlabs: 'ELEVENLABS_API_KEY',
   google_client_secret: 'GOOGLE_CLIENT_SECRET',
   google_oauth: 'JARVIS_GOOGLE_OAUTH', // tokens: never expected in the environment
-  google_oauth_calendar: 'JARVIS_GOOGLE_OAUTH_CALENDAR'
+  google_oauth_calendar: 'JARVIS_GOOGLE_OAUTH_CALENDAR',
+  account_session: 'JARVIS_ACCOUNT_SESSION', // account tokens: never expected in the environment
+  account_device: 'JARVIS_ACCOUNT_DEVICE'
 }
 
 export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar']
@@ -78,6 +80,11 @@ export class SecretVault {
   private fromEnv(name: SecretName): string | null {
     const v = process.env[SECRET_ENV[name]]?.trim()
     return v ? v : null
+  }
+
+  /** The stored value only (no environment fallback): what this Mac would share with the account. */
+  local(name: SecretName): string | null {
+    return this.stored(name)
   }
 
   /** Where a key comes from (for diagnostics); never the key itself. */

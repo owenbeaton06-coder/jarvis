@@ -1,0 +1,201 @@
+// RPC handlers that work the same wherever JARVIS's core runs: the Mac app and the server's
+// per-user workspaces behind the website. Platform-specific methods (voice, files, macOS
+// integrations, account sign-in) are added by each host.
+import type { Rpc, RpcMethod } from '@shared/api'
+import type { MainEvent, Settings } from '@shared/types'
+import type { Repos } from '../db'
+import type { IntelService } from '../intel'
+import type { ProviderManager } from '../llm/manager'
+import type { Orchestrator } from '../llm/orchestrator'
+import type { MemoryService } from '../memory/service'
+import type { ToolRegistry } from '../tools/registry'
+import { fetchWeather, geocode } from '../integrations/weather'
+import { fetchHeadlines } from '../integrations/news'
+
+export type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
+
+export interface Core {
+  repos: Repos
+  memory: MemoryService
+  orchestrator: Orchestrator
+  registry: ToolRegistry
+  intel: IntelService
+  providers: ProviderManager
+  settings: () => Settings
+  emit: (e: MainEvent) => void
+}
+
+type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
+
+export function coreHandlers(c: Core) {
+  const r = c.repos
+  const changed = (entity: Entity) => c.emit({ type: 'data-changed', entity })
+  let weatherCache: { at: number; key: string; data: Awaited<ReturnType<typeof fetchWeather>> } | null = null
+  let newsCache: { at: number; data: Awaited<ReturnType<typeof fetchHeadlines>> } | null = null
+  const h = {
+    'settings.get': () => c.settings(),
+    'provider.status': () => c.providers.status(),
+    'provider.test': () => c.providers.verify(true),
+    'provider.models': () => c.providers.listModels(),
+
+    'chat.regenerate': (conversationId) => {
+      const { blocked } = c.orchestrator.regenerate(conversationId)
+      return blocked ? { blocked } : {}
+    },
+    'chat.history': (conversationId) => {
+      const id = conversationId ?? r.conversations.latest()?.id ?? null
+      return { conversationId: id, messages: id ? c.orchestrator.history(id) : [] }
+    },
+    'chat.new': () => ({ conversationId: c.orchestrator.newConversation() }),
+    'chat.conversations': () => r.conversations.list(),
+    'chat.renameConversation': (id, title) => {
+      r.conversations.update(id, { title: title.trim() || 'Session' })
+      changed('conversations')
+    },
+    'chat.deleteConversation': (id) => {
+      r.conversations.delete(id)
+      r.episodes.deleteForConversation(id)
+      changed('conversations')
+    },
+    'approval.respond': (id, approved) => c.registry.approvals.respond(id, approved),
+
+    'memory.list': () => r.memories.list(),
+    'memory.search': async (q) => (q.trim() ? (await c.memory.recall(q, { limit: 50, episodes: 0, touch: false })).memories.map(({ score: _s, ...m }) => m) : r.memories.list()),
+    'memory.add': async (content, category, opts) => {
+      // Typed into the Memory manager by the user: that is explicit approval.
+      const res = await c.memory.save(content, { category: category ?? 'fact', source: 'manual', importance: opts?.importance, expires: opts?.expires ?? null, approved: true })
+      changed('memories')
+      return res.status === 'rejected' ? { status: 'rejected', reason: res.reason } : { status: res.status === 'duplicate' ? 'duplicate' : 'saved', memory: res.memory }
+    },
+    'memory.update': (id, patch) => {
+      const m = c.memory.update(id, patch)
+      changed('memories')
+      return m
+    },
+    'memory.delete': (id) => {
+      const ok = r.memories.delete(id)
+      changed('memories')
+      return ok
+    },
+    'memory.pending': () => r.memories.pending(),
+    'memory.approve': (id) => {
+      const m = r.memories.approve(id)
+      changed('memories')
+      c.emit({ type: 'memory-pending', count: r.memories.pending().length })
+      return m
+    },
+    'memory.episodes': () => r.episodes.list(200),
+    'memory.engine': async () => ({ semantic: await c.memory.semanticAvailable(), error: c.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
+    'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
+
+    'tasks.list': (filter) => r.tasks.list(filter ?? 'open'),
+    'tasks.add': (t) => {
+      const x = r.tasks.add(t)
+      changed('tasks')
+      if (t.projectId) changed('projects')
+      return x
+    },
+    'tasks.update': (id, patch) => {
+      const x = r.tasks.update(id, patch)
+      changed('tasks')
+      return x
+    },
+    'tasks.complete': (id, done) => {
+      const x = r.tasks.setCompleted(id, done)
+      changed('tasks')
+      if (x?.projectId) changed('projects')
+      return x
+    },
+    'tasks.search': (q) => r.tasks.search(q),
+    'tasks.lists': () => r.tasks.lists(),
+    'tasks.delete': (id) => {
+      const ok = r.tasks.delete(id)
+      changed('tasks')
+      return ok
+    },
+
+    'notes.list': () => r.notes.list(),
+    'notes.search': (q) => r.notes.search(q, 50),
+    'notes.add': (n) => {
+      const x = r.notes.add(n)
+      changed('notes')
+      return x
+    },
+    'notes.update': (id, patch) => {
+      const x = r.notes.update(id, patch)
+      changed('notes')
+      return x
+    },
+    'notes.categories': () => r.notes.categories(),
+    'notes.delete': (id) => {
+      const ok = r.notes.delete(id)
+      changed('notes')
+      return ok
+    },
+
+    'projects.list': (all) => r.projects.list(!!all),
+    'projects.add': (p) => {
+      const x = r.projects.add(p)
+      changed('projects')
+      return x
+    },
+    'projects.update': (id, patch) => {
+      const x = r.projects.update(id, patch)
+      changed('projects')
+      return x
+    },
+    'projects.delete': (id) => {
+      const ok = r.projects.delete(id)
+      changed('projects')
+      changed('tasks')
+      changed('notes')
+      return ok
+    },
+    'notifications.list': () => r.notifications.list(200),
+    'notifications.markRead': (id) => {
+      r.notifications.markRead(id ?? undefined)
+      changed('notifications')
+    },
+    'notifications.delete': (id) => {
+      const ok = r.notifications.delete(id)
+      changed('notifications')
+      return ok
+    },
+
+    'activity.list': () => r.activity.list(500),
+    'intel.list': () => r.reports.list(),
+    'intel.delete': (id) => {
+      const ok = r.reports.delete(id)
+      changed('reports')
+      return ok
+    },
+    'intel.cancel': () => c.intel.cancel(),
+    'intel.toNote': (id) => {
+      const rep = r.reports.get(id)
+      if (!rep) throw new Error('Report not found')
+      const sources = rep.citations.map((x, i) => `${i + 1}. [${x.title}](${x.url})`).join('\n')
+      const n = r.notes.add({ title: rep.title, body: `${rep.body}${sources ? `\n\n## Sources\n${sources}` : ''}`, tags: ['intel', rep.kind], category: 'Research' })
+      changed('notes')
+      return n
+    },
+    'tools.list': () => c.registry.info(),
+
+    'weather.current': async () => {
+      const loc = c.settings().location
+      if (!loc) return null
+      const key = `${loc.latitude},${loc.longitude}`
+      if (weatherCache && weatherCache.key === key && Date.now() - weatherCache.at < 10 * 60 * 1000) return weatherCache.data
+      const data = await fetchWeather(loc)
+      weatherCache = { at: Date.now(), key, data }
+      return data
+    },
+    'weather.geocode': (q) => geocode(q),
+    'news.headlines': async () => {
+      if (newsCache && Date.now() - newsCache.at < 15 * 60 * 1000) return newsCache.data
+      const data = await fetchHeadlines(c.settings().newsFeeds)
+      newsCache = { at: Date.now(), data }
+      return data
+    }
+  } satisfies Partial<Handlers>
+  return h
+}

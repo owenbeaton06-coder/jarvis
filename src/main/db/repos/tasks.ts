@@ -10,17 +10,17 @@ const PRIORITY_ORDER = sql`CASE ${tasks.priority} WHEN 'critical' THEN 0 WHEN 'h
 export class TaskRepo {
   constructor(private db: Db) {}
 
-  add(input: { title: string; notes?: string | null; priority?: Priority; dueAt?: string | null; list?: string }): Task {
+  add(input: { title: string; notes?: string | null; priority?: Priority; dueAt?: string | null; list?: string; projectId?: number | null }): Task {
     return toTask(
       this.db
         .insert(tasks)
-        .values({ title: input.title.trim(), notes: input.notes ?? null, priority: input.priority ?? 'medium', dueAt: input.dueAt ?? null, list: input.list?.trim() || 'Inbox', createdAt: now() })
+        .values({ title: input.title.trim(), notes: input.notes ?? null, priority: input.priority ?? 'medium', dueAt: input.dueAt ?? null, list: input.list?.trim() || 'Inbox', projectId: input.projectId ?? null, createdAt: now() })
         .returning()
         .get()
     )
   }
 
-  update(id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list'>>): Task | null {
+  update(id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list' | 'projectId'>>): Task | null {
     const r = this.db.update(tasks).set(patch).where(eq(tasks.id, id)).returning().get()
     return r ? toTask(r) : null
   }

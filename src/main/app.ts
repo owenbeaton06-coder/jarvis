@@ -3,7 +3,6 @@ import { app, BrowserWindow, dialog, globalShortcut, safeStorage, shell, systemP
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Rpc, RpcMethod } from '@shared/api'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
 import { SecretVault } from './secrets'
@@ -36,10 +35,10 @@ import { VoiceServices } from './voice/services'
 import { FishAudioClient, FishAudioSpeech, isFishSampleUrl } from './voice/fish'
 import { listMacVoices } from './voice/tts'
 import { systemSnapshot } from './integrations/system'
-import { fetchWeather, geocode } from './integrations/weather'
-import { fetchHeadlines } from './integrations/news'
+import { coreHandlers, type Core, type Handlers } from './core/handlers'
+import { AccountService } from './account/service'
+import type { SyncEntity } from '@shared/sync'
 
-type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
 
 export interface Paths {
   dataDir: string
@@ -68,14 +67,13 @@ export class JarvisApp {
   readonly intel: IntelService
   readonly notifier: Notifier
   readonly memory: MemoryService
+  readonly account: AccountService
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
   private sttKey = ''
   private window: BrowserWindow | null = null
   private grantedPaths = new Set<string>()
-  private weatherCache: { at: number; key: string; data: Awaited<ReturnType<typeof fetchWeather>> } | null = null
-  private newsCache: { at: number; data: Awaited<ReturnType<typeof fetchHeadlines>> } | null = null
   private lastConversation: number | null = null
   private idleTimer: NodeJS.Timeout | null = null
 
@@ -150,7 +148,18 @@ export class JarvisApp {
       native: this.native,
       settings: () => this.settings,
       show: () => this.window?.show(),
-      windowVisible: () => !!this.window && this.window.isVisible() && this.window.isFocused()
+      windowVisible: () => !!this.window && this.window.isVisible() && this.window.isFocused(),
+      stored: () => this.emit({ type: 'data-changed', entity: 'notifications' })
+    })
+    this.account = new AccountService({
+      db: this.repos.db.$raw,
+      dbPath: join(paths.dataDir, 'jarvis.db'),
+      vault: this.vault,
+      settings: () => this.settings,
+      emit: (status) => this.emit({ type: 'account-status', status }),
+      onApplied: (entities) => this.syncApplied(entities),
+      onKeys: () => void this.providers.refresh(),
+      log: this.log
     })
     this.migrateToGroqFish()
     this.repos.reports.failStale()
@@ -160,6 +169,17 @@ export class JarvisApp {
     if (expired) this.log(`memory: forgot ${expired} expired temporary memor${expired === 1 ? 'y' : 'ies'}`)
     // Embed memories saved before semantic search existed (background; never blocks startup).
     setTimeout(() => void this.memory.index(), 4000)
+    setTimeout(() => this.account.start(), 1500)
+  }
+
+  /** Changes arrived from the account (another device): refresh what the interface shows. */
+  private syncApplied(entities: Set<SyncEntity>): void {
+    const map: Record<SyncEntity, Extract<MainEvent, { type: 'data-changed' }>['entity']> = {
+      project: 'projects', conversation: 'conversations', message: 'conversations', memory: 'memories', episode: 'memories', task: 'tasks', note: 'notes', report: 'reports', notification: 'notifications', activity: 'activity', setting: 'settings'
+    }
+    for (const e of new Set([...entities].map((x) => map[x]))) this.emit({ type: 'data-changed', entity: e })
+    if (entities.has('memory') || entities.has('episode')) void this.memory.index()
+    if (entities.has('setting')) void this.providers.refresh()
   }
 
   /**
@@ -311,6 +331,10 @@ export class JarvisApp {
     return file
   }
 
+  private get core(): Core {
+    return { repos: this.repos, memory: this.memory, orchestrator: this.orchestrator, registry: this.registry, intel: this.intel, providers: this.providers, settings: () => this.settings, emit: (e) => this.emit(e) }
+  }
+
   get settings(): Settings {
     return this.repos.settings.get()
   }
@@ -377,6 +401,7 @@ export class JarvisApp {
 
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.account.stop()
     this.notifier.stop()
     if (this.lastConversation) {
       try {
@@ -565,7 +590,7 @@ export class JarvisApp {
     const r = this.repos
     const changed = (entity: Extract<MainEvent, { type: 'data-changed' }>['entity']) => this.emit({ type: 'data-changed', entity })
     return {
-      'settings.get': () => this.settings,
+      ...coreHandlers(this.core),
       'settings.update': (patch) => {
         const before = this.settings
         const next = r.settings.update(patch)
@@ -582,6 +607,7 @@ export class JarvisApp {
       'secrets.status': () => this.vault.status(),
       'secrets.set': (name, value) => {
         const st = this.vault.set(name, value)
+        void this.account.keyChanged(name, value.trim() || null)
         void this.providers.refresh()
         if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
         if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
@@ -589,116 +615,19 @@ export class JarvisApp {
       },
       'secrets.clear': (name) => {
         const st = this.vault.clear(name)
+        void this.account.keyChanged(name, null)
         void this.providers.refresh()
         return st
       },
-      'provider.status': () => this.providers.status(),
-      'provider.test': () => this.providers.verify(true),
-      'provider.models': () => this.providers.listModels(),
-
       'chat.send': async (text, opts) => {
         const attachments = await this.resolveAttachments(opts?.attachments)
         const { conversationId, blocked } = this.orchestrator.send(text, { voice: opts?.voice, conversationId: opts?.conversationId, attachments })
         return { conversationId, ...(blocked ? { blocked } : {}) }
       },
-      'chat.regenerate': (conversationId) => {
-        const { blocked } = this.orchestrator.regenerate(conversationId)
-        return blocked ? { blocked } : {}
-      },
       'chat.cancel': () => {
         this.orchestrator.cancel()
         this.speech.stop()
       },
-      'chat.history': (conversationId) => {
-        const id = conversationId ?? r.conversations.latest()?.id ?? null
-        return { conversationId: id, messages: id ? this.orchestrator.history(id) : [] }
-      },
-      'chat.new': () => ({ conversationId: this.orchestrator.newConversation() }),
-      'chat.conversations': () => r.conversations.list(),
-      'chat.renameConversation': (id, title) => {
-        r.conversations.update(id, { title: title.trim() || 'Session' })
-        changed('conversations')
-      },
-      'chat.deleteConversation': (id) => {
-        r.conversations.delete(id)
-        r.episodes.deleteForConversation(id)
-        changed('conversations')
-      },
-      'approval.respond': (id, approved) => this.registry.approvals.respond(id, approved),
-
-      'memory.list': () => r.memories.list(),
-      'memory.search': async (q) => (q.trim() ? (await this.memory.recall(q, { limit: 50, episodes: 0, touch: false })).memories.map(({ score: _s, ...m }) => m) : r.memories.list()),
-      'memory.add': async (content, category, opts) => {
-        // Typed into the Memory manager by the user: that is explicit approval.
-        const res = await this.memory.save(content, { category: category ?? 'fact', source: 'manual', importance: opts?.importance, expires: opts?.expires ?? null, approved: true })
-        changed('memories')
-        return res.status === 'rejected' ? { status: 'rejected', reason: res.reason } : { status: res.status === 'duplicate' ? 'duplicate' : 'saved', memory: res.memory }
-      },
-      'memory.update': (id, patch) => {
-        const m = this.memory.update(id, patch)
-        changed('memories')
-        return m
-      },
-      'memory.delete': (id) => {
-        const ok = r.memories.delete(id)
-        changed('memories')
-        return ok
-      },
-      'memory.pending': () => r.memories.pending(),
-      'memory.approve': (id) => {
-        const m = r.memories.approve(id)
-        changed('memories')
-        this.emit({ type: 'memory-pending', count: r.memories.pending().length })
-        return m
-      },
-      'memory.episodes': () => r.episodes.list(200),
-      'memory.engine': async () => ({ semantic: await this.memory.semanticAvailable(), error: this.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
-      'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
-
-      'tasks.list': (filter) => r.tasks.list(filter ?? 'open'),
-      'tasks.add': (t) => {
-        const x = r.tasks.add(t)
-        changed('tasks')
-        return x
-      },
-      'tasks.update': (id, patch) => {
-        const x = r.tasks.update(id, patch)
-        changed('tasks')
-        return x
-      },
-      'tasks.complete': (id, c) => {
-        const x = r.tasks.setCompleted(id, c)
-        changed('tasks')
-        return x
-      },
-      'tasks.search': (q) => r.tasks.search(q),
-      'tasks.lists': () => r.tasks.lists(),
-      'tasks.delete': (id) => {
-        const ok = r.tasks.delete(id)
-        changed('tasks')
-        return ok
-      },
-
-      'notes.list': () => r.notes.list(),
-      'notes.search': (q) => r.notes.search(q, 50),
-      'notes.add': (n) => {
-        const x = r.notes.add(n)
-        changed('notes')
-        return x
-      },
-      'notes.update': (id, patch) => {
-        const x = r.notes.update(id, patch)
-        changed('notes')
-        return x
-      },
-      'notes.categories': () => r.notes.categories(),
-      'notes.delete': (id) => {
-        const ok = r.notes.delete(id)
-        changed('notes')
-        return ok
-      },
-
-      'activity.list': () => r.activity.list(500),
       'diagnostics.run': () => this.runDiagnostics(),
       'diagnostics.last': () => this.lastDiagnostics(),
       'diagnostics.recordPlayback': (pb) => {
@@ -770,40 +699,23 @@ export class JarvisApp {
         if (input.kind === 'document' && !attachments) throw new Error('Choose a document to analyze.')
         return this.intel.start({ kind: input.kind, query: input.query, attachments, title: input.kind === 'document' && input.path ? `Analysis: ${basename(input.path)}` : undefined })
       },
-      'intel.list': () => r.reports.list(),
-      'intel.delete': (id) => {
-        const ok = r.reports.delete(id)
-        changed('reports')
-        return ok
-      },
-      'intel.cancel': () => this.intel.cancel(),
-      'intel.toNote': (id) => {
-        const rep = r.reports.get(id)
-        if (!rep) throw new Error('Report not found')
-        const sources = rep.citations.map((c, i) => `${i + 1}. [${c.title}](${c.url})`).join('\n')
-        const n = r.notes.add({ title: rep.title, body: `${rep.body}${sources ? `\n\n## Sources\n${sources}` : ''}`, tags: ['intel', rep.kind], category: 'Research' })
-        changed('notes')
-        return n
-      },
-      'tools.list': () => this.registry.info(),
+      'account.status': () => this.account.status(),
+      'account.signIn': (email, password) => this.account.signIn(email.trim(), password),
+      'account.signUp': (email, password, name) => this.account.signUp(email.trim(), password, name),
+      'account.resetPassword': (email) => this.account.resetPassword(email.trim()),
+      'account.signOut': () => this.account.signOut(),
+      'account.resolveChoice': (mode) => this.account.resolveChoice(mode),
+      'account.syncNow': () => this.account.syncNow(),
+      'account.details': () => this.account.details(),
+      'account.updateProfile': (name) => this.account.updateProfile(name),
+      'account.changePassword': (current, next) => this.account.changePassword(current, next),
+      'account.changeEmail': (email) => this.account.changeEmail(email),
+      'account.revokeSession': (id) => this.account.revokeSession(id),
+      'account.revokeDevice': (id) => this.account.revokeDevice(id),
+      'account.signOutOthers': () => this.account.signOutOthers(),
+      'account.deleteAccount': (password) => this.account.deleteAccount(password),
 
       'system.snapshot': () => systemSnapshot(this.native),
-      'weather.current': async () => {
-        const loc = this.settings.location
-        if (!loc) return null
-        const key = `${loc.latitude},${loc.longitude}`
-        if (this.weatherCache && this.weatherCache.key === key && Date.now() - this.weatherCache.at < 10 * 60 * 1000) return this.weatherCache.data
-        const data = await fetchWeather(loc)
-        this.weatherCache = { at: Date.now(), key, data }
-        return data
-      },
-      'weather.geocode': (q) => geocode(q),
-      'news.headlines': async () => {
-        if (this.newsCache && Date.now() - this.newsCache.at < 15 * 60 * 1000) return this.newsCache.data
-        const data = await fetchHeadlines(this.settings.newsFeeds)
-        this.newsCache = { at: Date.now(), data }
-        return data
-      },
       'calendar.upcoming': async (days) => {
         const start = new Date()
         start.setHours(0, 0, 0, 0)

@@ -71,17 +71,19 @@ Messages marked [voice] were spoken and your reply will be read aloud. For those
 For typed messages you may use concise Markdown (short lists, bold for key facts, code blocks for code).`
 }
 
-export function turnContext(opts: { now: Date; timezone: string; location: string | null; memories: string[]; voice: boolean }): string {
+export function turnContext(opts: { now: Date; timezone: string; location: string | null; memories: string[]; voice: boolean; surface?: string }): string {
   const t = opts.now
   const local = t.toLocaleString('en-CA', { timeZone: opts.timezone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
-  const offsetMin = -t.getTimezoneOffset()
-  const off = `${offsetMin >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(offsetMin) / 60)).padStart(2, '0')}:${String(Math.abs(offsetMin) % 60).padStart(2, '0')}`
+  // The offset of the user's zone (not the machine's: on the server they differ).
+  const gmt = new Intl.DateTimeFormat('en-US', { timeZone: opts.timezone, timeZoneName: 'longOffset' }).formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT'
+  const off = gmt === 'GMT' ? '+00:00' : gmt.replace('GMT', '')
   const lines = [
     `<context>`,
     `Local time: ${local} (UTC offset ${off}, zone ${opts.timezone})`,
     `Location: ${opts.location ?? 'not set'}`,
     opts.memories.length ? `Relevant memories:\n${opts.memories.map((m) => `- ${m}`).join('\n')}` : 'Relevant memories: none',
     `Input mode: ${opts.voice ? 'voice' : 'typed'}`,
+    ...(opts.surface ? [`Surface: ${opts.surface}`] : []),
     `</context>`
   ]
   return lines.join('\n')

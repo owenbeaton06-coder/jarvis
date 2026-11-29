@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source '.';
+@source '../../web';
 @import '@fontsource/orbitron/500.css';
 @import '@fontsource/orbitron/700.css';
 @import '@fontsource/rajdhani/400.css';

@@ -173,20 +173,21 @@ export const infoTools: Tool[] = [
 
   defineTool({
     name: 'calendar_list',
-    description: 'List events from macOS Calendar (all accounts the user has added: iCloud, Google, Exchange...) between two times. Defaults to today.',
+    description: "List events from the user's calendar (Google Calendar when connected, otherwise macOS Calendar) between two times. Defaults to today.",
     schema: z.object({ start: isoInput.optional(), end: isoInput.optional() }),
     risk: 'safe',
     describe: () => ({ title: 'Read calendar', detail: '' }),
     run: async (i, ctx) => {
       const start = i.start ? new Date(i.start) : startOfDay()
       const end = i.end ? new Date(i.end) : new Date(start.getTime() + 86400000)
-      const ev = await ctx.native.events(start, end)
-      return ev.length ? `${ev.length} event(s) from ${start.toDateString()} to ${end.toDateString()}:\n${ev.map(fmtEvent).join('\n')}` : `No events between ${start.toDateString()} and ${end.toDateString()}.`
+      const src = ctx.calendar ? ctx.calendar() : { label: 'macOS Calendar', events: (a: Date, b: Date) => ctx.native.events(a, b) }
+      const ev = await src.events(start, end)
+      return ev.length ? `Source: ${src.label}\n${ev.length} event(s) from ${start.toDateString()} to ${end.toDateString()}:\n${ev.map(fmtEvent).join('\n')}` : `Source: ${src.label}. No events between ${start.toDateString()} and ${end.toDateString()}.`
     }
   }),
   defineTool({
     name: 'calendar_create',
-    description: 'Create an event in macOS Calendar. Times are local ISO-8601 (e.g. 2026-11-29T14:00). Defaults to 1 hour and the default calendar.',
+    description: "Create an event in the user's calendar (Google Calendar when connected, otherwise macOS Calendar). Times are local ISO-8601 (e.g. 2026-11-29T14:00). Defaults to 1 hour and the primary calendar.",
     schema: z.object({
       title: z.string().min(1),
       start: isoInput,
@@ -200,7 +201,7 @@ export const infoTools: Tool[] = [
     risk: 'confirm',
     describe: (i) => ({ title: 'Create calendar event', detail: `${i.title}\n${localDateTime(i.start)}${i.end ? ` – ${localDateTime(i.end)}` : ''}${i.location ? `\n@ ${i.location}` : ''}` }),
     run: async (i, ctx) => {
-      const e = await ctx.native.createEvent(i)
+      const e = ctx.calendar ? await ctx.calendar().createEvent(i) : await ctx.native.createEvent(i)
       ctx.emit({ type: 'data-changed', entity: 'calendar' })
       return { text: `Created: ${fmtEvent(e)}`, summary: `Event: ${e.title}` }
     }
@@ -250,7 +251,7 @@ export const infoTools: Tool[] = [
     describe: () => ({ title: 'Daily briefing', detail: '' }),
     run: async (_i, ctx) => {
       const { buildBriefing, briefingText } = await import('../briefing')
-      const b = await buildBriefing({ repos: ctx.repos, native: ctx.native, settings: ctx.settings(), pendingApprovals: 0 })
+      const b = await buildBriefing({ repos: ctx.repos, native: ctx.native, settings: ctx.settings(), pendingApprovals: 0, calendar: ctx.calendar })
       ctx.emit({ type: 'show-briefing' })
       return {
         text: briefingText(b, ctx.settings().profile.units),

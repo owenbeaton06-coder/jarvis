@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Activity, Bot, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
-import type { FishVoice, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
+import type { FishVoice, GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { listMicrophones } from '../audio/capture'
@@ -794,62 +794,95 @@ function System({ s }: { s: S }) {
 
 // ---------- Google / Gmail ----------
 
-function GoogleSection({ s }: { s: S }) {
-  const google = useStore((st) => st.google)
-  const secretStored = useStore((st) => st.secrets.find((x) => x.name === 'google_client_secret')?.configured)
-  const [clientId, setClientId] = useState(s.google.clientId)
-  const [secret, setSecret] = useState('')
+function GoogleServiceCard({ service, st }: { service: 'gmail' | 'calendar'; st: GoogleStatus | null }) {
   const [busy, setBusy] = useState(false)
-  const save = async () => {
-    const st = await call('google.setClient', clientId, secret)
-    setSecret('')
-    useStore.setState({ google: st })
-    await load.settings()
-    toast('Google OAuth client saved (secret encrypted).')
-  }
+  const label = service === 'gmail' ? 'Gmail' : 'Google Calendar'
+  const scopes = service === 'gmail' ? 'read & search mail, create drafts, send only with your approval' : 'see your calendar list, read and create events'
   const connect = async () => {
     setBusy(true)
     try {
-      const st = await call('google.connect')
-      useStore.setState({ google: st })
-      toast(st.message ?? `Connected ${st.email ?? 'Gmail'}.`)
+      const res = await call('google.connect', service)
+      toast(res.message ?? `${label} connected${res.email ? ` as ${res.email}` : ''}.`)
       void load.google()
+      if (service === 'calendar') void load.calendar()
     } catch (e) {
       toast(errText(e), 'error')
+      void load.google()
     } finally {
       setBusy(false)
     }
   }
+  const connected = !!st?.connected
+  const tone = connected ? 'border-ok/40 bg-ok/5' : st?.state === 'error' ? 'border-crimson/40 bg-crimson/5' : st?.state === 'connecting' ? 'border-amber/40 bg-amber/5' : 'border-white/10'
+  return (
+    <div className={`mb-3 rounded-sm border p-3.5 ${tone}`} data-testid={`google-${service}`}>
+      <div className="flex items-center gap-3">
+        {connected ? <CheckCircle2 size={20} className="text-ok" /> : st?.state === 'connecting' || busy ? <Loader2 size={20} className="animate-spin text-amber" /> : <XCircle size={20} className={st?.state === 'error' ? 'text-crimson' : 'text-faint'} />}
+        <div className="min-w-0 flex-1">
+          <div className="font-display text-[11px] tracking-[0.18em] text-ink uppercase">
+            {label} · {connected ? `connected${st?.email ? ` as ${st.email}` : ''}` : busy || st?.state === 'connecting' ? 'waiting for browser' : (st?.state ?? '…')}
+          </div>
+          <div className="text-[12.5px] text-muted">{st?.message ?? (connected ? `Permissions: ${scopes}. Tokens refresh automatically.` : `Permissions requested: ${scopes}.`)}</div>
+        </div>
+        {connected ? (
+          <button
+            className="hud-btn danger"
+            onClick={async () => {
+              if (!confirm(`Disconnect ${label}?`)) return
+              const res = await call('google.disconnect', service)
+              toast(res.message ?? `${label} disconnected.`)
+              void load.google()
+              if (service === 'calendar') void load.calendar()
+            }}
+          >
+            Disconnect
+          </button>
+        ) : busy || st?.state === 'connecting' ? (
+          <button className="hud-btn" onClick={() => call('google.cancel', service).then(() => load.google())}>
+            Cancel
+          </button>
+        ) : (
+          <button className="hud-btn primary" onClick={connect}>
+            Connect {label}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function GoogleSection({ s }: { s: S }) {
+  const gmail = useStore((st) => st.google)
+  const gcal = useStore((st) => st.googleCalendar)
+  const secretStored = useStore((st) => st.secrets.find((x) => x.name === 'google_client_secret')?.configured)
+  const [clientId, setClientId] = useState(s.google.clientId)
+  const [secret, setSecret] = useState('')
+  const save = async () => {
+    const st = await call('google.setClient', clientId, secret)
+    setSecret('')
+    useStore.setState({ google: st.gmail, googleCalendar: st.calendar })
+    await load.settings()
+    toast('Google OAuth client saved (secret encrypted). You can connect Gmail and Calendar now.')
+  }
+  const configured = !!gmail?.clientConfigured
   return (
     <>
-      <Sub>Google · Gmail</Sub>
-      <div className={`mb-4 rounded-sm border p-3.5 ${google?.connected ? 'border-ok/40 bg-ok/5' : google?.state === 'error' ? 'border-crimson/40 bg-crimson/5' : 'border-white/10'}`}>
-        <div className="flex items-center gap-3">
-          {google?.connected ? <CheckCircle2 size={20} className="text-ok" /> : google?.state === 'connecting' ? <Loader2 size={20} className="animate-spin text-amber" /> : <XCircle size={20} className={google?.state === 'error' ? 'text-crimson' : 'text-faint'} />}
-          <div className="min-w-0 flex-1">
-            <div className="font-display text-[11px] tracking-[0.18em] text-ink uppercase">Gmail · {google?.connected ? `connected as ${google.email ?? 'your account'}` : (google?.state ?? '…')}</div>
-            <div className="text-[12.5px] text-muted">
-              {google?.message ?? (google?.connected ? `Permissions: ${google.scopes.map((x) => x.split('/').pop()).join(', ')} · access token refreshes automatically` : '')}
-            </div>
-          </div>
-          {google?.connected ? (
-            <button
-              className="hud-btn danger"
-              onClick={async () => {
-                if (!confirm('Disconnect Gmail and revoke JARVIS’s access at Google?')) return
-                useStore.setState({ google: await call('google.disconnect'), mailOverview: null })
-              }}
-            >
-              Disconnect
-            </button>
-          ) : (
-            <button className="hud-btn primary" disabled={!google?.clientConfigured || busy} onClick={connect}>
-              {busy ? 'Waiting for browser…' : 'Connect Google account'}
-            </button>
-          )}
+      <Sub>Google · Gmail & Calendar</Sub>
+      <p className="-mt-1 mb-3 text-[12.5px] text-muted">
+        Gmail and Google Calendar connect separately — each asks Google only for its own permissions and can be disconnected on its own. Both use your Google OAuth client below.
+      </p>
+      {!configured && (
+        <div className="banner mb-3 rounded-sm px-3 py-2 text-[12.5px]">
+          Step 1: create a Google OAuth client (instructions below) and save its client ID and secret. Step 2: click Connect for Gmail and/or Google Calendar.
         </div>
-      </div>
-      <Row label="OAuth client ID" hint="From your own Google Cloud project (see setup below).">
+      )}
+      <GoogleServiceCard service="gmail" st={gmail} />
+      <GoogleServiceCard service="calendar" st={gcal} />
+      <Row label="Schedule source" hint="Where JARVIS reads and creates events.">
+        <Seg value={s.calendarSource} options={[{ id: 'auto', label: 'Automatic' }, { id: 'google', label: 'Google Calendar' }, { id: 'macos', label: 'macOS Calendar' }]} onChange={async (v) => (await updateSettings({ calendarSource: v }), void load.calendar())} />
+        <div className="mt-1 text-[12px] text-muted">Automatic uses Google Calendar when it's connected, otherwise macOS Calendar.</div>
+      </Row>
+      <Row label="OAuth client ID" hint="From your own Google Cloud project.">
         <input className="hud-input data w-full text-[12.5px]" placeholder="1234567890-abc.apps.googleusercontent.com" value={clientId} onChange={(e) => setClientId(e.target.value)} />
       </Row>
       <Row label="OAuth client secret" hint="Stored encrypted in the Keychain-backed vault.">
@@ -860,17 +893,17 @@ function GoogleSection({ s }: { s: S }) {
           </button>
         </div>
       </Row>
-      <details className="mb-4 rounded-sm border border-white/10 p-3 text-[12.5px] leading-relaxed text-muted">
+      <details className="mb-4 rounded-sm border border-white/10 p-3 text-[12.5px] leading-relaxed text-muted" open={!configured}>
         <summary className="cursor-pointer text-ink">One-time Google Cloud setup (about 5 minutes)</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
           <li>Open {ext('https://console.cloud.google.com/projectcreate', 'console.cloud.google.com')} and create a project (e.g. “JARVIS”).</li>
-          <li>Enable the {ext('https://console.cloud.google.com/apis/library/gmail.googleapis.com', 'Gmail API')} for that project.</li>
-          <li>Under <b>Google Auth Platform → Branding</b>, set an app name and your email. Audience: <b>External</b>, publishing status <b>Testing</b>, and add your own Gmail address as a <b>test user</b>.</li>
-          <li>Under <b>Data Access</b>, add the scopes <code className="data">gmail.readonly</code> and <code className="data">gmail.compose</code>.</li>
-          <li>Under <b>Clients</b>, create an OAuth client of type <b>Desktop app</b>. Copy its client ID and secret into the fields above and click Save.</li>
-          <li>Click <b>Connect Google account</b>, sign in, and approve. Google will warn that the app is unverified — that's expected for your own private project.</li>
+          <li>Enable the APIs you want: {ext('https://console.cloud.google.com/apis/library/gmail.googleapis.com', 'Gmail API')} and/or {ext('https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', 'Google Calendar API')}.</li>
+          <li>Under <b>Google Auth Platform → Branding</b>, set an app name and your email. <b>Audience</b>: External, publishing status <b>Testing</b>, and add your own Google address as a <b>test user</b>.</li>
+          <li>Under <b>Data Access</b>, add the scopes: <code className="data">gmail.readonly</code>, <code className="data">gmail.compose</code>, <code className="data">calendar.calendarlist.readonly</code>, <code className="data">calendar.events</code>.</li>
+          <li>Under <b>Clients → Create client</b>, choose application type <b>Desktop app</b>. Copy the client ID and secret above and click Save. No redirect URI needs to be entered — desktop clients accept JARVIS's 127.0.0.1 loopback address automatically.</li>
+          <li>Click <b>Connect Gmail</b> and/or <b>Connect Google Calendar</b>, sign in and approve. Google warns the app is unverified — expected for your own private project; choose “Continue”.</li>
         </ol>
-        <p className="mt-2">Note: while the project's publishing status is “Testing”, Google expires the sign-in after 7 days; JARVIS will then show “connect again”. Gmail scopes are “restricted”, so moving the project to production may require Google's verification — for a private assistant, staying in Testing and reconnecting weekly is the simplest option.</p>
+        <p className="mt-2">While the project is in “Testing”, Google ends the sign-in after 7 days; JARVIS will show “connect again”. Gmail scopes are “restricted”, so moving to production may require Google's verification — staying in Testing and reconnecting weekly is the simplest option for a private assistant.</p>
       </details>
     </>
   )

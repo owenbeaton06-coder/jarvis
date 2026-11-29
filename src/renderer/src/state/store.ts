@@ -91,6 +91,7 @@ interface State {
   integrations: IntegrationStatus | null
   briefing: Briefing | null
   google: GoogleStatus | null
+  googleCalendar: GoogleStatus | null
   mailOverview: MailOverview | null
   mailOpen: boolean
   mailFocus: { messageId?: string; threadId?: string } | null
@@ -149,6 +150,7 @@ export const useStore = create<State>(() => ({
   integrations: null,
   briefing: null,
   google: null,
+  googleCalendar: null,
   mailOverview: null,
   mailOpen: false,
   mailFocus: null,
@@ -246,7 +248,9 @@ export const load = {
   async calendar() {
     const integrations = await call('integrations.status')
     set({ integrations })
-    if (integrations.calendar === 'granted') {
+    const src = get().settings?.calendarSource ?? 'auto'
+    const googleOn = !!get().googleCalendar?.connected && src !== 'macos'
+    if (googleOn || (src !== 'google' && integrations.calendar === 'granted')) {
       try {
         set({ calendar: await call('calendar.upcoming', 2), calendarError: null })
       } catch (e) {
@@ -257,8 +261,9 @@ export const load = {
     else set({ reminders: [] })
   },
   async google() {
-    const google = await call('google.status')
-    set({ google })
+    const st = await call('google.status')
+    const google = st.gmail
+    set({ google, googleCalendar: st.calendar })
     if (google.connected) {
       try {
         set({ mailOverview: await call('mail.overview') })
@@ -376,6 +381,10 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'intel-progress':
       set({ intelProgress: e.text ? { reportId: e.reportId, text: e.text } : null })
+      break
+    case 'google-calendar-status':
+      set({ googleCalendar: e.status })
+      if (e.status.connected || e.status.state === 'disconnected') void load.calendar()
       break
     case 'google-status':
       set({ google: e.status })

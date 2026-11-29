@@ -39,7 +39,8 @@ export function App() {
       useStore.setState({ ready: true })
       const st = useStore.getState()
       if (st.provider?.state === 'unconfigured') openSettings('providers')
-      const loaders = { google: load.google, chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
+      await load.google().catch(() => undefined) // calendar source depends on it
+      const loaders = { chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
       await Promise.all(Object.entries(loaders).map(([name, f]) => f().catch((e) => toast(`${name} failed to load: ${errText(e)}`, 'warn'))))
       useStore.setState({ voice: await call('voice.status') })
       if (useStore.getState().settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))

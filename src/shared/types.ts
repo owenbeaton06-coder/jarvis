@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -59,6 +59,8 @@ export interface Settings {
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
   scripts: { name: string; command: string; cwd: string; description: string }[]
   google: { clientId: string }
+  /** Where schedule data comes from: Google Calendar when connected (auto), or macOS Calendar. */
+  calendarSource: 'auto' | 'google' | 'macos'
   micOnLaunch: boolean
   launchAtLogin: boolean
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
@@ -100,7 +102,9 @@ export interface FishVoice {
   sampleUrl: string | null
 }
 
+export type GoogleService = 'gmail' | 'calendar'
 export interface GoogleStatus {
+  service: GoogleService
   clientConfigured: boolean
   connected: boolean
   email: string | null
@@ -378,6 +382,7 @@ export type MainEvent =
   | { type: 'approval-resolved'; id: string }
   | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' }
   | { type: 'google-status'; status: GoogleStatus }
+  | { type: 'google-calendar-status'; status: GoogleStatus }
   | { type: 'show-mail'; messageId?: string; threadId?: string }
   | { type: 'voice-level'; level: number }
   | { type: 'tts-level'; level: number }

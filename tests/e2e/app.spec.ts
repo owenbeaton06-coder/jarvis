@@ -223,15 +223,37 @@ test.describe('gmail', () => {
     await expect(p.getByText('Connect Gmail')).toBeVisible()
     await p.getByRole('button', { name: 'Open Google settings' }).click()
     await expect(p.getByText(/Gmail · unconfigured/)).toBeVisible()
-    await expect(p.getByRole('button', { name: 'Connect Google account' })).toBeDisabled()
+    await expect(p.getByText(/Google Calendar · unconfigured/)).toBeVisible()
+    // The buttons always respond: without a client they explain exactly what to do.
+    await p.getByTestId('google-gmail').getByRole('button', { name: 'Connect Gmail' }).click()
+    await expect(p.getByText(/create a Google OAuth client \(Desktop app\)/).first()).toBeVisible()
     // Saving a client makes it connectable; the secret never comes back to the UI.
     await p.getByPlaceholder('1234567890-abc.apps.googleusercontent.com').fill('test-client.apps.googleusercontent.com')
     await p.getByPlaceholder('GOCSPX-…').fill('GOCSPX-secret-value-123')
     await p.locator('button', { hasText: 'Save' }).last().click()
     await expect(p.getByText(/Gmail · disconnected/)).toBeVisible()
-    await expect(p.getByRole('button', { name: 'Connect Google account' })).toBeEnabled()
+    await expect(p.getByText(/Google Calendar · disconnected/)).toBeVisible()
+    // Connect Calendar for real: the app opens Google's consent page in the browser (here we
+    // intercept the URL instead of a browser) and waits on its loopback listener.
+    await a.evaluate(({ shell }) => {
+      ;(globalThis as any).__opened = []
+      shell.openExternal = async (u: string) => void (globalThis as any).__opened.push(u)
+    })
+    await p.getByTestId('google-calendar').getByRole('button', { name: 'Connect Google Calendar' }).click()
+    await expect(p.getByText(/Google Calendar · waiting for browser/)).toBeVisible()
+    await expect(p.getByText(/Gmail · disconnected/)).toBeVisible() // independent
+    const opened: string[] = await a.evaluate(() => (globalThis as any).__opened)
+    const auth = new URL(opened[0])
+    expect(auth.origin + auth.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
+    expect(auth.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events')
+    expect(auth.searchParams.get('redirect_uri')).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    // The loopback callback is live: simulate Google redirecting back with a user denial.
+    await fetch(`${auth.searchParams.get('redirect_uri')}/?error=access_denied&state=${auth.searchParams.get('state')}`)
+    await expect(p.getByText(/You declined Google Calendar access/).first()).toBeVisible()
     const st = await p.evaluate(() => (window as any).jarvis.call('google.status'))
     expect(JSON.stringify(st)).not.toContain('GOCSPX-secret-value-123')
+    expect(st.gmail.connected).toBe(false)
+    expect(st.calendar.connected).toBe(false)
     await p.screenshot({ path: 'test-results/google-settings.png' })
     // The AI tools report "not connected" rather than inventing mail.
     const tools = await p.evaluate(() => (window as any).jarvis.call('tools.list'))

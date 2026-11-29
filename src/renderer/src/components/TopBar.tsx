@@ -7,17 +7,19 @@ import { providerChip, serviceChip } from '../lib/status'
 type Tone = 'ok' | 'warn' | 'bad' | 'off' | 'busy'
 const TONE: Record<Tone, string> = { ok: 'var(--accent)', warn: 'var(--color-amber)', bad: 'var(--color-crimson)', off: 'var(--color-faint)', busy: 'var(--color-amber)' }
 
-function Chip(props: { icon: React.ReactNode; label: string; tone: Tone; title?: string; onClick?: () => void }) {
+/** Status chip. `compact` chips show only their icon (the label stays available as the accessible name and tooltip). */
+function Chip(props: { icon: React.ReactNode; label: string; tone: Tone; title?: string; onClick?: () => void; compact?: boolean; shrink?: boolean }) {
   const color = TONE[props.tone]
   return (
     <button
       onClick={props.onClick}
-      title={props.title}
-      className={`no-drag flex h-7 items-center gap-1.5 rounded-sm border px-2 font-display text-[9px] tracking-[0.16em] whitespace-nowrap uppercase transition hover:bg-white/5 ${props.tone === 'busy' ? 'animate-pulse' : ''}`}
+      title={props.title ? `${props.label} — ${props.title}` : props.label}
+      aria-label={props.label}
+      className={`no-drag flex h-7 ${props.shrink ? 'min-w-0 shrink' : 'shrink-0'} items-center gap-1.5 rounded-sm border font-display text-[9px] tracking-[0.16em] whitespace-nowrap uppercase transition hover:bg-white/5 ${props.compact ? 'w-7 justify-center' : 'px-2'} ${props.tone === 'busy' ? 'animate-pulse' : ''}`}
       style={{ borderColor: `color-mix(in srgb, ${color} 38%, transparent)`, color }}
     >
       {props.icon}
-      {props.label}
+      {!props.compact && <span className="min-w-0 max-w-[150px] truncate">{props.label}</span>}
     </button>
   )
 }
@@ -50,13 +52,13 @@ export function TopBar() {
   const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
 
   return (
-    <header className="drag relative flex h-[54px] shrink-0 items-center justify-between gap-4 pl-[88px] pr-4">
+    <header className="drag grid h-[54px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 pl-[88px] pr-4">
       <div className="flex min-w-0 items-baseline gap-3">
         <h1 className="font-display text-[16px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
         <span className="hidden truncate text-[10.5px] tracking-[0.18em] text-faint uppercase 2xl:inline">Just A Rather Very Intelligent System</span>
       </div>
 
-      <nav className="seg no-drag absolute left-1/2 -translate-x-1/2" aria-label="Operating mode">
+      <nav className="seg no-drag" aria-label="Operating mode">
         {MODES.map((m) => (
           <button key={m.id} data-active={settings?.mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
             {m.label}
@@ -64,26 +66,27 @@ export function TopBar() {
         ))}
       </nav>
 
-      <div className="flex items-center gap-1.5">
-        <Chip icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
+      <div className="flex min-w-0 items-center justify-end gap-1.5">
+        <Chip shrink icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
         <Chip
           icon={<Mail size={12} />}
-          label={google?.connected ? (mail ? `${mail.unreadInbox}` : 'Mail') : 'Mail'}
+          label={google?.connected && mail ? `${mail.unreadInbox}` : 'Mail'}
+          compact={!(google?.connected && mail)}
           tone={!google?.connected ? 'off' : google.state === 'error' ? 'bad' : mail?.importantUnread ? 'warn' : 'ok'}
           title={google?.connected ? `${google.email ?? 'Gmail'} · ${mail?.unreadInbox ?? '?'} unread · ${mail?.importantUnread ?? '?'} important` : (google?.message ?? 'Gmail not connected')}
           onClick={() => useStore.setState({ mailOpen: true })}
         />
-        <Chip icon={<AudioLines size={12} />} label={tts.label} tone={tts.tone} title={tts.title} onClick={() => openSettings('voice')} />
-        <Chip icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />} label={voice.micOn ? 'Mic' : 'Mic off'} tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'} title={voice.error ?? (voice.micOn ? 'Microphone live (processed on this Mac)' : 'Microphone off')} onClick={() => openSettings('voice')} />
-        <Chip icon={<Radio size={12} />} label="Wake" tone={wakeOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'} title={wakeOn ? 'Listening for “Hey JARVIS” on-device' : 'Wake word inactive'} onClick={() => openSettings('voice')} />
-        <Chip icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net' : online ? 'Net' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} title={system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : (system?.network.iface ?? '')} />
+        <Chip compact icon={<AudioLines size={12} />} label={tts.label} tone={tts.tone} title={tts.title} onClick={() => openSettings('voice')} />
+        <Chip compact icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />} label={voice.micOn ? 'Mic' : 'Mic off'} tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'} title={voice.error ?? (voice.micOn ? 'Microphone live (processed on this Mac)' : 'Microphone off')} onClick={() => openSettings('voice')} />
+        <Chip compact icon={<Radio size={12} />} label="Wake" tone={wakeOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'} title={wakeOn ? 'Listening for “Hey JARVIS” on-device' : 'Wake word inactive'} onClick={() => openSettings('voice')} />
+        <Chip compact icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net' : online ? 'Net' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} title={system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : (system?.network.iface ?? '')} />
         <Chip
           icon={<BatIcon size={13} />}
           label={b ? `${b.percent}%` : system ? 'AC' : '—'}
           tone={!b ? 'off' : !b.charging && b.percent <= 15 ? 'bad' : !b.charging && b.percent <= 30 ? 'warn' : 'ok'}
           title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
         />
-        <span className="data ml-2 text-[13px] text-ink/80">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <span className="data ml-2 hidden shrink-0 text-[13px] text-ink/80 xl:inline">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
         <button onClick={() => openSettings('providers')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Settings (⌘,)">
           <Gear size={16} />
         </button>

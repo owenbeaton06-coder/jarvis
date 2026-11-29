@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
   scripts: [],
   google: { clientId: '' },
+  calendarSource: 'auto',
   micOnLaunch: true,
   launchAtLogin: false,
   hotkey: 'Alt+Space'

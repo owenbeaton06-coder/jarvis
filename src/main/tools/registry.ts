@@ -6,6 +6,7 @@ import type { Repos } from '../db'
 import type { SecretVault } from '../secrets'
 import type { NativeBridge } from '../integrations/native'
 import type { GmailClient } from '../integrations/google/gmail'
+import type { CalendarSource } from '../integrations/calendarSource'
 import type { ToolSpec } from '../llm/provider'
 
 export interface ToolServices {
@@ -19,6 +20,8 @@ export interface ToolServices {
   trashItem: (path: string) => Promise<void>
   /** Gmail client (throws a clear error when Google isn't connected). */
   gmail?: () => GmailClient
+  /** Active schedule source (Google Calendar or macOS Calendar). */
+  calendar?: () => CalendarSource
   /** Paths the user explicitly handed to JARVIS this session (picked or dropped). */
   grantedPaths: Set<string>
   homeDir: string

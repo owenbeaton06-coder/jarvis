@@ -20,6 +20,7 @@ import type {
   ServiceStatus,
   FishVoice,
   GoogleStatus,
+  GoogleService,
   MailDraft,
   MailHeader,
   MailMessage,
@@ -112,10 +113,11 @@ export interface Rpc {
   'notes.delete': (id: number) => boolean
 
   'activity.list': () => ActivityEntry[]
-  'google.status': () => GoogleStatus
-  'google.setClient': (clientId: string, clientSecret: string) => GoogleStatus
-  'google.connect': () => GoogleStatus
-  'google.disconnect': () => GoogleStatus
+  'google.status': () => { gmail: GoogleStatus; calendar: GoogleStatus }
+  'google.setClient': (clientId: string, clientSecret: string) => { gmail: GoogleStatus; calendar: GoogleStatus }
+  'google.connect': (service: GoogleService) => GoogleStatus
+  'google.cancel': (service: GoogleService) => GoogleStatus
+  'google.disconnect': (service: GoogleService) => GoogleStatus
   'mail.overview': () => MailOverview
   'mail.search': (q: string, max?: number, pageToken?: string) => { messages: MailHeader[]; nextPageToken: string | null; estimate: number }
   'mail.message': (id: string) => MailMessage
@@ -177,7 +179,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats',
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
-  'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.disconnect', 'mail.overview', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
+  'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',

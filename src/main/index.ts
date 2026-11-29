@@ -82,7 +82,9 @@ function talk(): void {
 
 function createTray(): void {
   const iconPath = join(app.isPackaged ? process.resourcesPath : join(__dirname, '..', '..', 'resources'), 'trayTemplate.png')
-  const img = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
+  let img = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
+  // Menu-bar status items are 18 pt; never let an oversized asset make the icon huge.
+  if (!img.isEmpty() && img.getSize().height > 18) img = img.resize({ height: 18, quality: 'best' })
   img.setTemplateImage(true)
   tray = new Tray(img)
   if (img.isEmpty()) tray.setTitle('J')

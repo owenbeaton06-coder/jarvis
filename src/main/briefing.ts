@@ -15,7 +15,7 @@ async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
   }
 }
 
-export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number }): Promise<Briefing> {
+export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource }): Promise<Briefing> {
   const { repos, native, settings } = deps
   const now = new Date()
   const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
@@ -34,8 +34,9 @@ export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; 
       return fetchWeather(settings.location)
     }),
     section(async () => {
-      needCalendar('calendar')
-      return (await native.events(now, tomorrowEnd)).filter((e) => Date.parse(e.end) >= now.getTime())
+      const src = deps.calendar?.()
+      if (!src || src.id === 'macos') needCalendar('calendar')
+      return (await (src ? src.events(now, tomorrowEnd) : native.events(now, tomorrowEnd))).filter((e) => Date.parse(e.end) >= now.getTime())
     }),
     section(async () => {
       needCalendar('reminders')

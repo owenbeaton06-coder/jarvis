@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { GoogleAuth, GMAIL_SCOPES, pkcePair, GOOGLE_ENDPOINTS } from '../../src/main/integrations/google/oauth'
+import { GoogleAuth, GMAIL_SCOPES, CALENDAR_SCOPES, GMAIL_SERVICE, CALENDAR_SERVICE, pkcePair, GOOGLE_ENDPOINTS } from '../../src/main/integrations/google/oauth'
 import { GmailClient, buildRaw, decodeB64Url, extractBody, htmlToText, toMessage } from '../../src/main/integrations/google/gmail'
 import { buildQuery } from '../../src/main/tools/email'
 import { harness } from './helpers'
@@ -78,15 +78,21 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
     let challenge = ''
     let refreshMode: 'ok' | 'invalid_grant' = 'ok'
     let revoked: string | null = null
+    let lastScope = ''
     beforeAll(async () => {
       google = createServer((req, res) => {
         const url = new URL(req.url!, 'http://x')
+        if (url.pathname === '/gmail/profile' || url.pathname === '/calendar/list') {
+          const ok = /^Bearer at-/.test(req.headers.authorization ?? '')
+          res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' })
+          return res.end(JSON.stringify(url.pathname === '/gmail/profile' ? { emailAddress: 'owen@example.com' } : { items: [{ id: 'owen@example.com', primary: true }] }))
+        }
         if (url.pathname === '/auth') {
           // The "consent page": approve and redirect back to JARVIS's loopback listener.
           challenge = url.searchParams.get('code_challenge')!
           expect(url.searchParams.get('code_challenge_method')).toBe('S256')
           expect(url.searchParams.get('access_type')).toBe('offline')
-          expect(url.searchParams.get('scope')).toBe(GMAIL_SCOPES.join(' '))
+          lastScope = url.searchParams.get('scope')!
           const back = new URL(url.searchParams.get('redirect_uri')!)
           back.searchParams.set('code', 'auth-code-1')
           back.searchParams.set('state', url.searchParams.get('state')!)
@@ -105,7 +111,7 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
           res.writeHead(f.grant_type === 'refresh_token' && refreshMode === 'invalid_grant' ? 400 : 200, { 'content-type': 'application/json' })
           if (f.grant_type === 'authorization_code') {
             const ok = createHash('sha256').update(f.code_verifier).digest('base64url') === challenge && f.code === 'auth-code-1'
-            return res.end(JSON.stringify(ok ? { access_token: 'at-1', expires_in: 1, refresh_token: 'rt-1', scope: GMAIL_SCOPES.join(' ') } : { error: 'invalid_grant' }))
+            return res.end(JSON.stringify(ok ? { access_token: 'at-1', expires_in: 1, refresh_token: `rt-${lastScope.includes('gmail') ? 'gmail' : 'cal'}`, scope: lastScope } : { error: 'invalid_grant' }))
           }
           res.end(JSON.stringify(refreshMode === 'ok' ? { access_token: `at-${seen.length}`, expires_in: 3600, scope: GMAIL_SCOPES.join(' ') } : { error: 'invalid_grant' }))
         })
@@ -120,9 +126,11 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
       h.vault.set('google_client_secret', 'GOCSPX-secret')
       const statuses: string[] = []
       const ep = { auth: `http://127.0.0.1:${port}/auth`, token: `http://127.0.0.1:${port}/token`, revoke: `http://127.0.0.1:${port}/revoke` }
-      const auth = new GoogleAuth(h.vault, () => h.repos.settings.get().google.clientId, (u) => fetch(u).then(() => undefined), (s) => statuses.push(s.state), ep)
+      const gmailCfg = { ...GMAIL_SERVICE, verify: localVerify(`http://127.0.0.1:${port}/gmail/profile`, 'emailAddress') }
+      const auth = new GoogleAuth(h.vault, () => h.repos.settings.get().google.clientId, (u) => fetch(u).then(() => undefined), (s) => statuses.push(s.state), ep, gmailCfg)
       const st = await auth.connect(10000)
-      expect(st).toMatchObject({ connected: true, state: 'connected' })
+      expect(st).toMatchObject({ connected: true, state: 'connected', email: 'owen@example.com' })
+      expect(lastScope).toBe(GMAIL_SCOPES.join(' '))
       expect(statuses).toContain('connecting')
       expect(JSON.stringify(h.repos.db.$raw.prepare('SELECT * FROM secrets').all())).not.toContain('rt-1') // encrypted at rest
       // expires_in was 1 s → refresh; two concurrent callers share a single refresh
@@ -130,9 +138,40 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
       expect(a).toBe(b)
       expect(seen.filter((f) => f.grant_type === 'refresh_token')).toHaveLength(1)
       await auth.disconnect()
-      expect(revoked).toBe('rt-1')
+      expect(revoked).toBe('rt-gmail')
       expect(auth.getStatus()).toMatchObject({ connected: false })
       expect(h.vault.get('google_oauth')).toBeNull()
+    })
+
+    it('Gmail and Calendar are independent: own scopes, own tokens, disconnecting one leaves the other working', async () => {
+      const h = harness()
+      h.repos.settings.update({ google: { clientId: 'client-123' } })
+      h.vault.set('google_client_secret', 's')
+      revoked = null
+      const ep = { auth: `http://127.0.0.1:${port}/auth`, token: `http://127.0.0.1:${port}/token`, revoke: `http://127.0.0.1:${port}/revoke` }
+      const open = (u: string) => fetch(u).then(() => undefined)
+      let cal: GoogleAuth
+      const gm: GoogleAuth = new GoogleAuth(h.vault, () => 'client-123', open, () => undefined, ep, { ...GMAIL_SERVICE, verify: localVerify(`http://127.0.0.1:${port}/gmail/profile`, 'emailAddress') }, () => cal.getStatus().connected)
+      cal = new GoogleAuth(h.vault, () => 'client-123', open, () => undefined, ep, { ...CALENDAR_SERVICE, verify: localVerify(`http://127.0.0.1:${port}/calendar/list`, 'primary') }, () => gm.getStatus().connected)
+
+      await gm.connect(10000)
+      expect(gm.getStatus().connected).toBe(true)
+      expect(cal.getStatus().connected).toBe(false) // connecting Gmail does not connect Calendar
+      await cal.connect(10000)
+      expect(lastScope).toBe(CALENDAR_SCOPES.join(' ')) // Calendar asks only for Calendar scopes
+      expect(cal.getStatus()).toMatchObject({ connected: true, email: 'owen@example.com' })
+      expect(JSON.parse(h.vault.get('google_oauth')!).refresh_token).toBe('rt-gmail')
+      expect(JSON.parse(h.vault.get('google_oauth_calendar')!).refresh_token).toBe('rt-cal')
+
+      // Disconnecting Calendar while Gmail is connected must not revoke the shared Google grant.
+      await cal.disconnect()
+      expect(revoked).toBeNull()
+      expect(cal.getStatus().connected).toBe(false)
+      expect(gm.getStatus().connected).toBe(true)
+      expect(await gm.accessToken()).toMatch(/^at-/)
+      // Disconnecting the last service revokes at Google.
+      await gm.disconnect()
+      expect(revoked).toBe('rt-gmail')
     })
 
     it('a revoked refresh token (invalid_grant) disconnects cleanly with a reconnect message', async () => {
@@ -144,9 +183,49 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
       const auth = new GoogleAuth(h.vault, () => 'client-123', async () => undefined, () => undefined, { auth: '', token: `http://127.0.0.1:${port}/token`, revoke: '' })
       await expect(auth.accessToken()).rejects.toMatchObject({ kind: 'revoked' })
       expect(auth.getStatus()).toMatchObject({ connected: false, state: 'disconnected' })
-      expect(auth.getStatus().message).toMatch(/Connect your Google account again/)
+      expect(auth.getStatus().message).toMatch(/Connect Gmail again/)
       refreshMode = 'ok'
     })
+  })
+})
+
+function localVerify(url: string, field: 'emailAddress' | 'primary') {
+  return async (token: string) => {
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+    if (!r.ok) throw new Error(`verify failed ${r.status}`)
+    const j = (await r.json()) as { emailAddress?: string; items?: { id: string; primary?: boolean }[] }
+    return field === 'emailAddress' ? j.emailAddress! : j.items!.find((c) => c.primary)!.id
+  }
+}
+
+describe('real Google endpoints', () => {
+  it('the authorization URL JARVIS builds is accepted by accounts.google.com (only the fake client is rejected)', async () => {
+    const h = harness()
+    h.repos.settings.update({ google: { clientId: '000000000000-invalid.apps.googleusercontent.com' } })
+    h.vault.set('google_client_secret', 'x')
+    let url = ''
+    const auth = new GoogleAuth(h.vault, () => '000000000000-invalid.apps.googleusercontent.com', async (u) => void (url = u), () => undefined, GOOGLE_ENDPOINTS, CALENDAR_SERVICE)
+    const pending = auth.connect(3000).catch((e) => e)
+    for (let i = 0; i < 50 && !url; i++) await new Promise((r) => setTimeout(r, 20))
+    const res = await fetch(url, { redirect: 'follow' })
+    const html = await res.text()
+    expect(res.url).toMatch(/accounts\.google\.com\/signin\/oauth\/error/)
+    expect(html).toMatch(/invalid_client|OAuth client was not found/)
+    auth.cancel()
+    expect((await pending).message).toMatch(/cancelled/)
+  })
+
+  it('real Google Calendar API rejects an invalid token with 401', async () => {
+    const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', { headers: { Authorization: 'Bearer ya29.invalid' } })
+    expect(r.status).toBe(401)
+    await expect(CALENDAR_SERVICE.verify('ya29.invalid')).rejects.toThrow(/HTTP 401/)
+  })
+
+  it('connecting without a client explains what to do (no silent failure)', async () => {
+    const h = harness()
+    const auth = new GoogleAuth(h.vault, () => '', async () => undefined, () => undefined, GOOGLE_ENDPOINTS, CALENDAR_SERVICE)
+    await expect(auth.connect()).rejects.toThrow(/create a Google OAuth client \(Desktop app\)/)
+    expect(auth.getStatus().state).toBe('unconfigured')
   })
 })
 

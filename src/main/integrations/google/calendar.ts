@@ -1,0 +1,93 @@
+// Google Calendar API v3 (https://developers.google.com/calendar/api/v3/reference).
+// Scopes: calendar.calendarlist.readonly (which calendars exist) + calendar.events (read/create events).
+import type { CalendarEvent } from '@shared/types'
+
+const API = 'https://www.googleapis.com/calendar/v3'
+
+interface GEvent {
+  id: string
+  status?: string
+  summary?: string
+  location?: string
+  description?: string
+  start: { dateTime?: string; date?: string }
+  end: { dateTime?: string; date?: string }
+}
+interface GCal {
+  id: string
+  summary: string
+  primary?: boolean
+  selected?: boolean
+  hidden?: boolean
+  accessRole: string
+}
+
+export class GoogleCalendarClient {
+  constructor(
+    private token: (force?: boolean) => Promise<string>,
+    private api = API
+  ) {}
+
+  private async req<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+    const res = await fetch(`${this.api}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${await this.token()}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(20000)
+    }).catch(() => {
+      throw new Error('Cannot reach Google Calendar (network).')
+    })
+    if (res.status === 401 && retry) {
+      await this.token(true)
+      return this.req<T>(path, init, false)
+    }
+    if (!res.ok) {
+      const msg = ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? `HTTP ${res.status}`
+      throw new Error(res.status === 403 && /insufficient|scope/i.test(msg) ? 'JARVIS lacks permission for that in Google Calendar. Reconnect Google Calendar to grant it.' : `Google Calendar error: ${msg}`)
+    }
+    return (await res.json()) as T
+  }
+
+  async calendars(): Promise<GCal[]> {
+    const r = await this.req<{ items?: GCal[] }>('/users/me/calendarList?minAccessRole=reader&maxResults=100')
+    return r.items ?? []
+  }
+
+  /** Events from every calendar shown in the user's Google Calendar (selected & not hidden). */
+  async events(start: Date, end: Date): Promise<CalendarEvent[]> {
+    const cals = (await this.calendars()).filter((c) => (c.selected ?? c.primary) && !c.hidden)
+    const per = await Promise.all(
+      cals.map(async (c) => {
+        const q = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '100' })
+        const r = await this.req<{ items?: GEvent[] }>(`/calendars/${encodeURIComponent(c.id)}/events?${q}`).catch(() => ({ items: [] as GEvent[] }))
+        return (r.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => toEvent(e, c.summary, c.id))
+      })
+    )
+    return per.flat().sort((a, b) => a.start.localeCompare(b.start))
+  }
+
+  async createEvent(e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; notes?: string; calendar?: string; alertMinutes?: number }, timeZone: string): Promise<CalendarEvent> {
+    const cals = await this.calendars()
+    const target = (e.calendar && cals.find((c) => c.summary.toLowerCase() === e.calendar!.toLowerCase() && ['owner', 'writer'].includes(c.accessRole))) || cals.find((c) => c.primary)
+    if (!target) throw new Error('No writable Google calendar was found.')
+    const start = new Date(e.start)
+    const end = e.end ? new Date(e.end) : new Date(start.getTime() + (e.allDay ? 86400000 : 3600000))
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const body = {
+      summary: e.title,
+      location: e.location,
+      description: e.notes,
+      start: e.allDay ? { date: day(start) } : { dateTime: start.toISOString(), timeZone },
+      end: e.allDay ? { date: day(end) } : { dateTime: end.toISOString(), timeZone },
+      ...(e.alertMinutes !== undefined ? { reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: e.alertMinutes }] } } : {})
+    }
+    const created = await this.req<GEvent>(`/calendars/${encodeURIComponent(target.id)}/events`, { method: 'POST', body: JSON.stringify(body) })
+    return toEvent(created, target.summary, target.id)
+  }
+}
+
+function toEvent(e: GEvent, calendar: string, calendarId: string): CalendarEvent {
+  const allDay = !!e.start.date
+  // All-day dates are local calendar days; express them at local midnight.
+  const at = (x: { dateTime?: string; date?: string }) => (x.dateTime ? new Date(x.dateTime).toISOString() : new Date(`${x.date}T00:00:00`).toISOString())
+  return { id: `${calendarId}|${e.id}`, title: e.summary ?? '(untitled)', start: at(e.start), end: at(e.end), allDay, location: e.location ?? null, calendar, notes: e.description ?? null }
+}

@@ -75,7 +75,15 @@ How the pipeline behaves:
 
 ---
 
-## Gmail
+## Gmail and Google Calendar
+
+Gmail and Google Calendar are **separate connections**. Each asks Google only for its own permissions, has its own tokens and status, and can be disconnected on its own. They share only your OAuth client.
+
+- **Google Calendar scopes:** `calendar.calendarlist.readonly` to list your calendars, and `calendar.events` to read and create events.
+- **How Calendar is used:** once connected, it becomes the schedule source for the Agenda panel, the briefing, and the calendar tools.
+- **Choosing a source:** Settings → System → Google → Schedule source picks Automatic, Google or macOS. Automatic uses Google when it's connected.
+- **Disconnecting:** if the other Google service is still connected, disconnecting one removes only its local tokens. Google's revocation endpoint removes all of an app's access, so calling it would cut the other service off too. Disconnecting the last connected service revokes access at Google.
+- **Redirect URIs:** none need configuring. A **Desktop app** OAuth client accepts JARVIS's `http://127.0.0.1:<port>` loopback callback automatically.
 
 JARVIS works as an email assistant through Google's official Gmail API and OAuth 2.0.
 
@@ -90,12 +98,12 @@ JARVIS cannot delete, archive or relabel email.
 
 The same steps are shown in Settings → System → Google.
 
-1. **Create a project** at [console.cloud.google.com](https://console.cloud.google.com/projectcreate), then enable the **Gmail API**.
+1. **Create a project** at [console.cloud.google.com](https://console.cloud.google.com/projectcreate), then enable the **Gmail API** and/or the **Google Calendar API**.
 2. **Configure the consent screen.** Under **Google Auth Platform → Branding**, set the app name and your email. Set **Audience** to External, keep the publishing status at **Testing**, and add your own Gmail address as a **test user**.
-3. **Add the scopes.** Under **Data Access**, add `gmail.readonly` and `gmail.compose`.
+3. **Add the scopes.** Under **Data Access**, add `gmail.readonly` and `gmail.compose`, and for Calendar, `calendar.calendarlist.readonly` and `calendar.events`.
 4. **Create a client.** Under **Clients**, create an OAuth client of type **Desktop app**.
 5. **Save it in JARVIS.** Paste the client ID and secret into Settings → System → Google and click **Save**.
-6. **Connect.** Click **Connect Google account**, sign in, and approve. Google warns that the app is unverified; that is expected for your own private project.
+6. **Connect.** Click **Connect Gmail** and/or **Connect Google Calendar**, sign in, and approve. Google warns that the app is unverified; that is expected for your own private project.
 
 While the project stays in **Testing**, Google expires the sign-in after 7 days. JARVIS then shows "connect again", and one click restores access.
 

@@ -1,11 +1,14 @@
 import { CalendarClock, Bell } from 'lucide-react'
 import { Empty, Panel } from '../components/Panel'
-import { load, openSettings, useStore } from '../state/store'
-import { call } from '../lib/rpc'
+import { load, openSettings, toast, useStore } from '../state/store'
+import { call, errText } from '../lib/rpc'
 import { fmtTime, relDue } from '../lib/format'
 
 export function Agenda() {
   const integ = useStore((s) => s.integrations)
+  const gcal = useStore((s) => s.googleCalendar)
+  const source = useStore((s) => s.settings?.calendarSource ?? 'auto')
+  const googleOn = !!gcal?.connected && source !== 'macos'
   const events = useStore((s) => s.calendar)
   const reminders = useStore((s) => s.reminders)
   const err = useStore((s) => s.calendarError)
@@ -15,20 +18,62 @@ export function Agenda() {
   const upcoming = events.filter((e) => Date.parse(e.end) >= now)
 
   const grant = async () => {
-    await call('integrations.requestCalendarAccess')
+    try {
+      const st = await call('integrations.requestCalendarAccess')
+      if (st.calendar === 'unknown') {
+        toast('macOS did not show a Calendar permission prompt. Open System Settings → Privacy & Security → Calendars and enable JARVIS, or connect Google Calendar instead.', 'warn')
+        void call('app.openPrivacy', 'calendars')
+      } else if (st.calendar === 'denied') toast('Calendar access is denied for JARVIS in System Settings.', 'warn')
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
     await load.calendar()
+  }
+  const connectGoogle = async () => {
+    if (!gcal?.clientConfigured) return openSettings('system')
+    try {
+      await call('google.connect', 'calendar')
+      await load.google()
+      await load.calendar()
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
   }
 
   let body: React.ReactNode
   if (!integ) body = <div className="text-sm text-muted">Checking calendar access…</div>
+  else if (googleOn) body = null
+  else if (source === 'google')
+    body = (
+      <Empty action={<button className="hud-btn primary" onClick={connectGoogle}>Connect Google Calendar</button>}>
+        Google Calendar is selected but not connected{gcal?.message && gcal.state !== 'disconnected' ? `: ${gcal.message}` : '.'}
+      </Empty>
+    )
   else if (integ.calendar === 'unavailable') body = <Empty>The macOS helper is missing. Run <code className="data">npm run build:native</code>.</Empty>
   else if (integ.calendar !== 'granted')
     body = (
-      <Empty action={integ.calendar === 'unknown' ? <button className="hud-btn primary" onClick={grant}>Grant calendar access</button> : <button className="hud-btn" onClick={() => openSettings('system')}>How to enable</button>}>
-        {integ.calendar === 'unknown' ? 'Connect macOS Calendar & Reminders to see your schedule.' : 'Calendar access was denied in System Settings.'}
+      <Empty
+        action={
+          <div className="flex flex-col gap-1.5">
+            <button className="hud-btn primary" onClick={connectGoogle}>
+              Connect Google Calendar
+            </button>
+            {integ.calendar === 'unknown' ? (
+              <button className="hud-btn" onClick={grant}>
+                Use macOS Calendar
+              </button>
+            ) : (
+              <button className="hud-btn" onClick={() => call('app.openPrivacy', 'calendars')}>
+                Enable macOS Calendar access
+              </button>
+            )}
+          </div>
+        }
+      >
+        {integ.calendar === 'denied' ? 'macOS Calendar access was denied in System Settings.' : 'Connect a calendar to see your schedule.'}
       </Empty>
     )
-  else
+  if (body === null || (integ && integ.calendar === 'granted' && !googleOn && source !== 'google'))
     body = (
       <div className="space-y-1.5">
         {err && <div className="text-sm text-amber">{err}</div>}
@@ -71,7 +116,18 @@ export function Agenda() {
     )
 
   return (
-    <Panel title="Agenda" code="03" className="flex-1" bodyClass="p-3.5 overflow-y-auto scroll-thin" right={<CalendarClock size={13} className="text-muted" />}>
+    <Panel
+      title="Agenda"
+      code="03"
+      className="flex-1"
+      bodyClass="p-3.5 overflow-y-auto scroll-thin"
+      right={
+        <span className="flex items-center gap-1.5 text-[10px] tracking-wider text-faint uppercase">
+          {googleOn ? 'Google' : integ?.calendar === 'granted' ? 'macOS' : ''}
+          <CalendarClock size={13} className="text-muted" />
+        </span>
+      }
+    >
       {body}
     </Panel>
   )

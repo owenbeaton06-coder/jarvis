@@ -21,7 +21,8 @@ import { IntelService } from './intel'
 import { Notifier } from './notifier'
 import { buildBriefing } from './briefing'
 import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
-import { GoogleAuth } from './integrations/google/oauth'
+import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
+import { calendarSource } from './integrations/calendarSource'
 import { GmailClient } from './integrations/google/gmail'
 import type { DiagnosticsResult } from '@shared/api'
 import { writeFileSync } from 'node:fs'
@@ -62,6 +63,7 @@ export class JarvisApp {
   readonly voiceServices: VoiceServices
   readonly providers: ProviderManager
   readonly google: GoogleAuth
+  readonly googleCalendar: GoogleAuth
   readonly intel: IntelService
   readonly notifier: Notifier
   private voice: VoiceController | null = null
@@ -97,11 +99,16 @@ export class JarvisApp {
         trashItem: (p) => shell.trashItem(p),
         grantedPaths: this.grantedPaths,
         homeDir: homedir(),
-        gmail: () => this.gmail()
+        gmail: () => this.gmail(),
+        calendar: () => this.calendar()
       },
       approvals
     ).register(...ALL_TOOLS)
-    this.google = new GoogleAuth(this.vault, () => this.settings.google.clientId, (url) => shell.openExternal(url), (status) => this.emit({ type: 'google-status', status }))
+    // Gmail and Google Calendar are separate grants with separate tokens and status.
+    const clientId = () => this.settings.google.clientId
+    const browser = (url: string) => shell.openExternal(url)
+    this.google = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-status', status }), GOOGLE_ENDPOINTS, GMAIL_SERVICE, () => this.googleCalendar?.getStatus().connected ?? false)
+    this.googleCalendar = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-calendar-status', status }), GOOGLE_ENDPOINTS, CALENDAR_SERVICE, () => this.google.getStatus().connected)
     this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
@@ -295,6 +302,10 @@ export class JarvisApp {
   emit(e: MainEvent): void {
     const w = this.window
     if (w && !w.isDestroyed()) w.webContents.send('event', e)
+  }
+
+  calendar() {
+    return calendarSource(this.settings, this.native, this.googleCalendar)
   }
 
   gmail(): GmailClient {
@@ -663,21 +674,30 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar() })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
         }
         return b
       },
-      'google.status': () => this.google.refreshStatus(),
+      'google.status': () => ({ gmail: this.google.refreshStatus(), calendar: this.googleCalendar.refreshStatus() }),
       'google.setClient': (clientId, clientSecret) => {
         r.settings.update({ google: { clientId: clientId.trim() } })
         if (clientSecret.trim()) this.vault.set('google_client_secret', clientSecret.trim())
-        return this.google.refreshStatus()
+        return { gmail: this.google.refreshStatus(), calendar: this.googleCalendar.refreshStatus() }
       },
-      'google.connect': () => this.google.connect(),
-      'google.disconnect': () => this.google.disconnect(),
+      'google.connect': async (service) => {
+        const st = await (service === 'calendar' ? this.googleCalendar : this.google).connect()
+        changed(service === 'calendar' ? 'calendar' : 'mail')
+        return st
+      },
+      'google.cancel': (service) => (service === 'calendar' ? this.googleCalendar : this.google).cancel(),
+      'google.disconnect': async (service) => {
+        const st = await (service === 'calendar' ? this.googleCalendar : this.google).disconnect()
+        changed(service === 'calendar' ? 'calendar' : 'mail')
+        return st
+      },
       'mail.overview': () => this.gmail().overview(),
       'mail.search': (q, max, pageToken) => this.gmail().search(q, max ?? 25, pageToken),
       'mail.message': (id) => this.gmail().message(id),
@@ -751,7 +771,7 @@ export class JarvisApp {
       'calendar.upcoming': async (days) => {
         const start = new Date()
         start.setHours(0, 0, 0, 0)
-        return this.native.events(start, new Date(start.getTime() + (days ?? 1) * 86400000))
+        return this.calendar().events(start, new Date(start.getTime() + (days ?? 1) * 86400000))
       },
       'reminders.list': () => this.native.reminders(false),
       'integrations.status': () => this.integrationStatus(),

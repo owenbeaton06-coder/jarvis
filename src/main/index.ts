@@ -117,6 +117,12 @@ const single = app.requestSingleInstanceLock()
 if (!single) app.quit()
 app.on('second-instance', (_e, argv) => {
   // `JARVIS --diagnose` while JARVIS is running: audit the providers inside the running app.
+  // `--ask=<question>` (single argument: Chromium may reorder separate switch values).
+  const ask = argv.find((a) => a.startsWith('--ask='))?.slice('--ask='.length).trim()
+  if (ask) {
+    void jarvis?.askToFile(ask).then((f) => console.log(`[jarvis] ask result written to ${f}`))
+    return
+  }
   if (argv.includes('--diagnose')) {
     void jarvis?.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
     return

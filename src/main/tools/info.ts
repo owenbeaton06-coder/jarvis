@@ -10,7 +10,7 @@ import type { CalendarEvent, Reminder } from '@shared/types'
 
 function tavily(ctx: ToolContext): Tavily {
   const key = ctx.vault.get('tavily')
-  if (!key) throw new Error('Web search is not configured. Add a Tavily API key in Settings > Integrations.')
+  if (!key) throw new Error('Web search is not configured. Add a Tavily API key in Settings → System → Integrations (free at app.tavily.com).')
   return new Tavily(key)
 }
 
@@ -25,6 +25,37 @@ const fmtEvent = (e: CalendarEvent) =>
 const fmtReminder = (r: Reminder) => `• ${r.title}${r.dueAt ? ` (due ${localDateTime(r.dueAt)})` : ''} [${r.list}] id=${r.id}`
 
 const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+
+export const WINDOW_DAYS = 30
+export const MAX_LOOKBACK_DAYS = 365
+export const DEFAULT_NEWS_DAYS = 7
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/** Split "the last N days" into consecutive windows of at most WINDOW_DAYS, newest first. */
+export function dateWindows(days: number, today = new Date()): { start: string; end: string }[] {
+  const n = Math.max(1, Math.min(MAX_LOOKBACK_DAYS, Math.round(days)))
+  const out: { start: string; end: string }[] = []
+  for (let offset = 0; offset < n; offset += WINDOW_DAYS) {
+    const len = Math.min(WINDOW_DAYS, n - offset)
+    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset)
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (len - 1))
+    out.push({ start: ymd(start), end: ymd(end) })
+  }
+  return out
+}
+
+/** Run async work with bounded concurrency, preserving order. */
+async function mapLimit<T, R>(items: T[], limit: number, f: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await f(items[i])
+    }
+  }))
+  return out
+}
 const isoInput = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be an ISO-8601 date-time')
 
 async function weatherText(ctx: ToolContext): Promise<string> {
@@ -38,22 +69,49 @@ export const infoTools: Tool[] = [
   defineTool({
     name: 'web_search',
     description:
-      'Search the live web (Tavily). Use for anything current, factual research, companies, people, prices, or "what\'s happening". Returns numbered sources with URLs; cite them in your answer as [1], [2]. Run several searches for comparisons.',
+      'Search the live web (Tavily). Use for anything current, factual research, companies, people, prices, or "what\'s happening". Returns numbered sources with URLs; cite them in your answer as [1], [2]. Run several searches for comparisons. ' +
+      'Time filter: omit `days` for general research with no date limit; news searches default to the last 7 days. Set `days` (1–365) only when the user asks about a period, e.g. 30 for "this month", 365 for "the past year".',
     schema: z.object({
       query: z.string().min(2),
       topic: z.enum(['general', 'news']).default('general'),
       maxResults: z.number().int().min(1).max(10).default(6),
-      days: z.number().int().min(1).max(30).optional().describe('news only: limit to the last N days')
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_LOOKBACK_DAYS)
+        .optional()
+        .describe(`Only results published in the last N days (1–${MAX_LOOKBACK_DAYS}). Periods longer than ${WINDOW_DAYS} days are searched as several ${WINDOW_DAYS}-day windows.`)
     }),
     risk: 'safe',
-    describe: (i) => ({ title: 'Web search', detail: i.query }),
+    describe: (i) => ({ title: 'Web search', detail: `${i.query}${i.days ? ` (last ${i.days} days)` : ''}` }),
     run: async (i, ctx) => {
-      const results = await tavily(ctx).search(i.query, { topic: i.topic, maxResults: i.maxResults, days: i.days }, ctx.signal)
-      if (!results.length) return 'No results.'
+      const days = i.days ?? (i.topic === 'news' ? DEFAULT_NEWS_DAYS : undefined)
+      const windows = days ? dateWindows(days) : [null]
+      const client = tavily(ctx)
+      // One window: a normal search. Several: smaller, cheaper searches per window, merged.
+      const perWindow = windows.length === 1 ? i.maxResults : Math.max(2, Math.ceil((i.maxResults * 2) / windows.length))
+      const depth = windows.length > 1 ? 'basic' : 'advanced'
+      const batches = await mapLimit(windows, 4, (w) =>
+        client.search(i.query, { topic: i.topic, maxResults: perWindow, depth, ...(w ? { startDate: w.start, endDate: w.end } : {}) }, ctx.signal).then(
+          (r) => ({ ok: true as const, r }),
+          (e: unknown) => ({ ok: false as const, e })
+        )
+      )
+      const failures = batches.filter((b) => !b.ok)
+      if (failures.length === batches.length) throw (failures[0] as { e: unknown }).e // every request failed: surface the real error
+      const seen = new Set<string>()
+      const results = batches
+        .flatMap((b) => (b.ok ? b.r : []))
+        .filter((r) => !seen.has(r.url) && seen.add(r.url))
+        .sort((a, b) => (b.publishedDate ?? '').localeCompare(a.publishedDate ?? '') || (b.score ?? 0) - (a.score ?? 0))
+        .slice(0, windows.length > 1 ? Math.max(i.maxResults, 10) : i.maxResults)
+      const coverage = days ? `Coverage: ${windows.at(-1)!.start} → ${windows[0]!.end} (${days} days${windows.length > 1 ? `, ${windows.length} searches of ≤${WINDOW_DAYS} days` : ''}).${failures.length ? ` ${failures.length} window(s) failed.` : ''}\n\n` : ''
+      if (!results.length) return { text: `${coverage}No results.`, summary: `No results for “${i.query}”` }
       return {
-        text: results.map((r, n) => `[${n + 1}] ${r.title}\nURL: ${r.url}${r.publishedDate ? `\nPublished: ${r.publishedDate}` : ''}\n${r.content.slice(0, 1200)}`).join('\n\n'),
+        text: coverage + results.map((r, n) => `[${n + 1}] ${r.title}\nURL: ${r.url}${r.publishedDate ? `\nPublished: ${r.publishedDate}` : ''}\n${r.content.slice(0, windows.length > 1 ? 700 : 1200)}`).join('\n\n'),
         citations: results.map((r) => ({ title: r.title, url: r.url })),
-        summary: `${results.length} results for “${i.query}”`
+        summary: `${results.length} results for “${i.query}”${days ? ` · last ${days} days` : ''}`
       }
     }
   }),

@@ -224,6 +224,46 @@ export class JarvisApp {
     return row ? (JSON.parse(row.value) as DiagnosticsResult) : null
   }
 
+  /**
+   * CLI: `JARVIS --ask "<question>"` runs one real turn (on its own, temporary conversation) and
+   * writes the reply plus every tool call and result status to ask.json. Used to verify fixes end to end.
+   */
+  async askToFile(prompt: string): Promise<string> {
+    const events: MainEvent[] = []
+    const o = new Orchestrator({
+      repos: this.repos,
+      registry: this.registry,
+      provider: () => this.provider(),
+      settings: () => this.settings,
+      emit: (e) => events.push(e),
+      speech: () => null,
+      gate: () => this.providers.canSend(),
+      log: this.log
+    })
+    const conversationId = this.repos.conversations.create('Diagnostics: ask').id
+    const t0 = Date.now()
+    const { done, blocked } = o.send(prompt, { conversationId })
+    await done
+    const final = events.filter((e) => e.type === 'chat-done' || e.type === 'chat-error').at(-1)
+    const tools = new Map<string, { name: string; input: unknown; status: string; summary?: string }>()
+    for (const e of events) if (e.type === 'chat-tool') tools.set(e.tool.id, { name: e.tool.name, input: e.tool.input, status: e.tool.status, summary: e.tool.summary })
+    const report = {
+      prompt,
+      provider: this.providers.status(),
+      ms: Date.now() - t0,
+      blocked: blocked ?? null,
+      error: final?.type === 'chat-error' ? final.error : null,
+      reply: final?.type === 'chat-done' ? final.message.text : null,
+      citations: final?.type === 'chat-done' ? final.message.citations : [],
+      tools: [...tools.values()],
+      retries: events.filter((e) => e.type === 'activity-line' && e.text && /retry/i.test(e.text)).map((e) => (e as { text: string }).text)
+    }
+    this.repos.conversations.delete(conversationId) // don't leave test turns in the user's history
+    const file = join(this.paths.dataDir, 'ask.json')
+    writeFileSync(file, JSON.stringify(report, null, 2))
+    return file
+  }
+
   /** CLI: `JARVIS --diagnose` writes a key-free report to the data folder. */
   async diagnoseToFile(): Promise<string> {
     const r = await this.runDiagnostics()

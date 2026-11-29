@@ -7,11 +7,25 @@ export interface SearchResult {
   publishedDate?: string
 }
 
+export const TAVILY_URL = 'https://api.tavily.com'
+
+export interface SearchOptions {
+  topic?: 'general' | 'news'
+  maxResults?: number
+  depth?: 'basic' | 'advanced'
+  /** Inclusive publish-date window, YYYY-MM-DD (Tavily start_date / end_date). */
+  startDate?: string
+  endDate?: string
+}
+
 export class Tavily {
-  constructor(private apiKey: string) {}
+  constructor(
+    private apiKey: string,
+    private baseUrl = process.env.JARVIS_TAVILY_URL || TAVILY_URL
+  ) {}
 
   private async post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-    const res = await fetch(`https://api.tavily.com${path}`, {
+    const res = await fetch(`${this.baseUrl}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify(body),
@@ -23,7 +37,7 @@ export class Tavily {
     return (await res.json()) as T
   }
 
-  async search(query: string, opts: { topic?: 'general' | 'news'; maxResults?: number; depth?: 'basic' | 'advanced'; days?: number } = {}, signal?: AbortSignal): Promise<SearchResult[]> {
+  async search(query: string, opts: SearchOptions = {}, signal?: AbortSignal): Promise<SearchResult[]> {
     const r = await this.post<{ results: { title: string; url: string; content: string; score: number; published_date?: string }[] }>(
       '/search',
       {
@@ -32,7 +46,9 @@ export class Tavily {
         search_depth: opts.depth ?? 'advanced',
         max_results: opts.maxResults ?? 6,
         include_answer: false,
-        ...(opts.topic === 'news' && opts.days ? { days: opts.days } : {})
+        // Date filtering uses start_date/end_date (the current API; the old `days` field is gone).
+        ...(opts.startDate ? { start_date: opts.startDate } : {}),
+        ...(opts.endDate ? { end_date: opts.endDate } : {})
       },
       signal
     )

@@ -80,18 +80,25 @@ export class OpenAICompatProvider implements LLMProvider {
         stream: true as const,
         max_completion_tokens: p.maxTokens ?? 8000
       }
-      let toolRetry = false
-      const open = () =>
-        withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry }).catch(async (err) => {
-          // Groq rejects a turn whose generated tool call doesn't match the schema; one fresh attempt usually succeeds.
-          if (!toolRetry && err instanceof OpenAI.BadRequestError && /tool_use_failed|failed to call a function/i.test(err.message)) {
-            toolRetry = true
-            p.onRetry?.({ attempt: 1, delayMs: 0, reason: 'malformed tool call' })
-            return withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry })
-          }
-          throw err
-        })
-      const stream = await open()
+      const isToolFail = (err: unknown) => err instanceof OpenAI.BadRequestError && /tool_use_failed|tool call validation failed|failed to call a function/i.test(err.message)
+      let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>
+      try {
+        stream = await withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry })
+      } catch (err) {
+        if (!isToolFail(err)) throw err
+        // Groq validates generated tool arguments server-side and rejects the whole turn. Try once more…
+        p.onRetry?.({ attempt: 1, delayMs: 0, reason: 'tool call rejected by the provider' })
+        try {
+          stream = await withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry })
+        } catch (err2) {
+          // …and if it fails again, recover the call the model attempted (Groq returns it as
+          // `failed_generation`) and hand it to JARVIS's own validator, which sends the model a
+          // specific, fixable error as a tool result instead of ending the conversation.
+          const recovered = isToolFail(err2) ? recoverFailedGeneration(err2 as InstanceType<typeof OpenAI.BadRequestError>, p.tools.map((t) => t.name)) : null
+          if (recovered) return { message: { role: 'assistant', content: recovered }, stopReason: 'tool_use', model: this.model }
+          throw err2
+        }
+      }
       let text = ''
       let finish: string | null = null
       let model = this.model
@@ -187,6 +194,37 @@ export class OpenAICompatProvider implements LLMProvider {
       throw mapOpenAIError(err, p.signal)
     }
   }
+}
+
+/** Parse Groq's `failed_generation` (the tool call the model tried to make) into tool_use blocks. */
+export function recoverFailedGeneration(err: { error?: unknown; message: string }, toolNames: string[]): Block[] | null {
+  const body = (err.error ?? {}) as { failed_generation?: string; error?: { failed_generation?: string } }
+  const raw = body.failed_generation ?? body.error?.failed_generation
+  if (!raw || typeof raw !== 'string') return null
+  const blocks: Block[] = []
+  const add = (name: unknown, args: unknown, i: number) => {
+    if (typeof name !== 'string' || !toolNames.includes(name)) return
+    let input: unknown = args
+    if (typeof args === 'string') {
+      try {
+        input = JSON.parse(args)
+      } catch {
+        input = { __invalid_json: args }
+      }
+    }
+    blocks.push({ type: 'tool_use', id: `recovered_${Date.now().toString(36)}_${i}`, name, input: input ?? {} })
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    const list = Array.isArray(parsed) ? parsed : [parsed]
+    list.forEach((c, i) => {
+      const o = c as { name?: string; arguments?: unknown; parameters?: unknown; function?: { name?: string; arguments?: unknown } }
+      add(o.name ?? o.function?.name, o.arguments ?? o.parameters ?? o.function?.arguments, i)
+    })
+  } catch {
+    return null
+  }
+  return blocks.length ? blocks : null
 }
 
 export function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderError {

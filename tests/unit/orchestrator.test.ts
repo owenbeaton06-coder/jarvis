@@ -127,7 +127,7 @@ describe('orchestrator', () => {
     const h = harness()
     const r = await h.registry.execute('tasks_add', { title: '' }, { conversationId: 1 })
     expect(r.isError).toBe(true)
-    expect(r.content).toMatch(/Invalid input/)
+    expect(r.content).toMatch(/Invalid arguments for tasks_add — title must be at least 1/)
   })
 
   it('surfaces a configuration error when no provider is set up', async () => {

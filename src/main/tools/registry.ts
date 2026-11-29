@@ -58,6 +58,17 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
 
 export const defineTool = <S extends z.ZodTypeAny>(t: Tool<S>): Tool<S> => t
 
+/** Human-readable validation problem, e.g. "days must be at most 365 (got 500)". */
+function describeIssue(i: z.core.$ZodIssue & { input?: unknown }): string {
+  const field = i.path.join('.') || 'input'
+  const got = i.input !== undefined ? ` (got ${JSON.stringify(i.input)})` : ''
+  if (i.code === 'too_big') return `${field} must be at most ${String((i as { maximum: unknown }).maximum)}${got}`
+  if (i.code === 'too_small') return `${field} must be at least ${String((i as { minimum: unknown }).minimum)}${got}`
+  if (i.code === 'invalid_type') return `${field} must be a ${(i as { expected: string }).expected}${got}`
+  if (i.code === 'invalid_value') return `${field} must be one of ${JSON.stringify((i as { values: unknown[] }).values)}${got}`
+  return `${field}: ${i.message}${got}`
+}
+
 export function effectiveMode(tool: Tool, settings: Settings): PermissionMode {
   const chosen = settings.permissions[tool.name]
   const base: PermissionMode = chosen ?? (tool.risk === 'safe' ? 'auto' : tool.risk === 'confirm' ? (tool.defaultMode ?? 'auto') : 'ask')
@@ -163,9 +174,9 @@ export class ToolRegistry {
     if (!tool) return { content: `Unknown tool "${name}".`, isError: true, status: 'error' }
     const ctx: ToolContext = { ...this.services, ...ctxExtra }
 
-    const parsed = tool.schema.safeParse(rawInput)
+    const parsed = tool.schema.safeParse(rawInput, { reportInput: true })
     if (!parsed.success) {
-      const msg = `Invalid input for ${name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`
+      const msg = `Invalid arguments for ${name} — ${parsed.error.issues.map(describeIssue).join('; ')}. Correct the arguments and call ${name} again.`
       repos.activity.log({ tool: name, args: rawInput, status: 'error', result: msg })
       return { content: msg, isError: true, status: 'error' }
     }

@@ -134,6 +134,13 @@ app.whenReady().then(async () => {
   createTray()
   jarvis.registerHotkey(talk)
   jarvis.applyLoginItem()
+  // Verify the AI provider with a real (token-free) request at startup, then keep the status honest.
+  void jarvis.providers.refresh()
+  jarvis.notifier.start()
+  setInterval(() => {
+    const st = jarvis?.providers.status()
+    if (st && (st.state === 'offline' || (st.state === 'error' && st.fix === 'retry'))) void jarvis?.providers.verify(false)
+  }, 60_000)
   app.on('activate', showWindow)
 })
 

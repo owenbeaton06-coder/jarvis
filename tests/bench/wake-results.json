@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-29T04:58:27.232Z",
+  "positives": 80,
+  "stage1Detected": 74,
+  "twoStageDetected": 70,
+  "negatives": 160,
+  "stage1FalseAccepts": 3,
+  "twoStageFalseAccepts": 0,
+  "misses": [
+    "Daniel: Hey, Jarvis (0.28)",
+    "Daniel (quiet): Hey, Jarvis (0.34)",
+    "Rishi: Hey, Jarvis (0.49)",
+    "Rishi (quiet): Hey, Jarvis (0.37)",
+    "Albert: Hey, Jarvis (0.43)",
+    "Albert (quiet): Hey, Jarvis (0.45)"
+  ],
+  "falses": [
+    "Karen: Hey Travis, can you pass the salt? (0.99, rejected by Whisper)",
+    "Moira: Hey Travis, can you pass the salt? (0.99, rejected by Whisper)",
+    "Rishi: Hey Travis, can you pass the salt? (0.82, rejected by Whisper)"
+  ]
+}

@@ -35,6 +35,8 @@ export class AnthropicProvider implements LLMProvider {
         switch (b.type) {
           case 'text':
             return { type: 'text', text: b.text }
+          case 'image':
+            return { type: 'image', source: { type: 'base64', media_type: b.mediaType as 'image/jpeg', data: b.data } }
           case 'tool_use':
             return { type: 'tool_use', id: b.id, name: b.name, input: b.input as Record<string, unknown> }
           case 'tool_result':
@@ -111,6 +113,24 @@ export class AnthropicProvider implements LLMProvider {
       stopReason,
       model: msg.model,
       usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens, cacheRead: msg.usage.cache_read_input_tokens ?? undefined }
+    }
+  }
+
+  async ping(signal?: AbortSignal): Promise<void> {
+    try {
+      await this.client.models.retrieve(this.model, {}, { signal, maxRetries: 0, timeout: 15000 })
+    } catch (err) {
+      throw mapAnthropicError(err)
+    }
+  }
+
+  async listModels(): Promise<string[]> {
+    try {
+      const out: string[] = []
+      for await (const m of this.client.models.list({ limit: 100 })) out.push(m.id)
+      return out
+    } catch (err) {
+      throw mapAnthropicError(err)
     }
   }
 

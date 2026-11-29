@@ -12,7 +12,7 @@ export interface Cipher {
   decrypt(data: Buffer): string
 }
 
-export const SECRET_NAMES: SecretName[] = ['anthropic', 'openai', 'tavily', 'elevenlabs']
+export const SECRET_NAMES: SecretName[] = ['anthropic', 'openai', 'custom', 'tavily', 'elevenlabs']
 
 export class SecretVault {
   private cache = new Map<SecretName, string>()

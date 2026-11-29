@@ -48,7 +48,7 @@ async function stream(vc: VoiceController, pcm: Int16Array) {
 
 describe('voice conversation flow (real models, synthesized speech)', () => {
   beforeAll(async () => {
-    ;[wake, vad, stt] = await Promise.all([WakeWordDetector.create(MODELS), Vad.create(MODELS), LocalWhisper.create(MODELS)])
+    ;[wake, vad, stt] = await Promise.all([WakeWordDetector.create(MODELS), Vad.create(MODELS), LocalWhisper.create(MODELS, 'small.en')])
   })
   afterAll(async () => {
     await vad.release()

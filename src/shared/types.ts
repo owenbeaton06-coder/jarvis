@@ -1,13 +1,16 @@
 // Contract shared by the main process, preload bridge and renderer.
 
-export type ProviderId = 'anthropic' | 'openai-compatible'
+export type ProviderId = 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'anthropic' | 'openai' | 'tavily' | 'elevenlabs'
+export type SecretName = 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs'
 export type TtsEngine = 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'local' | 'openai'
-export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking'
+export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
+export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking' | 'executing' | 'error'
+export type OperatingMode = 'standby' | 'voice' | 'intelligence' | 'command'
+export type AnimationIntensity = 'low' | 'medium' | 'high'
 
 export interface Location {
   name: string
@@ -22,8 +25,10 @@ export interface Settings {
   anthropicModel: string
   utilityModel: string
   effort: Effort
-  openaiBaseUrl: string
   openaiModel: string
+  customBaseUrl: string
+  customModel: string
+  mode: OperatingMode
   location: Location | null
   voice: {
     tts: TtsEngine
@@ -36,16 +41,32 @@ export interface Settings {
     wakeThreshold: number // 0..1
     continuous: boolean // keep listening for follow-ups without the wake word
     stt: SttEngine
-    whisperModel: 'base.en' | 'small.en'
+    whisperModel: WhisperModel
+    micDeviceId: string // '' = system default
   }
   permissions: Record<string, PermissionMode>
   newsFeeds: string[]
   devEnv: { app: string; path: string }
   allowedFolders: string[]
-  appearance: { accent: 'cyan' | 'amber' | 'crimson'; reduceMotion: boolean }
+  appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'cyan' | 'amber' | 'crimson'; reduceMotion: boolean; intensity: AnimationIntensity }
+  notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
+  memory: { autoExtract: boolean; retentionDays: number } // 0 = keep conversations forever
+  profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
+  scripts: { name: string; command: string; cwd: string; description: string }[]
   micOnLaunch: boolean
   launchAtLogin: boolean
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
+}
+
+export type ProviderState = 'unconfigured' | 'untested' | 'testing' | 'online' | 'error' | 'offline'
+export interface ProviderStatus {
+  provider: ProviderId
+  model: string
+  state: ProviderState
+  message: string | null // human-readable reason for error/unconfigured
+  fix: 'settings' | 'retry' | null
+  checkedAt: string | null
+  latencyMs: number | null
 }
 
 export interface SecretStatus {
@@ -62,6 +83,7 @@ export interface Task {
   notes: string | null
   priority: Priority
   dueAt: string | null
+  list: string
   completedAt: string | null
   createdAt: string
 }
@@ -71,6 +93,7 @@ export interface Note {
   title: string
   body: string
   tags: string[]
+  category: string
   createdAt: string
   updatedAt: string
 }
@@ -83,6 +106,37 @@ export interface Memory {
   conversationId: number | null
   createdAt: string
   updatedAt: string
+}
+
+export type ReportKind = 'web' | 'news' | 'company' | 'compare' | 'document'
+export interface Report {
+  id: number
+  title: string
+  kind: ReportKind
+  query: string
+  body: string
+  citations: { title: string; url: string }[]
+  status: 'running' | 'done' | 'error'
+  error: string | null
+  conversationId: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BriefingSection<T> {
+  status: 'ok' | 'unavailable'
+  reason?: string // why unavailable, and how to fix
+  data?: T
+}
+export interface Briefing {
+  generatedAt: string
+  dateLine: string
+  weather: BriefingSection<Weather>
+  events: BriefingSection<CalendarEvent[]>
+  tasksDue: BriefingSection<Task[]>
+  reminders: BriefingSection<Reminder[]>
+  news: BriefingSection<NewsItem[]>
+  notifications: BriefingSection<{ level: 'info' | 'warn' | 'critical'; text: string }[]>
 }
 
 export interface ActivityEntry {
@@ -110,14 +164,27 @@ export interface ToolCallView {
   summary?: string
 }
 
+export interface AttachmentView {
+  kind: 'image' | 'document'
+  name: string
+  thumb?: string // small data: URL for images
+  chars?: number // extracted text length for documents
+}
+
 export interface ChatMessageView {
   id: number | string
   role: 'user' | 'assistant'
   text: string
   tools: ToolCallView[]
   citations?: { title: string; url: string }[]
+  attachments?: AttachmentView[]
   createdAt: string
 }
+
+/** What the renderer sends with a message. Images are pre-scaled JPEG/PNG base64; documents are paths. */
+export type OutgoingAttachment =
+  | { kind: 'image'; name: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; data: string; thumb: string }
+  | { kind: 'document'; name: string; path: string }
 
 export interface ApprovalRequest {
   id: string
@@ -151,11 +218,16 @@ export interface SystemSnapshot {
   cpuLoad: number
   cpuCores: number[]
   memUsed: number
+  memAvailable: number
   memTotal: number
-  battery: { hasBattery: boolean; percent: number; charging: boolean; timeRemaining: number | null } | null
+  /** Battery as macOS reports it (pmset — same source as the menu bar). null = no battery or unavailable. */
+  battery: { percent: number; charging: boolean; charged: boolean; timeRemaining: number | null } | null
+  power: { source: 'ac' | 'battery' | 'ups' | null }
+  storage: { mount: string; used: number; total: number } | null
   network: { online: boolean; iface: string | null; ssid: string | null; rxSec: number; txSec: number }
   uptime: number
   topProcesses: { name: string; cpu: number; mem: number }[]
+  apps: { name: string; active: boolean; bundleId: string }[] | null // null = unavailable
   timestamp: string
 }
 
@@ -207,7 +279,7 @@ export type MainEvent =
   | { type: 'chat-error'; conversationId: number; messageId: string; error: string }
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' }
   | { type: 'voice-level'; level: number }
   | { type: 'tts-level'; level: number }
   | { type: 'voice-transcript'; text: string; final: boolean }
@@ -219,3 +291,8 @@ export type MainEvent =
   | { type: 'tts-stop' }
   | { type: 'voice-status'; status: VoiceStatus }
   | { type: 'focus-input' }
+  | { type: 'provider-status'; status: ProviderStatus }
+  | { type: 'chat-blocked'; reason: string }
+  | { type: 'activity-line'; text: string | null }
+  | { type: 'show-briefing' }
+  | { type: 'intel-progress'; reportId: number; text: string | null }

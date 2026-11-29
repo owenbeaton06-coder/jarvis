@@ -65,6 +65,18 @@ export class ConversationRepo {
       .all()
   }
 
+  /** Remove rows after a given message (used by "regenerate"). */
+  deleteAfter(conversationId: number, afterId: number): void {
+    this.db.delete(messages).where(and(eq(messages.conversationId, conversationId), gt(messages.id, afterId))).run()
+  }
+
+  /** Delete conversations not updated within the retention window. Returns the number removed. */
+  prune(olderThanDays: number): number {
+    if (olderThanDays <= 0) return 0
+    const cutoff = new Date(Date.now() - olderThanDays * 86400000).toISOString()
+    return this.db.$raw.prepare('DELETE FROM conversations WHERE updated_at < ?').run(cutoff).changes
+  }
+
   messageCount(): number {
     return (this.db.$raw.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n
   }

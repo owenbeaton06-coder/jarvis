@@ -54,6 +54,7 @@ export const tasks = sqliteTable('tasks', {
   notes: text('notes'),
   priority: text('priority', { enum: ['low', 'medium', 'high', 'critical'] }).notNull().default('medium'),
   dueAt: text('due_at'),
+  list: text('list_name').notNull().default('Inbox'),
   completedAt: text('completed_at'),
   createdAt: text('created_at').notNull()
 })
@@ -63,6 +64,7 @@ export const notes = sqliteTable('notes', {
   title: text('title').notNull(),
   body: text('body').notNull(),
   tags: text('tags').notNull().default('[]'),
+  category: text('category').notNull().default('General'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull()
 })
@@ -75,4 +77,18 @@ export const activity = sqliteTable('activity_log', {
   approvedBy: text('approved_by', { enum: ['auto', 'user'] }),
   result: text('result'),
   createdAt: text('created_at').notNull()
+})
+
+export const reports = sqliteTable('reports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  kind: text('kind', { enum: ['web', 'news', 'company', 'compare', 'document'] }).notNull(),
+  query: text('query').notNull(),
+  body: text('body').notNull().default(''),
+  citations: text('citations').notNull().default('[]'),
+  status: text('status', { enum: ['running', 'done', 'error'] }).notNull(),
+  error: text('error'),
+  conversationId: integer('conversation_id'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
 })

@@ -1,20 +1,43 @@
+// Real system telemetry. Every field comes from an OS source; anything that cannot be read is
+// reported as null so the UI can label it "unavailable" instead of showing a made-up value.
+import { execFile } from 'node:child_process'
 import si from 'systeminformation'
 import type { SystemSnapshot } from '@shared/types'
+import type { NativeBridge } from './native'
+
+const run = (cmd: string, args: string[]) =>
+  new Promise<string>((res, rej) => execFile(cmd, args, { timeout: 5000 }, (e, out) => (e ? rej(e) : res(out.toString()))))
+
+/** Parse `pmset -g batt` — the same source as the macOS menu-bar battery percentage. */
+export function parsePmset(out: string): { battery: SystemSnapshot['battery']; source: SystemSnapshot['power']['source'] } {
+  const source = /'AC Power'/.test(out) ? 'ac' : /'Battery Power'/.test(out) ? 'battery' : /'UPS Power'/.test(out) ? 'ups' : null
+  const m = out.match(/InternalBattery[^\t]*\t(\d+)%;\s*([^;]+);\s*([^\s]+)/)
+  if (!m) return { battery: null, source }
+  const state = m[2].trim().toLowerCase()
+  const time = m[3].match(/^(\d+):(\d+)$/)
+  const minutes = time ? Number(time[1]) * 60 + Number(time[2]) : null
+  return {
+    battery: { percent: Number(m[1]), charging: state === 'charging', charged: state === 'charged' || state === 'finishing charge', timeRemaining: minutes && minutes > 0 ? minutes : null },
+    source
+  }
+}
 
 let procCache: { at: number; top: SystemSnapshot['topProcesses'] } = { at: 0, top: [] }
 let procRefreshing = false
 let ssidCache: { at: number; ssid: string | null } = { at: 0, ssid: null }
+let fsCache: { at: number; v: SystemSnapshot['storage'] } = { at: 0, v: null }
+let appsCache: { at: number; v: SystemSnapshot['apps'] } = { at: 0, v: null }
 
-export async function systemSnapshot(): Promise<SystemSnapshot> {
-  const [load, mem, battery, ifaceDefault, stats, time] = await Promise.all([
+export async function systemSnapshot(native?: NativeBridge): Promise<SystemSnapshot> {
+  const [load, mem, pm, ifaceDefault, stats, time] = await Promise.all([
     si.currentLoad(),
     si.mem(),
-    si.battery().catch(() => null),
+    process.platform === 'darwin' ? run('/usr/bin/pmset', ['-g', 'batt']).then(parsePmset).catch(() => null) : Promise.resolve(null),
     si.networkInterfaceDefault().catch(() => null),
     si.networkStats().catch(() => []),
     Promise.resolve(si.time())
   ])
-  // Process listing is comparatively expensive; refresh at most every 10 s.
+  // Slow sources refresh in the background and are served from cache.
   if (Date.now() - procCache.at > 10000 && !procRefreshing) {
     procRefreshing = true
     si.processes()
@@ -31,22 +54,42 @@ export async function systemSnapshot(): Promise<SystemSnapshot> {
       .finally(() => (procRefreshing = false))
   }
   if (Date.now() - ssidCache.at > 30000) {
-    ssidCache.at = Date.now() // refresh in the background; Wi-Fi queries can take seconds on macOS
+    ssidCache.at = Date.now()
     si.wifiConnections()
       .then((w) => (ssidCache = { at: Date.now(), ssid: w[0]?.ssid || null }))
       .catch(() => undefined)
   }
+  if (Date.now() - fsCache.at > 60000) {
+    fsCache.at = Date.now()
+    si.fsSize()
+      .then((list) => {
+        // On APFS the user's data lives on the Data volume; fall back to the root mount.
+        const d = list.find((f) => f.mount === '/System/Volumes/Data') ?? list.find((f) => f.mount === '/')
+        fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size } : null }
+      })
+      .catch(() => undefined)
+  }
+  if (native?.available && Date.now() - appsCache.at > 5000) {
+    appsCache.at = Date.now()
+    native
+      .runningApps()
+      .then((apps) => (appsCache = { at: Date.now(), v: apps.map((a) => ({ name: a.name, active: a.active, bundleId: a.bundleId })) }))
+      .catch(() => undefined)
+  }
   const st = stats.find((s) => s.iface === ifaceDefault) ?? stats[0]
-  const online = onlineNow()
   return {
     cpuLoad: Math.round(load.currentLoad * 10) / 10,
     cpuCores: load.cpus.map((c) => Math.round(c.load)),
     memUsed: mem.active,
+    memAvailable: mem.available,
     memTotal: mem.total,
-    battery: battery ? { hasBattery: battery.hasBattery, percent: battery.percent, charging: battery.isCharging, timeRemaining: battery.timeRemaining > 0 ? battery.timeRemaining : null } : null,
-    network: { online, iface: ifaceDefault, ssid: ssidCache.ssid, rxSec: Math.max(0, st?.rx_sec ?? 0), txSec: Math.max(0, st?.tx_sec ?? 0) },
+    battery: pm?.battery ?? null,
+    power: { source: pm?.source ?? null },
+    storage: fsCache.v,
+    network: { online: onlineNow(), iface: ifaceDefault, ssid: ssidCache.ssid, rxSec: Math.max(0, st?.rx_sec ?? 0), txSec: Math.max(0, st?.tx_sec ?? 0) },
     uptime: time.uptime,
     topProcesses: procCache.top,
+    apps: appsCache.v,
     timestamp: new Date().toISOString()
   }
 }

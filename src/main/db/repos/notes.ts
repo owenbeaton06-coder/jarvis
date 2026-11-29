@@ -9,18 +9,18 @@ const toNote = (r: Row): Note => ({ ...r, tags: JSON.parse(r.tags) as string[] }
 export class NoteRepo {
   constructor(private db: Db) {}
 
-  add(input: { title: string; body: string; tags?: string[] }): Note {
+  add(input: { title: string; body: string; tags?: string[]; category?: string }): Note {
     const ts = now()
     return toNote(
       this.db
         .insert(notes)
-        .values({ title: input.title.trim(), body: input.body, tags: JSON.stringify(input.tags ?? []), createdAt: ts, updatedAt: ts })
+        .values({ title: input.title.trim(), body: input.body, tags: JSON.stringify(input.tags ?? []), category: input.category?.trim() || 'General', createdAt: ts, updatedAt: ts })
         .returning()
         .get()
     )
   }
 
-  update(id: number, patch: { title?: string; body?: string; tags?: string[] }): Note | null {
+  update(id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string }): Note | null {
     const { tags, ...rest } = patch
     const r = this.db
       .update(notes)
@@ -42,6 +42,10 @@ export class NoteRepo {
 
   list(limit = 200): Note[] {
     return this.db.select().from(notes).orderBy(desc(notes.updatedAt)).limit(limit).all().map(toNote)
+  }
+
+  categories(): string[] {
+    return (this.db.$raw.prepare('SELECT DISTINCT category AS c FROM notes ORDER BY c').all() as { c: string }[]).map((r) => r.c)
   }
 
   search(query: string, limit = 10): Note[] {

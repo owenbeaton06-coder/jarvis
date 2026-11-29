@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { createRepos } from '../../src/main/db'
 import { SecretVault, type Cipher } from '../../src/main/secrets'
 import { ApprovalBroker, ToolRegistry } from '../../src/main/tools/registry'
-import { coreTools } from '../../src/main/tools/core'
-import { infoTools } from '../../src/main/tools/info'
-import { desktopTools } from '../../src/main/tools/desktop'
+import { ALL_TOOLS } from '../../src/main/tools'
 import { NativeBridge } from '../../src/main/integrations/native'
 import type { MainEvent } from '../../src/shared/types'
 
@@ -38,6 +36,6 @@ export function harness() {
       homeDir: dir
     },
     approvals
-  ).register(...coreTools, ...infoTools, ...desktopTools)
+  ).register(...ALL_TOOLS)
   return { dir, repos, vault, events, emit, approvals, registry, opened }
 }

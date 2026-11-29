@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { ChatMessageView, MainEvent, Settings, ToolCallView } from '@shared/types'
+import type { AttachmentView, ChatMessageView, MainEvent, Settings, ToolCallView } from '@shared/types'
+import { toolLabel } from '@shared/toolLabels'
 import type { Repos } from '../db'
 import type { StoredMessage } from '../db/repos/conversations'
 import type { ToolRegistry } from '../tools/registry'
@@ -22,7 +23,16 @@ export interface OrchestratorDeps {
   settings: () => Settings
   emit: (e: MainEvent) => void
   speech: (voice: boolean) => SpeechSink | null
+  /** Refuse up-front when the provider cannot possibly answer (no key, rejected key). */
+  gate?: () => { ok: true } | { ok: false; reason: string }
+  /** Feed real traffic outcomes back into the provider status. */
+  report?: (outcome: { ok: true; latencyMs: number } | { ok: false; error: unknown }) => void
   log?: (msg: string, err?: unknown) => void
+}
+
+export interface Attachments {
+  blocks: Block[]
+  views: AttachmentView[]
 }
 
 const MAX_STEPS = 12
@@ -35,6 +45,7 @@ interface RowMeta {
   voice?: boolean
   tools?: ToolCallView[]
   citations?: { title: string; url: string }[]
+  attachments?: AttachmentView[]
 }
 
 export class Orchestrator {
@@ -65,36 +76,76 @@ export class Orchestrator {
     this.active.controller.abort()
     this.active.speech?.cancel()
     this.active = null
+    this.d.emit({ type: 'activity-line', text: null })
     this.d.emit({ type: 'assistant-state', state: 'idle' })
   }
 
-  /** Starts a turn and returns immediately; progress is streamed as MainEvents. */
-  send(text: string, opts: { voice?: boolean; conversationId?: number } = {}): { conversationId: number; done: Promise<void> } {
+  /**
+   * Starts a turn and returns immediately; progress is streamed as MainEvents.
+   * Returns blocked=true (and persists nothing) when the provider cannot answer.
+   */
+  send(text: string, opts: { voice?: boolean; conversationId?: number; attachments?: Attachments } = {}): { conversationId: number; done: Promise<void>; blocked?: string } {
+    const gate = this.d.gate?.()
+    if (gate && !gate.ok) {
+      this.d.emit({ type: 'chat-blocked', reason: gate.reason })
+      const conversationId = opts.conversationId ?? this.d.repos.conversations.latest()?.id ?? 0
+      if (opts.voice) {
+        const s = this.d.speech(true)
+        s?.feed("I'm not connected to an AI provider yet. Please add an API key in Settings.")
+        s?.end()
+      }
+      return { conversationId, done: Promise.resolve(), blocked: gate.reason }
+    }
     this.cancel() // a new request (e.g. voice barge-in) supersedes the current one
     const conversationId = this.resolveConversation(opts.conversationId)
-    const done = this.runTurn(conversationId, text.trim(), !!opts.voice)
+    const userRow = this.persistUser(conversationId, text.trim(), !!opts.voice, opts.attachments)
+    const done = this.runTurn(conversationId, userRow, !!opts.voice)
     return { conversationId, done }
   }
 
-  private async runTurn(conversationId: number, text: string, voice: boolean): Promise<void> {
+  /** Discard the last reply in a conversation and generate a new one for the same request. */
+  regenerate(conversationId: number): { done: Promise<void>; blocked?: string } {
+    const gate = this.d.gate?.()
+    if (gate && !gate.ok) {
+      this.d.emit({ type: 'chat-blocked', reason: gate.reason })
+      return { done: Promise.resolve(), blocked: gate.reason }
+    }
+    this.cancel()
+    const rows = this.d.repos.conversations.messages(conversationId)
+    const lastUser = [...rows].reverse().find((r) => r.role === 'user' && !isToolResultRow(r))
+    if (!lastUser) return { done: Promise.resolve() }
+    this.d.repos.conversations.deleteAfter(conversationId, lastUser.id)
+    this.d.emit({ type: 'data-changed', entity: 'conversations' })
+    return { done: this.runTurn(conversationId, lastUser, !!(lastUser.meta && (JSON.parse(lastUser.meta) as RowMeta).voice)) }
+  }
+
+  private persistUser(conversationId: number, text: string, voice: boolean, att?: Attachments): StoredMessage {
     const { repos, emit } = this.d
+    const settings = this.d.settings()
+    // Volatile context goes in the user turn (kept verbatim) so the system prompt stays a stable prefix.
+    const memories = repos.memories.search(text, 6).map((m) => m.content)
+    const tz = settings.location?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice })
+    const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]
+    const meta: RowMeta = { voice, ...(att?.views.length ? { attachments: att.views } : {}) }
+    const row = repos.conversations.addMessage(conversationId, { role: 'user', text, content, meta })
+    const conv = repos.conversations.get(conversationId)!
+    if (conv.title === 'New session') repos.conversations.update(conversationId, { title: (text || att?.views[0]?.name || 'Session').slice(0, 60) })
+    emit({ type: 'chat-user', conversationId, message: { id: row.id, role: 'user', text, tools: [], attachments: meta.attachments, createdAt: row.createdAt } })
+    emit({ type: 'data-changed', entity: 'conversations' })
+    return row
+  }
+
+  private async runTurn(conversationId: number, userRow: StoredMessage, voice: boolean): Promise<void> {
+    const { emit } = this.d
     const settings = this.d.settings()
     const controller = new AbortController()
     const speech = this.d.speech(voice)
     this.active = { controller, conversationId, speech }
     const messageId = randomUUID()
-
-    // 1. Persist the user turn with its volatile context (kept verbatim for a stable prefix).
-    const memories = repos.memories.search(text, 6).map((m) => m.content)
-    const tz = settings.location?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice })
-    const userContent: Block[] = [{ type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text}` }]
-    const userRow = repos.conversations.addMessage(conversationId, { role: 'user', text, content: userContent, meta: { voice } satisfies RowMeta })
-    const conv = repos.conversations.get(conversationId)!
-    if (conv.title === 'New session') repos.conversations.update(conversationId, { title: text.slice(0, 60) || 'Session' })
-    emit({ type: 'chat-user', conversationId, message: { id: userRow.id, role: 'user', text, tools: [], createdAt: userRow.createdAt } })
-    emit({ type: 'data-changed', entity: 'conversations' })
+    const t0 = Date.now()
     emit({ type: 'assistant-state', state: 'processing' })
+    emit({ type: 'activity-line', text: 'Thinking' })
 
     let provider: LLMProvider
     try {
@@ -105,10 +156,12 @@ export class Orchestrator {
     }
 
     const history = this.buildHistory(conversationId, userRow.id)
-    const turn: NeutralMessage[] = [{ role: 'user', content: userContent }]
-    const system = jarvisSystemPrompt(settings.userName)
+    const turn: NeutralMessage[] = [{ role: 'user', content: JSON.parse(userRow.content) as Block[] }]
+    const system = jarvisSystemPrompt(settings)
+    const tools = this.d.registry.specs(settings.mode)
     const view: ChatMessageView = { id: messageId, role: 'assistant', text: '', tools: [], citations: [], createdAt: new Date().toISOString() }
     speech?.begin()
+    let firstToken = true
 
     try {
       for (let step = 0; ; step++) {
@@ -126,15 +179,20 @@ export class Orchestrator {
         const result = await provider.run({
           system,
           messages: [...history, ...turn],
-          tools: this.d.registry.specs(),
+          tools,
           signal: controller.signal,
           onText: (delta) => {
+            if (firstToken) {
+              firstToken = false
+              emit({ type: 'activity-line', text: 'Responding' })
+            }
             view.text += delta
             emit({ type: 'chat-delta', conversationId, messageId, text: delta })
             speech?.feed(delta)
           }
         })
         if (controller.signal.aborted) return
+        if (step === 0) this.d.report?.({ ok: true, latencyMs: Date.now() - t0 })
         turn.push(result.message)
         this.persist(conversationId, [result.message])
 
@@ -151,13 +209,20 @@ export class Orchestrator {
         if (result.stopReason === 'max_tokens' && calls.length) throw new ProviderError('My response was cut off mid-action; please try a narrower request.', 'unknown')
         if (!calls.length || result.stopReason !== 'tool_use') break
 
-        // 2. Execute tool calls (in parallel), surfacing each in the UI and activity log.
+        // Execute tool calls (in parallel), surfacing each in the UI and the activity log.
+        emit({ type: 'activity-line', text: calls.map((c) => toolLabel(c.name)).join(' · ') })
         const results = await Promise.all(
           calls.map(async (c) => {
             const tv: ToolCallView = { id: c.id, name: c.name, input: c.input, status: 'running' }
             view.tools.push(tv)
             emit({ type: 'chat-tool', conversationId, messageId, tool: { ...tv } })
-            const r = await this.d.registry.execute(c.name, c.input, { conversationId, signal: controller.signal })
+            const r = await this.d.registry.execute(c.name, c.input, {
+              conversationId,
+              signal: controller.signal,
+              onStart: (tool) => {
+                if (tool.risk !== 'safe') emit({ type: 'assistant-state', state: 'executing' })
+              }
+            })
             tv.status = r.status === 'ok' ? 'ok' : r.status === 'denied' ? 'denied' : 'error'
             tv.summary = r.output?.summary ?? (r.isError ? r.content.slice(0, 160) : undefined)
             if (r.output?.citations) for (const ct of r.output.citations) if (!view.citations!.some((x) => x.url === ct.url)) view.citations!.push(ct)
@@ -170,8 +235,10 @@ export class Orchestrator {
         turn.push(toolMsg)
         this.persist(conversationId, [toolMsg], { kind: 'tool_results', tools: view.tools.filter((t) => calls.some((c) => c.id === t.id)), citations: view.citations })
         emit({ type: 'assistant-state', state: 'processing' })
+        emit({ type: 'activity-line', text: 'Analyzing results' })
       }
       speech?.end()
+      emit({ type: 'activity-line', text: null })
       emit({ type: 'chat-done', conversationId, messageId, message: { ...view } })
       if (!speech) emit({ type: 'assistant-state', state: 'idle' })
       this.afterTurn(conversationId, provider)
@@ -186,11 +253,14 @@ export class Orchestrator {
   private finishWithError(conversationId: number, messageId: string, err: unknown, speech: SpeechSink | null): void {
     const msg = err instanceof ProviderError ? err.message : `Something went wrong: ${err instanceof Error ? err.message : String(err)}`
     this.d.log?.('turn failed', err)
+    this.d.report?.({ ok: false, error: err })
+    this.d.emit({ type: 'activity-line', text: null })
     this.d.emit({ type: 'chat-error', conversationId, messageId, error: msg })
+    this.d.emit({ type: 'assistant-state', state: 'error' })
     if (speech) {
       speech.feed(msg)
       speech.end()
-    } else this.d.emit({ type: 'assistant-state', state: 'idle' })
+    }
     this.active = null
   }
 
@@ -219,7 +289,7 @@ export class Orchestrator {
     this.background = this.background
       .then(async () => {
         await this.maybeSummarize(conversationId, provider)
-        await this.maybeExtract(conversationId, provider, false)
+        if (this.d.settings().memory.autoExtract) await this.maybeExtract(conversationId, provider, false)
       })
       .catch((e) => this.d.log?.('background memory work failed', e))
   }
@@ -301,13 +371,8 @@ export function sanitize(msgs: NeutralMessage[]): NeutralMessage[] {
     }
     const last = out[out.length - 1]
     if (last && last.role === m.role) {
-      if (m.role === 'assistant') {
-        // two assistant rows in a row: merge text
-        out[out.length - 1] = { role: 'assistant', content: [...last.content, ...m.content] }
-        continue
-      }
-      // two user rows in a row (e.g. tool results then a new message): merge, results first
-      out[out.length - 1] = { role: 'user', content: [...last.content, ...m.content] }
+      // merge consecutive same-role rows (tool results first, then the new user text)
+      out[out.length - 1] = { role: m.role, content: [...last.content, ...m.content] }
       continue
     }
     if (m.content.length) out.push(m)
@@ -317,7 +382,7 @@ export function sanitize(msgs: NeutralMessage[]): NeutralMessage[] {
     out.push({ role: 'user', content: tail.content.filter((b) => b.type === 'tool_use').map((b) => ({ type: 'tool_result' as const, toolUseId: (b as { id: string }).id, content: 'Interrupted before completion.', isError: true })) })
     out.push({ role: 'assistant', content: [{ type: 'text', text: '(interrupted)' }] })
   }
-  if (tail?.role === 'user') out.push({ role: 'assistant', content: [{ type: 'text', text: '(no response)' }] })
+  if (out[out.length - 1]?.role === 'user') out.push({ role: 'assistant', content: [{ type: 'text', text: '(no response)' }] })
   return out
 }
 
@@ -329,7 +394,7 @@ export function toViews(rows: StoredMessage[]): ChatMessageView[] {
     const meta: RowMeta = r.meta ? JSON.parse(r.meta) : {}
     if (r.role === 'user' && meta.kind !== 'tool_results') {
       cur = null
-      out.push({ id: r.id, role: 'user', text: r.text, tools: [], createdAt: r.createdAt })
+      out.push({ id: r.id, role: 'user', text: r.text, tools: [], attachments: meta.attachments, createdAt: r.createdAt })
       continue
     }
     if (!cur) {

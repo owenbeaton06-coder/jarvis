@@ -97,13 +97,15 @@ export const infoTools: Tool[] = [
     schema: z.object({}),
     risk: 'safe',
     describe: () => ({ title: 'System status', detail: '' }),
-    run: async () => {
-      const s = await systemSnapshot()
+    run: async (_i, ctx) => {
+      const s = await systemSnapshot(ctx.native)
       const gb = (n: number) => (n / 1024 ** 3).toFixed(1)
       return [
         `CPU load ${s.cpuLoad}% across ${s.cpuCores.length} cores.`,
-        `Memory ${gb(s.memUsed)} of ${gb(s.memTotal)} GB in use.`,
-        s.battery?.hasBattery ? `Battery ${s.battery.percent}%${s.battery.charging ? ', charging' : ''}${s.battery.timeRemaining ? `, ~${s.battery.timeRemaining} min remaining` : ''}.` : 'No battery (desktop power).',
+        `Memory ${gb(s.memUsed)} of ${gb(s.memTotal)} GB in use (${gb(s.memAvailable)} GB available).`,
+        s.storage ? `Storage ${gb(s.storage.used)} of ${gb(s.storage.total)} GB used (${gb(s.storage.total - s.storage.used)} GB free).` : 'Storage: unavailable.',
+        s.battery ? `Battery ${s.battery.percent}%${s.battery.charging ? ', charging' : s.battery.charged ? ', fully charged' : ''}${s.battery.timeRemaining ? `, about ${Math.floor(s.battery.timeRemaining / 60)}h ${s.battery.timeRemaining % 60}m ${s.battery.charging ? 'to full' : 'remaining'}` : ''}; on ${s.power.source === 'ac' ? 'AC power' : s.power.source === 'battery' ? 'battery power' : 'unknown power'}.` : 'Battery: none detected.',
+        s.apps ? `Open applications: ${s.apps.map((a) => a.name + (a.active ? ' (frontmost)' : '')).join(', ')}.` : '',
         `Network ${s.network.online ? 'online' : 'OFFLINE'}${s.network.ssid ? ` via Wi-Fi “${s.network.ssid}”` : s.network.iface ? ` via ${s.network.iface}` : ''}.`,
         `Uptime ${Math.round(s.uptime / 3600)} h.`,
         s.topProcesses.length ? `Busiest: ${s.topProcesses.map((p) => `${p.name} ${p.cpu}%`).join(', ')}.` : ''
@@ -184,45 +186,19 @@ export const infoTools: Tool[] = [
   defineTool({
     name: 'daily_briefing',
     description:
-      'Gather everything for a daily briefing in one call: date/time, weather, today\'s calendar, reminders due, top tasks, and headlines. Use when asked for a briefing, "how does my day look", or at a morning greeting.',
+      'Gather everything for a daily briefing in one call: date/time, weather, upcoming events, tasks due, reminders, headlines and notifications. Also opens the briefing panel on screen. Use for "brief me", "how does my day look", or at a morning greeting. Sections marked unavailable must be reported as unavailable, never guessed.',
     schema: z.object({}),
     risk: 'safe',
     describe: () => ({ title: 'Daily briefing', detail: '' }),
     run: async (_i, ctx) => {
-      const now = new Date()
-      const sections: string[] = [`DATE/TIME: ${now.toLocaleString('en-CA', { dateStyle: 'full', timeStyle: 'short' })}`]
-      const settle = async (label: string, f: () => Promise<string>): Promise<string> => {
-        try {
-          return `${label}: ${await f()}`
-        } catch (e) {
-          return `${label}: unavailable (${e instanceof Error ? e.message : String(e)})`
-        }
+      const { buildBriefing, briefingText } = await import('../briefing')
+      const b = await buildBriefing({ repos: ctx.repos, native: ctx.native, settings: ctx.settings(), pendingApprovals: 0 })
+      ctx.emit({ type: 'show-briefing' })
+      return {
+        text: briefingText(b, ctx.settings().profile.units),
+        citations: b.news.data?.map((n) => ({ title: `${n.source}: ${n.title}`, url: n.link })) ?? [],
+        summary: 'Briefing assembled'
       }
-      const citations: { title: string; url: string }[] = []
-      const parts = await Promise.all([
-        settle('WEATHER', () => weatherText(ctx)),
-        settle('CALENDAR TODAY', async () => {
-          const ev = await ctx.native.events(now, new Date(startOfDay().getTime() + 86400000))
-          return ev.length ? '\n' + ev.map(fmtEvent).join('\n') : 'nothing further scheduled today'
-        }),
-        settle('REMINDERS DUE', async () => {
-          const eod = startOfDay().getTime() + 86400000
-          const r = (await ctx.native.reminders(false)).filter((x) => x.dueAt && Date.parse(x.dueAt) < eod)
-          return r.length ? '\n' + r.map(fmtReminder).join('\n') : 'none due today'
-        }),
-        settle('TOP TASKS', async () => {
-          const t = ctx.repos.tasks.list('open', 6)
-          const overdue = t.filter((x) => x.dueAt && Date.parse(x.dueAt) < now.getTime()).length
-          return t.length ? `${overdue ? `${overdue} overdue. ` : ''}\n` + t.map((x) => `• [${x.priority}] ${x.title}${x.dueAt ? ` (due ${localDateTime(x.dueAt)})` : ''}`).join('\n') : 'task list is clear'
-        }),
-        settle('HEADLINES', async () => {
-          const n = (await fetchHeadlines(ctx.settings().newsFeeds, 3)).slice(0, 6)
-          n.forEach((x) => citations.push({ title: `${x.source}: ${x.title}`, url: x.link }))
-          return '\n' + n.map((x, k) => `[${k + 1}] ${x.title} — ${x.source}`).join('\n')
-        })
-      ])
-      sections.push(...parts)
-      return { text: sections.join('\n\n'), citations, summary: 'Briefing assembled' }
     }
   })
 ]

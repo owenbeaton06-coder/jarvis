@@ -22,6 +22,10 @@ class ScriptedProvider implements LLMProvider {
   async complete(): Promise<string> {
     return '[]'
   }
+  async ping(): Promise<void> {}
+  async listModels(): Promise<string[]> {
+    return [this.model]
+  }
 }
 const say = (text: string): TurnResult => ({ message: { role: 'assistant', content: [{ type: 'text', text }] }, stopReason: 'end', model: 'x' })
 const call = (name: string, input: unknown, id = 'tu_' + name): TurnResult => ({
@@ -143,6 +147,56 @@ describe('orchestrator', () => {
     expect(err && err.type === 'chat-error' && err.error).toMatch(/API key/)
   })
 
+  it('blocks sends up-front when the provider cannot answer: one event, nothing persisted, no error bubbles', async () => {
+    const h = harness()
+    const o = new Orchestrator({
+      repos: h.repos,
+      registry: h.registry,
+      provider: () => {
+        throw new Error('unreachable')
+      },
+      settings: () => h.repos.settings.get(),
+      emit: h.emit,
+      speech: () => null,
+      gate: () => ({ ok: false, reason: 'No Anthropic API key is configured.' })
+    })
+    for (let i = 0; i < 3; i++) expect(o.send('hello').blocked).toMatch(/API key/)
+    expect(h.events.filter((e) => e.type === 'chat-blocked')).toHaveLength(3)
+    expect(h.events.some((e) => e.type === 'chat-error' || e.type === 'chat-user')).toBe(false)
+    expect(h.repos.conversations.messageCount()).toBe(0)
+  })
+
+  it('offers command-only tools only in COMMAND mode', () => {
+    const h = harness()
+    const names = (m: 'standby' | 'command') => h.registry.specs(m).map((t) => t.name)
+    expect(names('standby')).not.toContain('shell_run')
+    expect(names('standby')).toContain('open_app')
+    expect(names('command')).toContain('shell_run')
+  })
+
+  it('regenerate replaces the last reply for the same request', async () => {
+    const h = harness()
+    const p = new ScriptedProvider([() => say('First answer.'), () => say('Second answer.')])
+    const o = orch(h, p)
+    const { conversationId, done } = o.send('Tell me something')
+    await done
+    await o.regenerate(conversationId).done
+    const v = o.history(conversationId)
+    expect(v.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(v[1].text).toBe('Second answer.')
+  })
+
+  it('sends image and document attachments as content blocks', async () => {
+    const h = harness()
+    const p = new ScriptedProvider([() => say('A lovely reactor.')])
+    const o = orch(h, p)
+    await o.send('What is this?', { attachments: { blocks: [{ type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' }, { type: 'text', text: '<document name="a.txt">hi</document>' }], views: [{ kind: 'image', name: 'r.png' }, { kind: 'document', name: 'a.txt', chars: 2 }] } }).done
+    const first = p.calls[0].messages.at(-1)!.content
+    expect(first[0]).toMatchObject({ type: 'image', mediaType: 'image/png' })
+    expect(JSON.stringify(first)).toContain('<document name=\\"a.txt\\">')
+    expect(o.history(o.resolveConversation()).at(0)!.attachments).toHaveLength(2)
+  })
+
   it('repairs interrupted histories', () => {
     const fixed = sanitize([
       { role: 'user', content: [{ type: 'text', text: 'hi' }] },
@@ -153,5 +207,26 @@ describe('orchestrator', () => {
     expect(fixed[2].content[0]).toMatchObject({ type: 'tool_result', toolUseId: 'a' })
     expect(fixed[2].content[1]).toMatchObject({ type: 'text', text: 'are you there?' })
     expect(toViews([])).toEqual([])
+  })
+})
+
+describe('intel service', () => {
+  it('runs research on its own conversation and saves a report with citations', async () => {
+    const { IntelService } = await import('../../src/main/intel')
+    const h = harness()
+    const p = new ScriptedProvider([
+      () => call('memory_search', { query: 'x' }),
+      () => say('## Bottom line\nNorthwind is profitable [1].')
+    ])
+    const intel = new IntelService({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, gate: () => ({ ok: true }), log: () => undefined })
+    const r = intel.start({ kind: 'company', query: 'Northwind Traders' })
+    expect(r.status).toBe('running')
+    await intel.wait(r.id)
+    const done = h.repos.reports.get(r.id)!
+    expect(done.status).toBe('done')
+    expect(done.body).toMatch(/Bottom line/)
+    expect(p.calls[0].system).toMatch(/INTELLIGENCE/)
+    expect(JSON.stringify(p.calls[0].messages)).toMatch(/company intelligence brief/)
+    expect(h.events.some((e) => e.type === 'chat-user')).toBe(false) // never leaks into Comms
   })
 })

@@ -9,13 +9,18 @@ import { createRepos, type Repos } from './db'
 import { SecretVault } from './secrets'
 import { NativeBridge } from './integrations/native'
 import { ApprovalBroker, ToolRegistry } from './tools/registry'
-import { coreTools } from './tools/core'
-import { infoTools } from './tools/info'
-import { desktopTools, expandPath } from './tools/desktop'
+import { ALL_TOOLS } from './tools'
+import { expandPath } from './tools/desktop'
 import { Orchestrator } from './llm/orchestrator'
-import { AnthropicProvider } from './llm/anthropic'
-import { OpenAICompatProvider } from './llm/openaiCompat'
-import { ProviderError, type LLMProvider } from './llm/provider'
+import { ProviderManager } from './llm/manager'
+import { type LLMProvider } from './llm/provider'
+import type { Attachments } from './llm/orchestrator'
+import type { OutgoingAttachment } from '@shared/types'
+import { readDocument } from './tools/desktop'
+import { IntelService } from './intel'
+import { Notifier } from './notifier'
+import { buildBriefing } from './briefing'
+import { basename } from 'node:path'
 import { SpeechService } from './voice/speech'
 import { VoiceController, parseYesNo } from './voice/controller'
 import { WakeWordDetector } from './voice/wakeWord'
@@ -47,6 +52,9 @@ export class JarvisApp {
   readonly registry: ToolRegistry
   readonly orchestrator: Orchestrator
   readonly speech: SpeechService
+  readonly providers: ProviderManager
+  readonly intel: IntelService
+  readonly notifier: Notifier
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -82,8 +90,9 @@ export class JarvisApp {
         homeDir: homedir()
       },
       approvals
-    ).register(...coreTools, ...infoTools, ...desktopTools)
+    ).register(...ALL_TOOLS)
     this.speech = new SpeechService(() => this.settings, this.vault, emit, this.log)
+    this.providers = new ProviderManager(() => this.settings, this.vault, emit)
     this.orchestrator = new Orchestrator({
       repos: this.repos,
       registry: this.registry,
@@ -92,10 +101,32 @@ export class JarvisApp {
       emit: (e) => {
         this.emit(e)
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleIdleExtraction(e.conversationId)
+        if (e.type === 'chat-done' && e.message.text) this.notifier.reply(e.message.text)
       },
       speech: (voice) => (voice || this.settings.voice.speakResponses ? this.speech.sink() : null),
+      gate: () => this.providers.canSend(),
+      report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log
     })
+    this.intel = new IntelService({
+      repos: this.repos,
+      registry: this.registry,
+      provider: () => this.provider(),
+      settings: () => this.settings,
+      emit,
+      gate: () => this.providers.canSend(),
+      log: this.log
+    })
+    this.notifier = new Notifier({
+      repos: this.repos,
+      native: this.native,
+      settings: () => this.settings,
+      show: () => this.window?.show(),
+      windowVisible: () => !!this.window && this.window.isVisible() && this.window.isFocused()
+    })
+    this.repos.reports.failStale()
+    const pruned = this.repos.conversations.prune(this.settings.memory.retentionDays)
+    if (pruned) this.log(`retention: removed ${pruned} old conversation(s)`)
   }
 
   get settings(): Settings {
@@ -116,14 +147,28 @@ export class JarvisApp {
   }
 
   provider(): LLMProvider {
-    const s = this.settings
-    if (s.provider === 'anthropic') {
-      const key = this.vault.get('anthropic')
-      if (!key) throw new ProviderError('No Anthropic API key is configured. Add one in Settings > AI Provider and I will be right with you.', 'config')
-      return new AnthropicProvider(key, s.anthropicModel, s.utilityModel, s.effort)
+    return this.providers.build()
+  }
+
+  /** Turn renderer attachments into model content: images as vision input, documents as extracted text. */
+  private async resolveAttachments(list: OutgoingAttachment[] | undefined): Promise<Attachments | undefined> {
+    if (!list?.length) return undefined
+    const out: Attachments = { blocks: [], views: [] }
+    for (const a of list.slice(0, 8)) {
+      if (a.kind === 'image') {
+        if (a.data.length > 8_000_000) throw new Error(`${a.name} is too large (max ~6 MB after scaling).`)
+        out.blocks.push({ type: 'image', mediaType: a.mediaType, data: a.data })
+        out.views.push({ kind: 'image', name: a.name, thumb: a.thumb })
+      } else {
+        // The user explicitly attached this file, which grants read access to it.
+        this.grantedPaths.add(a.path)
+        const { text, kind } = await readDocument(a.path, { native: this.native })
+        const body = text.length > 180_000 ? text.slice(0, 180_000) + '\n…(truncated)' : text
+        out.blocks.push({ type: 'text', text: `<document name="${basename(a.path)}" type="${kind}" path="${a.path}">\n${body}\n</document>` })
+        out.views.push({ kind: 'document', name: a.name || basename(a.path), chars: text.length })
+      }
     }
-    if (!s.openaiBaseUrl || !s.openaiModel) throw new ProviderError('The OpenAI-compatible provider needs a base URL and model in Settings.', 'config')
-    return new OpenAICompatProvider(this.vault.get('openai'), s.openaiBaseUrl, s.openaiModel)
+    return out
   }
 
   /** Extract memories once a conversation has been quiet for 3 minutes. */
@@ -141,6 +186,7 @@ export class JarvisApp {
 
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.notifier.stop()
     if (this.lastConversation) {
       try {
         await Promise.race([this.orchestrator.maybeExtract(this.lastConversation, this.provider(), true), new Promise((r) => setTimeout(r, 8000))])
@@ -326,27 +372,39 @@ export class JarvisApp {
       'settings.update': (patch) => {
         const before = this.settings
         const next = r.settings.update(patch)
+        if (before.provider !== next.provider || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
+          void this.providers.refresh()
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
         if (before.launchAtLogin !== next.launchAtLogin) this.applyLoginItem()
         if (this.voice && before.voice.wakeWordEnabled !== next.voice.wakeWordEnabled) this.setVoiceStatus({ wakeWord: next.voice.wakeWordEnabled ? 'ready' : 'disabled' })
+        if (before.memory.retentionDays !== next.memory.retentionDays && r.conversations.prune(next.memory.retentionDays)) changed('conversations')
+        // VOICE mode means a hands-free conversation: make sure the microphone is live.
+        if (before.mode !== next.mode && next.mode === 'voice' && !process.env.JARVIS_NO_MIC) void this.startVoice().catch(() => undefined)
         return next
       },
       'secrets.status': () => this.vault.status(),
-      'secrets.set': (name, value) => this.vault.set(name, value),
-      'secrets.clear': (name) => this.vault.clear(name),
-      'provider.test': async () => {
-        try {
-          const p = this.provider()
-          const reply = await p.complete({ system: 'Reply with exactly: OK', prompt: 'Connection test.', maxTokens: 200 })
-          return { ok: true, model: `${p.model} · utility replied "${reply.trim().slice(0, 20)}"` }
-        } catch (e) {
-          return { ok: false, error: e instanceof Error ? e.message : String(e) }
-        }
+      'secrets.set': (name, value) => {
+        const st = this.vault.set(name, value)
+        void this.providers.refresh()
+        return st
       },
+      'secrets.clear': (name) => {
+        const st = this.vault.clear(name)
+        void this.providers.refresh()
+        return st
+      },
+      'provider.status': () => this.providers.status(),
+      'provider.test': () => this.providers.verify(true),
+      'provider.models': () => this.providers.listModels(),
 
-      'chat.send': (text, opts) => {
-        const { conversationId } = this.orchestrator.send(text, { voice: opts?.voice, conversationId: opts?.conversationId })
-        return { conversationId }
+      'chat.send': async (text, opts) => {
+        const attachments = await this.resolveAttachments(opts?.attachments)
+        const { conversationId, blocked } = this.orchestrator.send(text, { voice: opts?.voice, conversationId: opts?.conversationId, attachments })
+        return { conversationId, ...(blocked ? { blocked } : {}) }
+      },
+      'chat.regenerate': (conversationId) => {
+        const { blocked } = this.orchestrator.regenerate(conversationId)
+        return blocked ? { blocked } : {}
       },
       'chat.cancel': () => {
         this.orchestrator.cancel()
@@ -358,6 +416,10 @@ export class JarvisApp {
       },
       'chat.new': () => ({ conversationId: this.orchestrator.newConversation() }),
       'chat.conversations': () => r.conversations.list(),
+      'chat.renameConversation': (id, title) => {
+        r.conversations.update(id, { title: title.trim() || 'Session' })
+        changed('conversations')
+      },
       'chat.deleteConversation': (id) => {
         r.conversations.delete(id)
         changed('conversations')
@@ -399,6 +461,8 @@ export class JarvisApp {
         changed('tasks')
         return x
       },
+      'tasks.search': (q) => r.tasks.search(q),
+      'tasks.lists': () => r.tasks.lists(),
       'tasks.delete': (id) => {
         const ok = r.tasks.delete(id)
         changed('tasks')
@@ -417,16 +481,38 @@ export class JarvisApp {
         changed('notes')
         return x
       },
+      'notes.categories': () => r.notes.categories(),
       'notes.delete': (id) => {
         const ok = r.notes.delete(id)
         changed('notes')
         return ok
       },
 
-      'activity.list': () => r.activity.list(),
+      'activity.list': () => r.activity.list(500),
+      'briefing.get': () => buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length }),
+      'intel.run': async (input) => {
+        const attachments = input.kind === 'document' && input.path ? await this.resolveAttachments([{ kind: 'document', name: basename(input.path), path: input.path }]) : undefined
+        if (input.kind === 'document' && !attachments) throw new Error('Choose a document to analyze.')
+        return this.intel.start({ kind: input.kind, query: input.query, attachments, title: input.kind === 'document' && input.path ? `Analysis: ${basename(input.path)}` : undefined })
+      },
+      'intel.list': () => r.reports.list(),
+      'intel.delete': (id) => {
+        const ok = r.reports.delete(id)
+        changed('reports')
+        return ok
+      },
+      'intel.cancel': () => this.intel.cancel(),
+      'intel.toNote': (id) => {
+        const rep = r.reports.get(id)
+        if (!rep) throw new Error('Report not found')
+        const sources = rep.citations.map((c, i) => `${i + 1}. [${c.title}](${c.url})`).join('\n')
+        const n = r.notes.add({ title: rep.title, body: `${rep.body}${sources ? `\n\n## Sources\n${sources}` : ''}`, tags: ['intel', rep.kind], category: 'Research' })
+        changed('notes')
+        return n
+      },
       'tools.list': () => this.registry.info(),
 
-      'system.snapshot': () => systemSnapshot(),
+      'system.snapshot': () => systemSnapshot(this.native),
       'weather.current': async () => {
         const loc = this.settings.location
         if (!loc) return null
@@ -481,6 +567,7 @@ export class JarvisApp {
         else this.emit({ type: 'assistant-state', state: 'idle' })
       },
       'voice.status': () => this.voiceStatus,
+      'voice.micPermission': () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'),
 
       'app.pickFolder': async () => {
         const w = this.window
@@ -494,6 +581,10 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      'app.openPrivacy': async (pane) => {
+        const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation' }[pane]
+        await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
+      },
       'app.grantPath': (p) => {
         // Only called for files the user dropped onto the window (explicit consent).
         const abs = expandPath(p, homedir())

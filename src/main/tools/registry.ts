@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { ApprovalRequest, MainEvent, PermissionMode, RiskTier, Settings } from '@shared/types'
+import type { ApprovalRequest, MainEvent, OperatingMode, PermissionMode, RiskTier, Settings } from '@shared/types'
 import type { ToolInfo } from '@shared/api'
 import type { Repos } from '../db'
 import type { SecretVault } from '../secrets'
@@ -43,6 +43,10 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   description: string
   schema: S
   risk: RiskTier
+  /** Operating modes in which the model is offered this tool (default: all). */
+  modes?: OperatingMode[]
+  /** Grouping for the permission manager. */
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system'
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */
   defaultMode?: PermissionMode
   /** Describe the exact effect for the approval card. */
@@ -137,10 +141,11 @@ export class ToolRegistry {
   }
 
   /** Specs for the model: denied tools are omitted entirely. Sorted for a stable cache prefix. */
-  specs(): ToolSpec[] {
+  specs(mode?: OperatingMode): ToolSpec[] {
     const s = this.services.settings()
     return [...this.tools.values()]
       .filter((t) => effectiveMode(t, s) !== 'deny')
+      .filter((t) => !mode || !t.modes || t.modes.includes(mode))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(toSpec)
   }
@@ -149,10 +154,10 @@ export class ToolRegistry {
     const s = this.services.settings()
     return [...this.tools.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((t) => ({ name: t.name, description: t.description.split('.')[0], risk: t.risk, mode: effectiveMode(t, s) }))
+      .map((t) => ({ name: t.name, description: t.description.split('.')[0], risk: t.risk, mode: effectiveMode(t, s), category: t.category ?? 'system', modes: t.modes ?? null }))
   }
 
-  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal }): Promise<ExecResult> {
+  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal; onStart?: (tool: Tool) => void }): Promise<ExecResult> {
     const { repos } = this.services
     const tool = this.tools.get(name)
     if (!tool) return { content: `Unknown tool "${name}".`, isError: true, status: 'error' }
@@ -186,6 +191,7 @@ export class ToolRegistry {
     }
 
     try {
+      ctxExtra.onStart?.(tool)
       const out = await tool.run(input, ctx)
       const output: ToolOutput = typeof out === 'string' ? { text: out } : out
       repos.activity.finish(entry.id, 'ok', output.summary ?? output.text.slice(0, 500), approvedBy)

@@ -2,6 +2,7 @@
 //   jarvis-native <command> ['<json args>']  ->  JSON on stdout, exit 0 | {"error": "..."} exit 1
 // Commands: access, request-access, calendars, events, create-event, reminders,
 //           create-reminder, complete-reminder, pdf-text
+import AppKit
 import EventKit
 import Foundation
 import PDFKit
@@ -193,6 +194,22 @@ case "complete-reminder":
     item.isCompleted = (args["completed"] as? Bool) ?? true
     do { try store.save(item, commit: true) } catch { fail("Could not update reminder: \(error.localizedDescription)") }
     emit(["reminder": reminderJSON(item)])
+
+case "running-apps":
+    // Regular (Dock) applications only; no special permission is required.
+    let apps = NSWorkspace.shared.runningApplications
+        .filter { $0.activationPolicy == .regular }
+        .map { app -> [String: Any] in
+            [
+                "name": app.localizedName ?? "?",
+                "bundleId": app.bundleIdentifier ?? "",
+                "pid": Int(app.processIdentifier),
+                "active": app.isActive,
+                "hidden": app.isHidden,
+                "launchedAt": app.launchDate.map { iso.string(from: $0) } ?? NSNull(),
+            ]
+        }
+    emit(["apps": apps])
 
 case "pdf-text":
     guard let path = args["path"] as? String else { fail("path is required") }

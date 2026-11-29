@@ -3,15 +3,15 @@ import { ProviderError, type Block, type LLMProvider, type NeutralMessage, type 
 
 type ChatMsg = OpenAI.Chat.Completions.ChatCompletionMessageParam
 
-/** Any OpenAI-compatible Chat Completions endpoint: OpenAI, Ollama, OpenRouter, Gemini, LM Studio... */
+/** OpenAI itself, or any OpenAI-compatible Chat Completions endpoint (Ollama, OpenRouter, Gemini, LM Studio...). */
 export class OpenAICompatProvider implements LLMProvider {
-  readonly id = 'openai-compatible'
   private client: OpenAI
 
   constructor(
     apiKey: string | null,
     baseURL: string,
-    readonly model: string
+    readonly model: string,
+    readonly id: 'openai' | 'custom' = 'custom'
   ) {
     // Local servers such as Ollama ignore the key but the SDK requires a non-empty value.
     this.client = new OpenAI({ apiKey: apiKey || 'not-needed', baseURL, maxRetries: 2 })
@@ -31,8 +31,12 @@ export class OpenAICompatProvider implements LLMProvider {
       } else {
         const results = m.content.filter((b): b is Extract<Block, { type: 'tool_result' }> => b.type === 'tool_result')
         for (const r of results) out.push({ role: 'tool', tool_call_id: r.toolUseId, content: r.isError ? `ERROR: ${r.content}` : r.content })
-        const text = m.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('\n')
-        if (text) out.push({ role: 'user', content: text })
+        const parts: OpenAI.Chat.Completions.ChatCompletionContentPart[] = []
+        for (const b of m.content) {
+          if (b.type === 'text') parts.push({ type: 'text', text: b.text })
+          else if (b.type === 'image') parts.push({ type: 'image_url', image_url: { url: `data:${b.mediaType};base64,${b.data}` } })
+        }
+        if (parts.length) out.push({ role: 'user', content: parts.every((p) => p.type === 'text') ? parts.map((p) => (p as { text: string }).text).join('\n') : parts })
       }
     }
     return out
@@ -90,6 +94,30 @@ export class OpenAICompatProvider implements LLMProvider {
     }
   }
 
+  async ping(signal?: AbortSignal): Promise<void> {
+    try {
+      if (this.id === 'openai') {
+        await this.client.models.retrieve(this.model, { signal, maxRetries: 0, timeout: 15000 })
+        return
+      }
+      // Many compatible servers don't implement GET /models/{id}; list and look for the model.
+      const ids = await this.listModels()
+      if (ids.length && !ids.includes(this.model)) throw new ProviderError(`The server is reachable but has no model named "${this.model}". Available: ${ids.slice(0, 8).join(', ')}`, 'config')
+    } catch (err) {
+      throw mapOpenAIError(err, signal)
+    }
+  }
+
+  async listModels(): Promise<string[]> {
+    try {
+      const out: string[] = []
+      for await (const m of this.client.models.list({ timeout: 15000, maxRetries: 0 })) out.push(m.id)
+      return this.id === 'openai' ? out.filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding/.test(id)).sort().reverse() : out.sort()
+    } catch (err) {
+      throw mapOpenAIError(err)
+    }
+  }
+
   async complete(p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
     try {
       const r = await this.client.chat.completions.create(
@@ -110,12 +138,15 @@ export class OpenAICompatProvider implements LLMProvider {
   }
 }
 
-function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderError {
+export function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderError {
+  if (err instanceof ProviderError) return err
   if (signal?.aborted) return new ProviderError('Request cancelled.', 'unknown')
-  if (err instanceof OpenAI.AuthenticationError) return new ProviderError('The API key for the OpenAI-compatible provider was rejected.', 'auth')
+  if (err instanceof OpenAI.AuthenticationError) return new ProviderError('The API key was rejected by the provider. Check it in Settings.', 'auth')
+  if (err instanceof OpenAI.PermissionDeniedError) return new ProviderError('This API key does not have access to the selected model.', 'auth')
   if (err instanceof OpenAI.NotFoundError) return new ProviderError('The model or endpoint was not found. Check the base URL and model in Settings.', 'config')
   if (err instanceof OpenAI.RateLimitError) return new ProviderError('The provider is rate-limiting requests.', 'rate_limit', true)
-  if (err instanceof OpenAI.APIConnectionError) return new ProviderError('I cannot reach the configured AI endpoint.', 'network', true)
+  if (err instanceof OpenAI.APIConnectionError) return new ProviderError('I cannot reach the AI service. Check the network or the base URL.', 'network', true)
+  if (err instanceof OpenAI.APIError && err.status === 429) return new ProviderError('The provider is rate-limiting requests or the account is out of credit.', 'rate_limit', true)
   if (err instanceof OpenAI.APIError) return new ProviderError(`Provider error ${err.status ?? ''}: ${err.message}`, 'unknown')
   return new ProviderError(err instanceof Error ? err.message : String(err), 'unknown')
 }

@@ -11,7 +11,12 @@ import type {
   Memory,
   NewsItem,
   Note,
+  OutgoingAttachment,
   Priority,
+  Briefing,
+  Report,
+  ReportKind,
+  ProviderStatus,
   Reminder,
   SecretName,
   SecretStatus,
@@ -27,6 +32,8 @@ export interface ToolInfo {
   description: string
   risk: 'safe' | 'confirm' | 'always-confirm'
   mode: 'auto' | 'ask' | 'deny'
+  category: string
+  modes: string[] | null
 }
 
 export interface Rpc {
@@ -35,14 +42,18 @@ export interface Rpc {
   'secrets.status': () => SecretStatus[]
   'secrets.set': (name: SecretName, value: string) => SecretStatus
   'secrets.clear': (name: SecretName) => SecretStatus
-  'provider.test': () => { ok: boolean; model?: string; error?: string }
+  'provider.status': () => ProviderStatus
+  'provider.test': () => ProviderStatus
+  'provider.models': () => string[]
 
-  'chat.send': (text: string, opts?: { voice?: boolean; conversationId?: number }) => { conversationId: number }
+  'chat.send': (text: string, opts?: { voice?: boolean; conversationId?: number; attachments?: OutgoingAttachment[] }) => { conversationId: number; blocked?: string }
+  'chat.regenerate': (conversationId: number) => { blocked?: string }
   'chat.cancel': () => void
   'chat.history': (conversationId?: number) => { conversationId: number | null; messages: ChatMessageView[] }
   'chat.new': () => { conversationId: number }
   'chat.conversations': () => ConversationSummary[]
   'chat.deleteConversation': (id: number) => void
+  'chat.renameConversation': (id: number, title: string) => void
   'approval.respond': (id: string, approved: boolean) => void
 
   'memory.list': () => Memory[]
@@ -53,18 +64,27 @@ export interface Rpc {
   'memory.stats': () => { memories: number; messages: number; conversations: number }
 
   'tasks.list': (filter?: 'open' | 'done' | 'all') => Task[]
-  'tasks.add': (t: { title: string; priority?: Priority; dueAt?: string | null; notes?: string | null }) => Task
-  'tasks.update': (id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt'>>) => Task | null
+  'tasks.add': (t: { title: string; priority?: Priority; dueAt?: string | null; notes?: string | null; list?: string }) => Task
+  'tasks.update': (id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list'>>) => Task | null
+  'tasks.search': (q: string) => Task[]
+  'tasks.lists': () => string[]
   'tasks.complete': (id: number, completed: boolean) => Task | null
   'tasks.delete': (id: number) => boolean
 
   'notes.list': () => Note[]
   'notes.search': (q: string) => Note[]
-  'notes.add': (n: { title: string; body: string; tags?: string[] }) => Note
-  'notes.update': (id: number, patch: { title?: string; body?: string; tags?: string[] }) => Note | null
+  'notes.add': (n: { title: string; body: string; tags?: string[]; category?: string }) => Note
+  'notes.update': (id: number, patch: { title?: string; body?: string; tags?: string[]; category?: string }) => Note | null
+  'notes.categories': () => string[]
   'notes.delete': (id: number) => boolean
 
   'activity.list': () => ActivityEntry[]
+  'briefing.get': () => Briefing
+  'intel.run': (input: { kind: ReportKind; query: string; path?: string }) => Report
+  'intel.list': () => Report[]
+  'intel.delete': (id: number) => boolean
+  'intel.cancel': () => void
+  'intel.toNote': (id: number) => Note
   'tools.list': () => ToolInfo[]
 
   'system.snapshot': () => SystemSnapshot
@@ -85,27 +105,29 @@ export interface Rpc {
   'voice.voices': () => { name: string; locale: string; quality: string }[]
   'voice.playback': (state: 'started' | 'finished', gen: number) => void
   'voice.status': () => VoiceStatus
+  'voice.micPermission': () => 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
 
   'app.pickFolder': () => string | null
   'app.pickFile': () => string | null
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
   'app.grantPath': (path: string) => string
+  'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation') => void
 }
 
 export type RpcMethod = keyof Rpc
 
 export const RPC_METHODS: RpcMethod[] = [
-  'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.test',
-  'chat.send', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'approval.respond',
+  'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.status', 'provider.test', 'provider.models',
+  'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond',
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats',
-  'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete',
-  'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete',
-  'activity.list', 'tools.list',
+  'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
+  'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
+  'activity.list', 'tools.list', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status',
-  'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath'
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission',
+  'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
 ]
 
 export interface JarvisBridge {

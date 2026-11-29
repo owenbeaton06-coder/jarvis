@@ -4,7 +4,7 @@ import { defineTool, type Tool } from './registry'
 import type { Task } from '@shared/types'
 
 const fmtTask = (t: Task) =>
-  `#${t.id} [${t.priority}] ${t.title}${t.dueAt ? ` (due ${t.dueAt})` : ''}${t.completedAt ? ` ✓ done ${t.completedAt}` : ''}${t.notes ? ` — ${t.notes}` : ''}`
+  `#${t.id} [${t.priority}] ${t.list !== 'Inbox' ? `(${t.list}) ` : ''}${t.title}${t.dueAt ? ` (due ${t.dueAt})` : ''}${t.completedAt ? ` ✓ done ${t.completedAt}` : ''}${t.notes ? ` — ${t.notes}` : ''}`
 
 const isoDate = z
   .string()
@@ -57,13 +57,15 @@ export const coreTools: Tool[] = [
 
   defineTool({
     name: 'tasks_list',
-    description: "List the user's tasks from JARVIS's task manager, ordered by priority then due date.",
-    schema: z.object({ filter: z.enum(['open', 'done', 'all']).default('open') }),
+    description: "List or search the user's tasks, ordered by priority then due date. Optionally filter to one list (project) or a search term.",
+    schema: z.object({ filter: z.enum(['open', 'done', 'all']).default('open'), list: z.string().optional(), query: z.string().optional() }),
     risk: 'safe',
     describe: () => ({ title: 'List tasks', detail: '' }),
     run: async (i, ctx) => {
-      const t = ctx.repos.tasks.list(i.filter, 50)
-      return t.length ? t.map(fmtTask).join('\n') : `No ${i.filter === 'all' ? '' : i.filter + ' '}tasks.`
+      let t = i.query ? ctx.repos.tasks.search(i.query) : ctx.repos.tasks.list(i.filter, 100)
+      if (i.query && i.filter !== 'all') t = t.filter((x) => (i.filter === 'open' ? !x.completedAt : !!x.completedAt))
+      if (i.list) t = t.filter((x) => x.list.toLowerCase() === i.list!.toLowerCase())
+      return t.length ? t.slice(0, 50).map(fmtTask).join('\n') : `No matching tasks. Lists in use: ${ctx.repos.tasks.lists().join(', ') || 'Inbox'}.`
     }
   }),
   defineTool({
@@ -73,12 +75,13 @@ export const coreTools: Tool[] = [
       title: z.string().min(1),
       priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
       dueAt: isoDate.optional(),
-      notes: z.string().optional()
+      notes: z.string().optional(),
+      list: z.string().optional().describe('project/list name, e.g. "Work", "Home"; defaults to Inbox')
     }),
     risk: 'confirm',
-    describe: (i) => ({ title: 'Add task', detail: `${i.title} [${i.priority}]${i.dueAt ? ` due ${i.dueAt}` : ''}` }),
+    describe: (i) => ({ title: 'Add task', detail: `${i.title} [${i.priority}]${i.dueAt ? ` due ${i.dueAt}` : ''}${i.list ? ` · ${i.list}` : ''}` }),
     run: async (i, ctx) => {
-      const t = ctx.repos.tasks.add({ title: i.title, priority: i.priority, dueAt: i.dueAt ?? null, notes: i.notes ?? null })
+      const t = ctx.repos.tasks.add({ title: i.title, priority: i.priority, dueAt: i.dueAt ?? null, notes: i.notes ?? null, list: i.list })
       ctx.emit({ type: 'data-changed', entity: 'tasks' })
       return { text: `Added ${fmtTask(t)}`, summary: `Task added: ${t.title}` }
     }
@@ -91,7 +94,8 @@ export const coreTools: Tool[] = [
       title: z.string().optional(),
       priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
       dueAt: isoDate.nullable().optional(),
-      notes: z.string().nullable().optional()
+      notes: z.string().nullable().optional(),
+      list: z.string().optional()
     }),
     risk: 'confirm',
     describe: (i) => ({ title: `Update task #${i.id}`, detail: JSON.stringify(i) }),
@@ -130,9 +134,9 @@ export const coreTools: Tool[] = [
   defineTool({
     name: 'notes_create',
     description: 'Create a note in JARVIS\'s notebook (markdown body). Good for research summaries, meeting notes, ideas.',
-    schema: z.object({ title: z.string().min(1), body: z.string(), tags: z.array(z.string()).default([]) }),
+    schema: z.object({ title: z.string().min(1), body: z.string(), tags: z.array(z.string()).default([]), category: z.string().optional().describe('e.g. Research, Meetings, Ideas; defaults to General') }),
     risk: 'confirm',
-    describe: (i) => ({ title: 'Create note', detail: i.title }),
+    describe: (i) => ({ title: 'Create note', detail: `${i.title}${i.category ? ` · ${i.category}` : ''}` }),
     run: async (i, ctx) => {
       const n = ctx.repos.notes.add(i)
       ctx.emit({ type: 'data-changed', entity: 'notes' })
@@ -147,7 +151,7 @@ export const coreTools: Tool[] = [
     describe: (i) => ({ title: 'Search notes', detail: i.query }),
     run: async (i, ctx) => {
       const r = i.query ? ctx.repos.notes.search(i.query, 10) : ctx.repos.notes.list(10)
-      return r.length ? r.map((n) => `#${n.id} "${n.title}" [${n.tags.join(', ')}] ${n.body.slice(0, 160).replace(/\s+/g, ' ')}`).join('\n') : 'No notes found.'
+      return r.length ? r.map((n) => `#${n.id} "${n.title}" (${n.category}) [${n.tags.join(', ')}] ${n.body.slice(0, 160).replace(/\s+/g, ' ')}`).join('\n') : 'No notes found.'
     }
   }),
   defineTool({
@@ -164,7 +168,7 @@ export const coreTools: Tool[] = [
   defineTool({
     name: 'notes_update',
     description: 'Replace a note\'s title, body or tags. To append, read it first and send the full new body.',
-    schema: z.object({ id: z.number().int(), title: z.string().optional(), body: z.string().optional(), tags: z.array(z.string()).optional() }),
+    schema: z.object({ id: z.number().int(), title: z.string().optional(), body: z.string().optional(), tags: z.array(z.string()).optional(), category: z.string().optional() }),
     risk: 'confirm',
     describe: (i, ctx) => ({ title: 'Update note', detail: ctx.repos.notes.get(i.id)?.title ?? `#${i.id}` }),
     run: async ({ id, ...patch }, ctx) => {

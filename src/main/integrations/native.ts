@@ -53,6 +53,9 @@ export class NativeBridge {
   async completeReminder(id: string, completed = true): Promise<Reminder> {
     return (await this.call<{ reminder: Reminder }>('complete-reminder', { id, completed })).reminder
   }
+  async runningApps(): Promise<{ name: string; bundleId: string; pid: number; active: boolean; hidden: boolean }[]> {
+    return (await this.call<{ apps: { name: string; bundleId: string; pid: number; active: boolean; hidden: boolean }[] }>('running-apps', {}, 10000)).apps
+  }
   pdfText(path: string): Promise<{ pages: number; text: string }> {
     return this.call('pdf-text', { path }, 120000)
   }

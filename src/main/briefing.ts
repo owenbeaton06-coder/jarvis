@@ -1,0 +1,93 @@
+// The daily briefing: one structured snapshot built only from real integrations.
+// Each section is either data or an explicit "unavailable" with the reason and the fix.
+import type { Briefing, BriefingSection, Settings, Task } from '@shared/types'
+import type { Repos } from './db'
+import type { NativeBridge } from './integrations/native'
+import { fetchWeather } from './integrations/weather'
+import { fetchHeadlines } from './integrations/news'
+import { systemSnapshot } from './integrations/system'
+
+async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
+  try {
+    return { status: 'ok', data: await f() }
+  } catch (e) {
+    return { status: 'unavailable', reason: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number }): Promise<Briefing> {
+  const { repos, native, settings } = deps
+  const now = new Date()
+  const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+  const tomorrowEnd = new Date(endOfDay.getTime() + 86400000)
+
+  const calendarAccess = native.available ? await native.access().catch(() => null) : null
+  const needCalendar = (which: 'calendar' | 'reminders') => {
+    if (!native.available) throw new Error('The macOS helper is not installed.')
+    const st = calendarAccess?.[which]
+    if (st !== 'granted') throw new Error(st === 'denied' ? `${which === 'calendar' ? 'Calendar' : 'Reminders'} access is denied in System Settings → Privacy & Security.` : `${which === 'calendar' ? 'Calendar' : 'Reminders'} access hasn't been granted yet (Agenda panel → Grant access).`)
+  }
+
+  const [weather, events, reminders, news, sys] = await Promise.all([
+    section(async () => {
+      if (!settings.location) throw new Error('No location set (Settings → General).')
+      return fetchWeather(settings.location)
+    }),
+    section(async () => {
+      needCalendar('calendar')
+      return (await native.events(now, tomorrowEnd)).filter((e) => Date.parse(e.end) >= now.getTime())
+    }),
+    section(async () => {
+      needCalendar('reminders')
+      return (await native.reminders(false)).filter((r) => !r.dueAt || Date.parse(r.dueAt) <= endOfDay.getTime())
+    }),
+    section(async () => (await fetchHeadlines(settings.newsFeeds, 3)).slice(0, 8)),
+    systemSnapshot(native).catch(() => null)
+  ])
+
+  const tasksDue: BriefingSection<Task[]> = await section(async () => {
+    const open = repos.tasks.list('open', 200)
+    const due = open.filter((t) => t.dueAt && Date.parse(t.dueAt) <= endOfDay.getTime())
+    const urgent = open.filter((t) => !t.dueAt && (t.priority === 'critical' || t.priority === 'high'))
+    return [...due, ...urgent].slice(0, 10)
+  })
+
+  // Notifications: things that genuinely need attention right now.
+  const notes: { level: 'info' | 'warn' | 'critical'; text: string }[] = []
+  const overdue = repos.tasks.list('open', 500).filter((t) => t.dueAt && Date.parse(t.dueAt) < now.getTime())
+  if (overdue.length) notes.push({ level: 'warn', text: `${overdue.length} overdue task${overdue.length > 1 ? 's' : ''}: ${overdue.slice(0, 3).map((t) => t.title).join(', ')}` })
+  if (deps.pendingApprovals) notes.push({ level: 'warn', text: `${deps.pendingApprovals} action${deps.pendingApprovals > 1 ? 's' : ''} awaiting your approval` })
+  if (sys?.battery && !sys.battery.charging && sys.battery.percent <= 20) notes.push({ level: 'critical', text: `Battery at ${sys.battery.percent}% and discharging` })
+  if (sys?.storage && sys.storage.used / sys.storage.total > 0.9) notes.push({ level: 'warn', text: `Disk ${Math.round((sys.storage.used / sys.storage.total) * 100)}% full` })
+  if (sys && !sys.network.online) notes.push({ level: 'critical', text: 'No internet connection' })
+  const since = new Date(now.getTime() - 86400000).toISOString()
+  const failures = repos.activity.list(200).filter((a) => a.status === 'error' && a.createdAt >= since)
+  if (failures.length) notes.push({ level: 'info', text: `${failures.length} action${failures.length > 1 ? 's' : ''} failed in the last 24 h (see Activity)` })
+
+  return {
+    generatedAt: now.toISOString(),
+    dateLine: now.toLocaleString('en-CA', { dateStyle: 'full', timeStyle: 'short', ...(settings.location ? { timeZone: settings.location.timezone } : {}) }),
+    weather,
+    events,
+    tasksDue,
+    reminders,
+    news,
+    notifications: { status: 'ok', data: notes }
+  }
+}
+
+const t = (iso: string) => new Date(iso).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })
+
+/** Plain-text rendering for the model (it narrates; the UI shows the structured panel). */
+export function briefingText(b: Briefing, units: Settings['profile']['units']): string {
+  const out: string[] = [`DATE/TIME: ${b.dateLine}`]
+  const u = (c: number) => (units === 'imperial' ? `${Math.round((c * 9) / 5 + 32)}°F` : `${Math.round(c)}°C`)
+  const w = b.weather
+  out.push(w.status === 'ok' ? `WEATHER: ${w.data!.location}: ${u(w.data!.temperature)}, ${w.data!.description}; high ${u(w.data!.high)}, low ${u(w.data!.low)}, ${w.data!.precipProbability}% chance of precipitation.` : `WEATHER: unavailable — ${w.reason}`)
+  out.push(b.events.status === 'ok' ? `CALENDAR (now → end of tomorrow): ${b.events.data!.length ? '\n' + b.events.data!.map((e) => `• ${e.allDay ? 'all day' : `${new Date(e.start).toDateString() !== new Date().toDateString() ? 'tomorrow ' : ''}${t(e.start)}`}: ${e.title}${e.location ? ` @ ${e.location}` : ''}`).join('\n') : 'nothing scheduled'}` : `CALENDAR: unavailable — ${b.events.reason}`)
+  out.push(b.tasksDue.status === 'ok' ? `TASKS DUE TODAY / HIGH PRIORITY: ${b.tasksDue.data!.length ? '\n' + b.tasksDue.data!.map((x) => `• [${x.priority}] ${x.title}${x.dueAt ? ` (due ${new Date(x.dueAt).toLocaleString('en-CA', { dateStyle: 'short', timeStyle: 'short' })})` : ''}`).join('\n') : 'none'}` : `TASKS: unavailable — ${b.tasksDue.reason}`)
+  out.push(b.reminders.status === 'ok' ? `REMINDERS DUE: ${b.reminders.data!.length ? '\n' + b.reminders.data!.map((r) => `• ${r.title}${r.dueAt ? ` (${t(r.dueAt)})` : ''}`).join('\n') : 'none'}` : `REMINDERS: unavailable — ${b.reminders.reason}`)
+  out.push(b.news.status === 'ok' ? `HEADLINES:\n${b.news.data!.map((n, i) => `[${i + 1}] ${n.title} — ${n.source}`).join('\n')}` : `NEWS: unavailable — ${b.news.reason}`)
+  out.push(`NOTIFICATIONS: ${b.notifications.data!.length ? '\n' + b.notifications.data!.map((n) => `• (${n.level}) ${n.text}`).join('\n') : 'none'}`)
+  return out.join('\n\n')
+}

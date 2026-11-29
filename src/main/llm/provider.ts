@@ -2,6 +2,7 @@
 
 export type Block =
   | { type: 'text'; text: string }
+  | { type: 'image'; mediaType: string; data: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean }
 
@@ -45,6 +46,10 @@ export interface LLMProvider {
   readonly model: string
   /** One model call (streaming). The orchestrator owns the tool loop. */
   run(p: RunParams): Promise<TurnResult>
+  /** Verify credentials and model access without generating (e.g. GET /models/{id}). */
+  ping(signal?: AbortSignal): Promise<void>
+  /** Models this account can use, for the settings picker. */
+  listModels(): Promise<string[]>
   /** Cheap single-shot completion for summaries / extraction, on the utility model. */
   complete(p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string>
 }

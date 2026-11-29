@@ -10,17 +10,17 @@ const PRIORITY_ORDER = sql`CASE ${tasks.priority} WHEN 'critical' THEN 0 WHEN 'h
 export class TaskRepo {
   constructor(private db: Db) {}
 
-  add(input: { title: string; notes?: string | null; priority?: Priority; dueAt?: string | null }): Task {
+  add(input: { title: string; notes?: string | null; priority?: Priority; dueAt?: string | null; list?: string }): Task {
     return toTask(
       this.db
         .insert(tasks)
-        .values({ title: input.title.trim(), notes: input.notes ?? null, priority: input.priority ?? 'medium', dueAt: input.dueAt ?? null, createdAt: now() })
+        .values({ title: input.title.trim(), notes: input.notes ?? null, priority: input.priority ?? 'medium', dueAt: input.dueAt ?? null, list: input.list?.trim() || 'Inbox', createdAt: now() })
         .returning()
         .get()
     )
   }
 
-  update(id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt'>>): Task | null {
+  update(id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list'>>): Task | null {
     const r = this.db.update(tasks).set(patch).where(eq(tasks.id, id)).returning().get()
     return r ? toTask(r) : null
   }
@@ -47,6 +47,28 @@ export class TaskRepo {
         ? q.orderBy(desc(tasks.completedAt))
         : q.orderBy(PRIORITY_ORDER, sql`${tasks.dueAt} IS NULL`, asc(tasks.dueAt), asc(tasks.createdAt))
     return ordered.limit(limit).all().map(toTask)
+  }
+
+  /** Full-text-ish search over title, notes and list (open and done). */
+  search(q: string, limit = 100): Task[] {
+    const like = `%${q.toLowerCase()}%`
+    return this.db
+      .select()
+      .from(tasks)
+      .where(sql`lower(${tasks.title}) LIKE ${like} OR lower(coalesce(${tasks.notes}, '')) LIKE ${like} OR lower(${tasks.list}) LIKE ${like}`)
+      .orderBy(sql`${tasks.completedAt} IS NOT NULL`, PRIORITY_ORDER)
+      .limit(limit)
+      .all()
+      .map(toTask)
+  }
+
+  lists(): string[] {
+    return (this.db.$raw.prepare('SELECT DISTINCT list_name AS l FROM tasks ORDER BY l').all() as { l: string }[]).map((r) => r.l)
+  }
+
+  /** Open tasks due before a given time (inclusive of overdue). */
+  dueBefore(iso: string): Task[] {
+    return this.list('open', 500).filter((t) => t.dueAt && t.dueAt <= iso)
   }
 
   /** Case-insensitive title match among open tasks, used to resolve "mark the X task done". */

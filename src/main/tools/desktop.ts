@@ -322,7 +322,7 @@ function resolveCreatePath(p: string, home: string): string {
 }
 
 /** Child processes never inherit JARVIS's API keys or tokens. */
-function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(env)) if (!/KEY|TOKEN|SECRET|PASSWORD|ANTHROPIC|OPENAI|TAVILY|ELEVEN/i.test(k)) out[k] = v
   return out

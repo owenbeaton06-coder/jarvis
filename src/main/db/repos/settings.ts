@@ -9,8 +9,10 @@ export const DEFAULT_SETTINGS: Settings = {
   anthropicModel: 'claude-opus-5-5',
   utilityModel: 'claude-haiku-5-5',
   effort: 'low',
-  openaiBaseUrl: 'https://api.openai.com/v1',
-  openaiModel: 'gpt-5.1',
+  openaiModel: '',
+  customBaseUrl: 'http://localhost:11434/v1',
+  customModel: '',
+  mode: 'standby',
   location: null,
   voice: {
     tts: 'macsay',
@@ -23,7 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
     wakeThreshold: 0.5,
     continuous: true,
     stt: 'local',
-    whisperModel: 'base.en'
+    whisperModel: 'small.en',
+    micDeviceId: ''
   },
   permissions: {},
   newsFeeds: [
@@ -33,7 +36,11 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   devEnv: { app: 'Cursor', path: '' },
   allowedFolders: [],
-  appearance: { accent: 'cyan', reduceMotion: false },
+  appearance: { theme: 'arc', accent: 'cyan', reduceMotion: false, intensity: 'medium' },
+  notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
+  memory: { autoExtract: true, retentionDays: 0 },
+  profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
+  scripts: [],
   micOnLaunch: true,
   launchAtLogin: false,
   hotkey: 'Alt+Space'
@@ -54,7 +61,7 @@ export class SettingsRepo {
 
   get(): Settings {
     const row = this.db.select().from(settings).where(eq(settings.key, 'app')).get()
-    return deepMerge(DEFAULT_SETTINGS, row ? JSON.parse(row.value) : {})
+    return deepMerge(DEFAULT_SETTINGS, row ? migrateLegacy(JSON.parse(row.value)) : {})
   }
 
   update(patch: Partial<Settings>): Settings {
@@ -67,4 +74,19 @@ export class SettingsRepo {
       .run()
     return next
   }
+}
+
+/** Settings saved by v0.1 used provider "openai-compatible" + openaiBaseUrl for every OpenAI-style endpoint. */
+function migrateLegacy(raw: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...raw }
+  if (out.provider === 'openai-compatible') {
+    const base = String(out.openaiBaseUrl ?? '')
+    out.provider = /api\.openai\.com/.test(base) ? 'openai' : 'custom'
+    if (out.provider === 'custom') {
+      out.customBaseUrl = base
+      out.customModel = out.openaiModel
+    }
+  }
+  delete out.openaiBaseUrl
+  return out
 }

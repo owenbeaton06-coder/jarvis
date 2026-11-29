@@ -18,7 +18,10 @@ const models = [
   { file: 'ggml-base.en.bin', url: `${WHISPER}/ggml-base.en.bin` },
   { file: 'ggml-silero-v6.2.0.bin', url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin' }
 ]
-if (process.argv.includes('--small')) models.push({ file: 'ggml-small.en.bin', url: `${WHISPER}/ggml-small.en.bin` })
+// small.en (~490 MB) is the default: ~5% word error in noise at ~0.3 s on Apple Silicon
+// (base.en: ~15%). large-v3-turbo is optional for maximum accuracy (~1.5 s per command).
+models.push({ file: 'ggml-small.en.bin', url: `${WHISPER}/ggml-small.en.bin` })
+if (process.argv.includes('--max')) models.push({ file: 'ggml-large-v3-turbo-q5_0.bin', url: `${WHISPER}/ggml-large-v3-turbo-q5_0.bin` })
 
 for (const m of models) {
   const dest = join(root, m.file)

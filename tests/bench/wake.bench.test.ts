@@ -2,6 +2,7 @@
 // Reports stage-1 (openWakeWord) and two-stage (with Whisper verification) results.
 import { join } from 'node:path'
 import { it } from 'vitest'
+import { writeFileSync } from 'node:fs'
 import { WakeWordDetector } from '../../src/main/voice/wakeWord'
 import { LocalWhisper, heardWakeWord } from '../../src/main/voice/stt'
 import { concat, sayPcm, scale, silence } from '../unit/wav'
@@ -61,5 +62,7 @@ it('benchmark', async () => {
       }
     }
   }
-  console.log(JSON.stringify({ positives: pos, stage1Detected: posHit, twoStageDetected: posTwo, negatives: neg, stage1FalseAccepts: negHit, twoStageFalseAccepts: negTwo, misses, falses }, null, 2))
+  const report = JSON.stringify({ date: new Date().toISOString(), positives: pos, stage1Detected: posHit, twoStageDetected: posTwo, negatives: neg, stage1FalseAccepts: negHit, twoStageFalseAccepts: negTwo, misses, falses }, null, 2)
+  writeFileSync(join(__dirname, 'wake-results.json'), report)
+  console.log(report)
 }, 1_800_000)

@@ -1,6 +1,6 @@
 // jarvis-native: tiny JSON CLI bridging JARVIS to macOS frameworks.
 //   jarvis-native <command> ['<json args>']  ->  JSON on stdout, exit 0 | {"error": "..."} exit 1
-// Commands: access, request-access, calendars, events, create-event, reminders,
+// Commands: access, request-access, calendars, events, create-event, update-event, reminders,
 //           create-reminder, complete-reminder, pdf-text
 import AppKit
 import EventKit
@@ -152,6 +152,37 @@ case "create-event":
     }
     if let mins = args["alertMinutes"] as? Int { e.addAlarm(EKAlarm(relativeOffset: TimeInterval(-60 * mins))) }
     do { try store.save(e, span: .thisEvent, commit: true) } catch { fail("Could not save event: \(error.localizedDescription)") }
+    emit(["event": eventJSON(e)])
+
+case "update-event":
+    // id is "<calendarItemIdentifier>|<occurrence start>" as produced by eventJSON; edits that one occurrence.
+    requireAccess(.event)
+    guard let ref = args["id"] as? String, !ref.isEmpty else { fail("id is required") }
+    let parts = ref.components(separatedBy: "|")
+    var target: EKEvent? = nil
+    if parts.count > 1, let occ = parseDate(parts[1]) {
+        let pred = store.predicateForEvents(withStart: occ.addingTimeInterval(-60), end: occ.addingTimeInterval(2 * 86400), calendars: nil)
+        target = store.events(matching: pred).first { $0.calendarItemIdentifier == parts[0] && abs($0.startDate.timeIntervalSince(occ)) < 1 }
+    }
+    if target == nil { target = store.calendarItem(withIdentifier: parts[0]) as? EKEvent }
+    guard let e = target else { fail("That event no longer exists.") }
+    guard e.calendar.allowsContentModifications else { fail("The \"\(e.calendar.title)\" calendar is read-only.") }
+    let duration = e.endDate.timeIntervalSince(e.startDate)
+    if let t = args["title"] as? String, !t.isEmpty { e.title = t }
+    if let ad = args["allDay"] as? Bool { e.isAllDay = ad }
+    if args["start"] != nil {
+        guard let d = parseDate(args["start"]) else { fail("start must be an ISO-8601 date-time") }
+        e.startDate = d
+        if args["end"] == nil { e.endDate = d.addingTimeInterval(duration) }
+    }
+    if args["end"] != nil {
+        guard let d = parseDate(args["end"]) else { fail("end must be an ISO-8601 date-time") }
+        e.endDate = d
+    }
+    if e.endDate < e.startDate { fail("end is before start") }
+    if let loc = args["location"] as? String { e.location = loc.isEmpty ? nil : loc }
+    if let notes = args["notes"] as? String { e.notes = notes.isEmpty ? nil : notes }
+    do { try store.save(e, span: .thisEvent, commit: true) } catch { fail("Could not update event: \(error.localizedDescription)") }
     emit(["event": eventJSON(e)])
 
 case "reminders":

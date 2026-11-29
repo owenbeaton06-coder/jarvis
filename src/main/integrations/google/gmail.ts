@@ -1,7 +1,8 @@
 // Gmail REST API client (https://developers.google.com/gmail/api/reference/rest).
 // Read/search with gmail.readonly; drafts and sending with gmail.compose. Never deletes, archives
 // or relabels mail. Message contents are returned to callers but never logged here.
-import type { MailAttachment, MailDraft, MailHeader, MailMessage, MailOverview, MailThread } from '@shared/types'
+import type { MailAttachment, MailDraft, MailHeader, MailMessage, MailOverview, MailThread, PriorityMail } from '@shared/types'
+import { addrList, rankMail } from './priority'
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const PART_FIELDS = 'filename,mimeType,body/attachmentId,body/size'
@@ -133,6 +134,7 @@ export function buildRaw(d: { to: string; cc?: string; subject: string; body: st
 }
 
 export class GmailClient {
+  private contactCache: { at: number; set: Set<string> } | null = null
   constructor(
     private token: (force?: boolean) => Promise<string>,
     private api = API
@@ -165,6 +167,22 @@ export class GmailClient {
       )
     }
     return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  }
+
+  /** Addresses the user has sent mail to recently (cached 15 min). Used for priority ranking. */
+  async contacts(): Promise<Set<string>> {
+    if (this.contactCache && Date.now() - this.contactCache.at < 15 * 60_000) return this.contactCache.set
+    const sent = await this.search('in:sent newer_than:180d', 50)
+    const set = new Set(sent.messages.flatMap((m) => addrList(m.to)))
+    this.contactCache = { at: Date.now(), set }
+    return set
+  }
+
+  /** Recent inbox ranked by priority (local, explainable scoring). */
+  async priority(opts: { days?: number; max?: number; people?: string[]; unreadOnly?: boolean } = {}): Promise<PriorityMail[]> {
+    const q = `in:inbox newer_than:${opts.days ?? 3}d${opts.unreadOnly ? ' is:unread' : ''}`
+    const [list, contacts] = await Promise.all([this.search(q, opts.max ?? 40), this.contacts().catch(() => new Set<string>())])
+    return rankMail(list.messages, { contacts, people: opts.people ?? [] })
   }
 
   async profile(): Promise<{ emailAddress: string; messagesTotal: number }> {

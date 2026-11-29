@@ -9,8 +9,16 @@ import type { SecretVault } from '../../secrets'
 
 /** Minimal scopes: read/search mail, and create/update/send drafts. No delete, archive or label changes. */
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.compose']
-/** Minimal Calendar scopes: list your calendars, and read/create events. Not calendar settings or sharing. */
+/** Minimal Calendar scopes: list your calendars, and read/create/edit events. Not calendar settings or sharing. */
 export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events']
+
+const SCOPE_LABELS: Record<string, string> = {
+  'gmail.readonly': 'read mail',
+  'gmail.compose': 'drafts & send',
+  'calendar.calendarlist.readonly': 'calendar list',
+  'calendar.events': 'read & edit events'
+}
+export const scopeLabel = (scope: string) => SCOPE_LABELS[scope.split('/').pop() ?? ''] ?? scope.split('/').pop() ?? scope
 
 export interface ServiceConfig {
   service: GoogleService
@@ -120,15 +128,24 @@ export class GoogleAuth {
   private computeStatus(patch: Partial<GoogleStatus> = {}): GoogleStatus {
     const clientConfigured = !!this.clientId() && !!this.vault.get('google_client_secret')
     const t = this.tokens()
+    const granted = t?.scope.split(' ').filter(Boolean) ?? []
+    const missingScopes = t ? this.cfg.scopes.filter((sc) => !granted.includes(sc)) : []
     const base: GoogleStatus = {
       service: this.cfg.service,
       clientConfigured,
       connected: !!t,
       email: t?.email ?? null,
-      scopes: t?.scope.split(' ').filter(Boolean) ?? [],
+      scopes: granted,
+      missingScopes,
       accessExpiresAt: t ? new Date(t.expires_at).toISOString() : null,
       state: !clientConfigured ? 'unconfigured' : t ? 'connected' : 'disconnected',
-      message: !clientConfigured ? `Add your Google OAuth client ID and secret first (${this.cfg.settingsHint}).` : t ? null : 'Not connected.'
+      message: !clientConfigured
+        ? `Add your Google OAuth client ID and secret first (${this.cfg.settingsHint}).`
+        : t
+          ? missingScopes.length
+            ? `Connected, but some permissions were not granted (${missingScopes.map(scopeLabel).join(', ')}). Reconnect and tick every ${this.cfg.label} checkbox.`
+            : null
+          : 'Not connected.'
     }
     return { ...base, ...patch }
   }

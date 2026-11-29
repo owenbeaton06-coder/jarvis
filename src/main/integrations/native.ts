@@ -2,6 +2,15 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import type { CalendarEvent, Reminder } from '@shared/types'
 
+export interface EventPatch {
+  title?: string
+  start?: string
+  end?: string
+  allDay?: boolean
+  location?: string
+  notes?: string
+}
+
 type Access = 'granted' | 'denied' | 'unknown' | 'write-only'
 
 export class NativeBridge {
@@ -43,6 +52,9 @@ export class NativeBridge {
   }
   async createEvent(e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; notes?: string; calendar?: string; alertMinutes?: number }): Promise<CalendarEvent> {
     return (await this.call<{ event: CalendarEvent }>('create-event', e)).event
+  }
+  async updateEvent(id: string, patch: EventPatch): Promise<CalendarEvent> {
+    return (await this.call<{ event: CalendarEvent }>('update-event', { id, ...patch })).event
   }
   async reminders(includeCompleted = false): Promise<Reminder[]> {
     return (await this.call<{ reminders: Reminder[] }>('reminders', { includeCompleted })).reminders

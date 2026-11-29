@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, ChevronDown, Download, ExternalLink, FileText, Loader2, NotebookPen, Pencil, Play, Plus, Save, Search, Square, Trash2, X } from 'lucide-react'
 import type { DeckTab } from '../state/store'
-import type { Memory, Note, Priority, Report, ReportKind, Task } from '@shared/types'
+import type { Episode, Memory, Note, Priority, Report, ReportKind, Task } from '@shared/types'
 import { Empty, Panel } from '../components/Panel'
 import { load, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -14,11 +14,12 @@ export function IntelCentre({ className = '' }: { className?: string }) {
   const nTasks = useStore((s) => s.tasks.length)
   const nNotes = useStore((s) => s.notes.length)
   const nMem = useStore((s) => s.memStats.memories)
+  const memPending = useStore((s) => s.memPending)
   const running = useStore((s) => s.reports.some((r) => r.status === 'running'))
   const tabs: { id: DeckTab; label: string; n?: number | string }[] = [
     { id: 'tasks', label: 'Tasks', n: nTasks || undefined },
     { id: 'notes', label: 'Notes', n: nNotes || undefined },
-    { id: 'memory', label: 'Memory', n: nMem || undefined },
+    { id: 'memory', label: 'Memory', n: memPending ? `${memPending}?` : nMem || undefined },
     { id: 'intel', label: 'Intel', n: running ? '●' : undefined },
     { id: 'activity', label: 'Activity' }
   ]
@@ -33,7 +34,11 @@ export function IntelCentre({ className = '' }: { className?: string }) {
           {tabs.map((t) => (
             <button key={t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`rounded-sm px-2 py-0.5 font-display text-[9.5px] tracking-[0.16em] uppercase transition ${tab === t.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
               {t.label}
-              {t.n !== undefined && <span className={`data ml-1 text-[9px] ${t.n === '●' ? 'animate-pulse text-amber' : 'opacity-70'}`}>{t.n}</span>}
+              {t.n !== undefined && (
+                <span className={`data ml-1 text-[9px] ${t.n === '●' ? 'animate-pulse text-amber' : String(t.n).endsWith('?') ? 'text-amber' : 'opacity-70'}`} title={String(t.n).endsWith('?') ? 'Memories awaiting your review' : undefined}>
+                  {t.n}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -319,96 +324,190 @@ function Notes() {
 
 // ------------------------------- MEMORY -------------------------------
 
-const MEM_CATS = ['preference', 'person', 'project', 'routine', 'instruction', 'fact', 'general']
+const MEM_CATS = ['preference', 'habit', 'person', 'project', 'decision', 'objective', 'workflow', 'instruction', 'fact', 'general']
+const catLabel = (c: string) => (c === 'preference' ? 'Preferences' : c === 'general' ? 'General' : c[0].toUpperCase() + c.slice(1) + 's')
+const IMPORTANCE = ['', 'Minor', 'Normal', 'Important']
+
+function ImportanceDots({ m }: { m: Memory }) {
+  const next = ((m.importance % 3) + 1) as 1 | 2 | 3
+  return (
+    <button className="flex shrink-0 gap-[2px] px-0.5" onClick={() => call('memory.update', m.id, { importance: next })} title={`Importance: ${IMPORTANCE[m.importance]} (click to change)`} aria-label={`Importance ${IMPORTANCE[m.importance]}`}>
+      {[1, 2, 3].map((i) => (
+        <span key={i} className={`h-[5px] w-[5px] rounded-full ${i <= m.importance ? (m.importance === 3 ? 'bg-amber' : 'bg-accent/80') : 'bg-white/10'}`} />
+      ))}
+    </button>
+  )
+}
+
+function MemoryBadges({ m }: { m: Memory }) {
+  return (
+    <>
+      {m.expiresAt && (
+        <span className="shrink-0 rounded-sm border border-amber/30 px-1 text-[9.5px] text-amber" title={`Temporary: forgotten after ${fmtDay(m.expiresAt)} ${fmtTime(m.expiresAt)}`}>
+          temporary
+        </span>
+      )}
+      {m.sensitive && (
+        <span className="shrink-0 rounded-sm border border-white/10 px-1 text-[9.5px] text-muted" title="Contains personal details; approved by you">
+          sensitive
+        </span>
+      )}
+    </>
+  )
+}
 
 function Memories() {
   const memories = useStore((s) => s.memories)
   const stats = useStore((s) => s.memStats)
+  const memPending = useStore((s) => s.memPending)
   const q = useStore((s) => s.memoryQuery)
+  const [view, setView] = useState<'memories' | 'review' | 'episodes'>('memories')
   const [cat, setCat] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: number; content: string; category: string } | null>(null)
   const [adding, setAdding] = useState('')
   const [addCat, setAddCat] = useState('preference')
+  const [addTemp, setAddTemp] = useState(false)
+  const [pending, setPending] = useState<Memory[]>([])
+  const [episodes, setEpisodes] = useState<Episode[]>([])
+  const [engine, setEngine] = useState<{ semantic: boolean; error: string | null; episodes: number } | null>(null)
   useEffect(() => {
     const t = setTimeout(() => void load.memories(), 180)
     return () => clearTimeout(t)
   }, [q])
+  useEffect(() => {
+    void call('memory.pending').then(setPending)
+    void call('memory.episodes').then(setEpisodes)
+    void call('memory.engine').then(setEngine)
+  }, [memories, memPending])
   const save = async (m: Memory) => {
     if (!editing) return
     await call('memory.update', m.id, { content: editing.content, category: editing.category })
     setEditing(null)
   }
+  const add = async () => {
+    if (!adding.trim()) return
+    const r = await call('memory.add', adding, addCat, { expires: addTemp ? 'today' : null })
+    if (r.status === 'rejected') return toast(r.reason ?? 'Not saved.', 'warn')
+    if (r.status === 'duplicate') toast('Already remembered.', 'info')
+    setAdding('')
+    setAddTemp(false)
+  }
   const shown = cat ? memories.filter((m) => m.category === cat) : memories
   const present = new Set(memories.map((m) => m.category))
+  const epShown = q.trim() ? episodes.filter((e) => `${e.title} ${e.summary}`.toLowerCase().includes(q.trim().toLowerCase())) : episodes
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar>
-        <SearchBox value={q} onChange={(v) => useStore.setState({ memoryQuery: v })} placeholder={`Search ${stats.memories} memories…`} />
+        <SearchBox value={q} onChange={(v) => useStore.setState({ memoryQuery: v })} placeholder={view === 'episodes' ? 'Filter past conversations…' : `Search ${stats.memories} memories by meaning…`} />
         <select className="hud-input !py-1.5 text-sm" value={addCat} onChange={(e) => setAddCat(e.target.value)} title="Category for a new memory">
           {MEM_CATS.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
-        <input
-          className="hud-input w-60 !py-1.5"
-          placeholder="Add a memory or preference…"
-          value={adding}
-          onChange={(e) => setAdding(e.target.value)}
-          onKeyDown={async (e) => {
-            if (e.key === 'Enter' && adding.trim()) {
-              await call('memory.add', adding, addCat)
-              setAdding('')
-            }
-          }}
-        />
+        <input className="hud-input w-56 !py-1.5" placeholder="Add a memory or preference…" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void add()} />
+        <label className="flex items-center gap-1 text-[11px] text-muted" title="Forget it at the end of today">
+          <input type="checkbox" checked={addTemp} onChange={(e) => setAddTemp(e.target.checked)} />
+          today only
+        </label>
       </Toolbar>
       <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
-        <FilterChip active={!cat} onClick={() => setCat(null)}>
+        <FilterChip active={view === 'memories' && !cat} onClick={() => (setView('memories'), setCat(null))}>
           All
         </FilterChip>
-        {MEM_CATS.filter((c) => present.has(c)).map((c) => (
-          <FilterChip key={c} active={cat === c} onClick={() => setCat(cat === c ? null : c)}>
-            {c === 'preference' ? 'Preferences' : c[0].toUpperCase() + c.slice(1) + 's'}
-          </FilterChip>
-        ))}
+        {view === 'memories' &&
+          MEM_CATS.filter((c) => present.has(c)).map((c) => (
+            <FilterChip key={c} active={cat === c} onClick={() => setCat(cat === c ? null : c)}>
+              {catLabel(c)}
+            </FilterChip>
+          ))}
+        <span className="mx-1 w-px bg-white/10" />
+        <FilterChip active={view === 'review'} onClick={() => setView(view === 'review' ? 'memories' : 'review')}>
+          <span className={pending.length ? 'text-amber' : ''}>Review{pending.length ? ` (${pending.length})` : ''}</span>
+        </FilterChip>
+        <FilterChip active={view === 'episodes'} onClick={() => setView(view === 'episodes' ? 'memories' : 'episodes')}>
+          Past conversations{episodes.length ? ` (${episodes.length})` : ''}
+        </FilterChip>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 scroll-thin">
-        {shown.length === 0 && <Empty>{q ? 'No memories match.' : 'No long-term memories yet. Tell JARVIS “remember that…”, or add one above.'}</Empty>}
-        {shown.map((m) =>
-          editing?.id === m.id ? (
-            <div key={m.id} className="flex gap-1.5 py-1.5">
-              <input className="hud-input flex-1 !py-1" value={editing.content} onChange={(e) => setEditing({ ...editing, content: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save(m)} autoFocus />
-              <select className="hud-input !py-1 text-sm" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
-                {MEM_CATS.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-              <button className="hud-btn primary !px-2" onClick={() => save(m)}>
-                <Save size={13} />
-              </button>
-              <button className="hud-btn !px-2" onClick={() => setEditing(null)}>
-                <X size={13} />
-              </button>
-            </div>
-          ) : (
-            <div key={m.id} className="group flex items-center gap-2 border-b border-white/[0.03] py-1.5">
-              <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-accent/80 uppercase">{m.category}</span>
-              <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
-              <span className="text-[10px] text-faint" title={`Source: ${m.source} · ${fmtDay(m.updatedAt)}`}>
-                {m.source === 'extracted' ? 'learned' : m.source === 'user' ? 'told' : 'manual'}
-              </span>
-              <button className="msg-actions text-faint hover:text-accent" onClick={() => setEditing({ id: m.id, content: m.content, category: m.category })} title="Edit">
-                <Pencil size={12} />
-              </button>
-              <button className="msg-actions text-faint hover:text-crimson" onClick={() => call('memory.delete', m.id)} title="Forget">
-                <Trash2 size={12} />
-              </button>
-            </div>
-          )
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 scroll-thin" data-testid={`memory-${view}`}>
+        {view === 'review' && (
+          <>
+            <p className="py-1.5 text-[11.5px] text-muted">These contain personal details (health, finances, contact information…). JARVIS will not use them until you approve.</p>
+            {pending.length === 0 && <Empty>Nothing waiting for review.</Empty>}
+            {pending.map((m) => (
+              <div key={m.id} className="flex items-center gap-2 border-b border-white/[0.03] py-1.5">
+                <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-amber/80 uppercase">{m.category}</span>
+                <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
+                <button className="hud-btn primary !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.approve', m.id)}>
+                  <Check size={12} /> Keep
+                </button>
+                <button className="hud-btn !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.delete', m.id)}>
+                  <X size={12} /> Discard
+                </button>
+              </div>
+            ))}
+          </>
+        )}
+        {view === 'episodes' && (
+          <>
+            {epShown.length === 0 && <Empty>{episodes.length ? 'No conversations match.' : 'No conversation summaries yet. JARVIS records one after each conversation of three or more exchanges.'}</Empty>}
+            {epShown.map((e) => (
+              <div key={e.id} className="border-b border-white/[0.03] py-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[13px] font-medium text-ink">{e.title}</span>
+                  <span className="data text-[10px] text-faint">{fmtDay(e.startedAt)}</span>
+                </div>
+                <p className="mt-0.5 text-[12.5px] leading-snug text-muted">{e.summary}</p>
+              </div>
+            ))}
+          </>
+        )}
+        {view === 'memories' && (
+          <>
+            {shown.length === 0 && <Empty>{q ? 'No memories match.' : 'No long-term memories yet. Tell JARVIS “remember that…”, or add one above.'}</Empty>}
+            {shown.map((m) =>
+              editing?.id === m.id ? (
+                <div key={m.id} className="flex gap-1.5 py-1.5">
+                  <input className="hud-input flex-1 !py-1" value={editing.content} onChange={(e) => setEditing({ ...editing, content: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save(m)} autoFocus />
+                  <select className="hud-input !py-1 text-sm" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
+                    {MEM_CATS.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                  <button className="hud-btn primary !px-2" onClick={() => save(m)}>
+                    <Save size={13} />
+                  </button>
+                  <button className="hud-btn !px-2" onClick={() => setEditing(null)}>
+                    <X size={13} />
+                  </button>
+                </div>
+              ) : (
+                <div key={m.id} className="group flex items-center gap-2 border-b border-white/[0.03] py-1.5">
+                  <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-accent/80 uppercase">{m.category}</span>
+                  <ImportanceDots m={m} />
+                  <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
+                  <MemoryBadges m={m} />
+                  <span className="text-[10px] text-faint" title={`Source: ${m.source} · ${fmtDay(m.updatedAt)}${m.useCount ? ` · recalled ${m.useCount}×` : ''}`}>
+                    {m.source === 'extracted' ? 'learned' : m.source === 'user' ? 'told' : 'manual'}
+                  </span>
+                  <button className="msg-actions text-faint hover:text-accent" onClick={() => setEditing({ id: m.id, content: m.content, category: m.category })} title="Edit">
+                    <Pencil size={12} />
+                  </button>
+                  <button className="msg-actions text-faint hover:text-crimson" onClick={() => call('memory.delete', m.id)} title="Forget">
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              )
+            )}
+          </>
         )}
       </div>
-      <div className="data border-t border-[rgba(var(--accent-rgb),0.08)] px-2.5 py-1 text-[10.5px] text-faint">
-        {stats.memories} memories · {stats.conversations} sessions · {stats.messages} messages · stored locally
+      <div className="data flex gap-1 border-t border-[rgba(var(--accent-rgb),0.08)] px-2.5 py-1 text-[10.5px] text-faint">
+        <span>
+          {stats.memories} memories · {engine?.episodes ?? 0} conversation summaries · {stats.messages} messages · stored locally
+        </span>
+        <span className="ml-auto" title={engine?.error ?? 'On-device embedding model (multi-qa MiniLM-L6)'}>
+          {engine ? (engine.semantic ? 'semantic search on-device' : 'keyword search only') : ''}
+        </span>
       </div>
     </div>
   )

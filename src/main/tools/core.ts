@@ -15,30 +15,70 @@ export const coreTools: Tool[] = [
   defineTool({
     name: 'memory_save',
     description:
-      'Store a durable fact about the user (preferences, people, projects, routines, standing instructions) in long-term memory. Use when the user says "remember", or when they share something clearly worth recalling in future sessions. Write it as a standalone third-person statement.',
+      'Store a fact about the user in long-term memory: preferences, habits, people, projects, decisions, objectives, workflows or standing instructions. Use when the user says "remember", or shares something clearly worth recalling later. Write it as a standalone third-person statement. Use expires "today" for things that only matter today. Never store passwords, keys or account numbers. Personal details (health, finances, address) go to a review queue for the user to approve.',
     schema: z.object({
       content: z.string().min(3).describe('e.g. "User\'s sister is named Pepper; birthday 12 March."'),
-      category: z.enum(['preference', 'person', 'project', 'routine', 'instruction', 'fact']).default('fact')
+      category: z.enum(['preference', 'habit', 'person', 'project', 'decision', 'objective', 'workflow', 'instruction', 'fact']).default('fact'),
+      importance: z.number().int().min(1).max(3).default(2).describe('3 = core/standing instruction or major decision, 2 = normal, 1 = minor'),
+      expires: z.string().optional().describe('"today", "week", an ISO date, or omit for permanent')
     }),
     risk: 'safe',
+    category: 'memory',
     describe: (i) => ({ title: 'Save memory', detail: i.content }),
     run: async (i, ctx) => {
-      const dupes = ctx.repos.memories.search(i.content, 3).filter((m) => m.content.toLowerCase() === i.content.toLowerCase())
-      if (dupes.length) return { text: `Already remembered (memory #${dupes[0].id}).`, summary: 'Already known' }
-      const m = ctx.repos.memories.add(i.content, { category: i.category, source: 'user', conversationId: ctx.conversationId })
+      if (i.expires && i.expires !== 'today' && i.expires !== 'week' && i.expires !== 'never' && Number.isNaN(Date.parse(i.expires))) return 'Error: expires must be "today", "week", "never" or an ISO date.'
+      const r = await ctx.memory.save(i.content, { category: i.category, importance: i.importance, expires: i.expires ?? null, source: 'user', conversationId: ctx.conversationId })
       ctx.emit({ type: 'data-changed', entity: 'memories' })
-      return { text: `Saved as memory #${m.id}.`, summary: `Remembered: ${m.content}` }
+      switch (r.status) {
+        case 'duplicate':
+          return { text: `Already remembered (memory #${r.memory.id}: ${r.memory.content}).`, summary: 'Already known' }
+        case 'rejected':
+          return { text: `Not saved: ${r.reason}`, summary: 'Not saved' }
+        case 'pending':
+          ctx.emit({ type: 'memory-pending', count: ctx.repos.memories.pending().length })
+          return { text: `Memory #${r.memory.id} contains ${r.reason} information, so it is waiting for the user's approval in Memory → Review before it is used. Tell the user.`, summary: 'Awaiting your review' }
+        default:
+          return { text: `Saved as memory #${r.memory.id}${r.memory.expiresAt ? ` (temporary, expires ${r.memory.expiresAt})` : ''}.`, summary: `Remembered: ${r.memory.content}` }
+      }
     }
   }),
   defineTool({
     name: 'memory_search',
-    description: 'Search long-term memory for facts about the user. Relevant memories are already provided each turn; use this for a deeper or different search.',
-    schema: z.object({ query: z.string().min(1) }),
+    description:
+      'Search long-term memory by meaning and keywords, including summaries of earlier conversations (useful for "what did we decide about…", "what was I working on last week"). The most relevant memories are already provided each turn; use this for a deeper or different search.',
+    schema: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(30).default(12) }),
     risk: 'safe',
+    category: 'memory',
     describe: (i) => ({ title: 'Search memory', detail: i.query }),
     run: async (i, ctx) => {
-      const r = ctx.repos.memories.search(i.query, 12)
-      return r.length ? r.map((m) => `#${m.id} (${m.category}) ${m.content}`).join('\n') : 'No matching memories.'
+      const r = await ctx.memory.recall(i.query, { limit: i.limit, episodes: 4, excludeConversation: ctx.conversationId })
+      const lines = [
+        ...r.memories.map((m) => `#${m.id} (${m.category}${m.importance === 3 ? ', important' : ''}${m.expiresAt ? `, temporary until ${m.expiresAt}` : ''}) ${m.content}`),
+        ...r.episodes.map((e) => `[conversation ${e.startedAt.slice(0, 10)}] ${e.title}: ${e.summary}`)
+      ]
+      return lines.length ? lines.join('\n') : 'No matching memories or past conversations.'
+    }
+  }),
+  defineTool({
+    name: 'memory_update',
+    description: 'Correct or refine an existing memory by id (content, category, importance or expiry) when the user says something has changed.',
+    schema: z.object({
+      id: z.number().int(),
+      content: z.string().min(3).optional(),
+      category: z.enum(['preference', 'habit', 'person', 'project', 'decision', 'objective', 'workflow', 'instruction', 'fact']).optional(),
+      importance: z.number().int().min(1).max(3).optional(),
+      expires: z.string().optional().describe('"today", "week", "never", or an ISO date')
+    }),
+    risk: 'confirm',
+    defaultMode: 'auto',
+    category: 'memory',
+    describe: (i, ctx) => ({ title: 'Update memory', detail: `${ctx.repos.memories.get(i.id)?.content ?? `Memory #${i.id}`}${i.content ? `\n→ ${i.content}` : ''}` }),
+    run: async (i, ctx) => {
+      if (!ctx.repos.memories.get(i.id)) return `No memory #${i.id}.`
+      const { id, ...patch } = i
+      const m = ctx.memory.update(id, patch)
+      ctx.emit({ type: 'data-changed', entity: 'memories' })
+      return m ? `Memory #${m.id} updated: ${m.content}` : `No memory #${id}.`
     }
   }),
   defineTool({
@@ -47,6 +87,7 @@ export const coreTools: Tool[] = [
     schema: z.object({ id: z.number().int() }),
     risk: 'confirm',
     defaultMode: 'ask',
+    category: 'memory',
     describe: (i, ctx) => ({ title: 'Forget memory', detail: ctx.repos.memories.get(i.id)?.content ?? `Memory #${i.id}` }),
     run: async (i, ctx) => {
       const ok = ctx.repos.memories.delete(i.id)

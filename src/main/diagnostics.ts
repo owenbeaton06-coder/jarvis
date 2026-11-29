@@ -131,6 +131,20 @@ export async function diagnoseGroq(vault: SecretVault, s: Settings, extra?: Extr
     return { ok: !!content.trim(), status: 200, ms: r.ms, detail: content.trim() ? `Model replied: “${content.trim().slice(0, 60)}”` : 'Empty reply (the model may have spent its token budget on reasoning).' }
   })
 
+  if (s.groqUtilityModel && s.groqUtilityModel !== s.groqModel)
+    // Memory extraction and conversation summaries use the utility model.
+    await step(steps, `POST /chat/completions (utility model ${s.groqUtilityModel})`, async () => {
+      const r = await http(`${GROQ_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: s.groqUtilityModel, messages: [{ role: 'user', content: 'Reply with exactly: ready' }], max_completion_tokens: 64 })
+      })
+      if (r.status === 200) return { ok: true, status: 200, ms: r.ms, detail: 'Utility model replied (used for memory extraction and summaries).' }
+      const list = await http(`${GROQ_BASE_URL}/models`, { headers: auth }).catch(() => null)
+      const ids = list?.status === 200 ? ((JSON.parse(list.text) as { data: { id: string }[] }).data ?? []).map((m) => m.id).filter((i) => !/whisper|guard|tts|orpheus/.test(i)) : []
+      return { ok: false, status: r.status, ms: r.ms, detail: `${providerMessage(r.text)}. JARVIS falls back to "${s.groqModel}" for memory work.${ids.length ? ` Available: ${ids.join(', ')}` : ''}` }
+    })
+
   await step(steps, 'POST /chat/completions stream=true (streaming)', async () => {
     const t0 = Date.now()
     const res = await fetch(`${GROQ_BASE_URL}/chat/completions`, {

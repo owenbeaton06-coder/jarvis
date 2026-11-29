@@ -1,6 +1,6 @@
 // Drizzle schema. Column types are chosen to map cleanly onto PostgreSQL
 // (integer ids, ISO-8601 text timestamps, JSON stored as text).
-import { sqliteTable, integer, text, index } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, integer, text, index, blob } from 'drizzle-orm/sqlite-core'
 
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
@@ -44,7 +44,24 @@ export const memories = sqliteTable('memories', {
   category: text('category').notNull().default('general'),
   source: text('source', { enum: ['user', 'extracted', 'manual'] }).notNull(),
   conversationId: integer('conversation_id'),
+  status: text('status', { enum: ['active', 'pending'] }).notNull().default('active'),
+  importance: integer('importance').notNull().default(2),
+  sensitive: integer('sensitive', { mode: 'boolean' }).notNull().default(false),
+  expiresAt: text('expires_at'),
+  lastUsedAt: text('last_used_at'),
+  useCount: integer('use_count').notNull().default(0),
+  embedding: blob('embedding', { mode: 'buffer' }),
   createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const episodes = sqliteTable('episodes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  conversationId: integer('conversation_id').notNull().unique(),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  embedding: blob('embedding', { mode: 'buffer' }),
+  startedAt: text('started_at').notNull(),
   updatedAt: text('updated_at').notNull()
 })
 

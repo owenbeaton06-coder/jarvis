@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: Settings = {
   utilityModel: 'claude-haiku-5-5',
   effort: 'low',
   groqModel: 'openai/gpt-oss-120b',
-  groqUtilityModel: 'llama-3.1-8b-instant',
+  groqUtilityModel: 'openai/gpt-oss-20b',
   openaiModel: '',
   customBaseUrl: 'http://localhost:11434/v1',
   customModel: '',
@@ -43,7 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowedFolders: [],
   appearance: { theme: 'arc', accent: 'cyan', reduceMotion: false, intensity: 'medium' },
   notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
-  memory: { autoExtract: true, retentionDays: 0 },
+  memory: { autoExtract: true, retentionDays: 0, askBeforeSensitive: true },
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
   scripts: [],
   google: { clientId: '' },
@@ -95,5 +95,7 @@ function migrateLegacy(raw: Record<string, unknown>): Record<string, unknown> {
     }
   }
   delete out.openaiBaseUrl
+  // Groq retired llama-3.1-8b-instant (model_not_found), which silently broke memory extraction.
+  if (out.groqUtilityModel === 'llama-3.1-8b-instant') out.groqUtilityModel = 'openai/gpt-oss-20b'
   return out
 }

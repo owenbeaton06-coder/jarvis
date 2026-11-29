@@ -8,6 +8,7 @@ import type { NativeBridge } from '../integrations/native'
 import type { GmailClient } from '../integrations/google/gmail'
 import type { CalendarSource } from '../integrations/calendarSource'
 import type { ToolSpec } from '../llm/provider'
+import type { MemoryService } from '../memory/service'
 
 export interface ToolServices {
   repos: Repos
@@ -25,6 +26,8 @@ export interface ToolServices {
   /** Paths the user explicitly handed to JARVIS this session (picked or dropped). */
   grantedPaths: Set<string>
   homeDir: string
+  /** Hybrid long-term memory. */
+  memory: MemoryService
 }
 
 export interface ToolContext extends ToolServices {

@@ -178,14 +178,32 @@ export class OpenAICompatProvider implements LLMProvider {
 
   async complete(p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
     try {
+      return await this.completeWith(this.utilityModel || this.model, p)
+    } catch (err) {
+      // A retired or unavailable utility model must not silently break memory and summaries:
+      // fall back to the main model (which is verified at startup) and keep using it.
+      const e = err as { status?: number; kind?: string; message?: string }
+      if (this.utilityModel && this.utilityModel !== this.model && (e.status === 404 || (e.kind === 'config' && /not found/i.test(e.message ?? '')))) {
+        console.warn(`[jarvis] utility model "${this.utilityModel}" unavailable; using "${this.model}" for background work`)
+        this.utilityModel = undefined
+        return this.completeWith(this.model, p)
+      }
+      throw err
+    }
+  }
+
+  private async completeWith(model: string, p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
+    try {
       const r = await withBackoff(() => this.client.chat.completions.create(
         {
-          model: this.utilityModel || this.model,
+          model,
           messages: [
             { role: 'system', content: p.system },
             { role: 'user', content: p.prompt }
           ],
-          max_completion_tokens: p.maxTokens ?? 4000
+          max_completion_tokens: p.maxTokens ?? 4000,
+          // Background work (summaries, memory extraction) needs little reasoning; keep the budget for the answer.
+          ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' as const } : {})
         },
         { signal: p.signal }
       ), { signal: p.signal })

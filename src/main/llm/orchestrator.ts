@@ -8,6 +8,7 @@ import { ProviderError, textOf, type Block, type LLMProvider, type NeutralMessag
 import { jarvisSystemPrompt, turnContext } from './prompts/jarvis'
 import { summarize } from '../memory/summarizer'
 import { extractMemories } from '../memory/extractor'
+import { MemoryService } from '../memory/service'
 
 export interface SpeechSink {
   begin(): void
@@ -28,6 +29,8 @@ export interface OrchestratorDeps {
   /** Feed real traffic outcomes back into the provider status. */
   report?: (outcome: { ok: true; latencyMs: number } | { ok: false; error: unknown }) => void
   log?: (msg: string, err?: unknown) => void
+  /** Long-term memory (hybrid retrieval). Defaults to a keyword-only service. */
+  memory?: MemoryService
 }
 
 export interface Attachments {
@@ -52,7 +55,11 @@ export class Orchestrator {
   private active: { controller: AbortController; conversationId: number; speech: SpeechSink | null } | null = null
   private background: Promise<unknown> = Promise.resolve()
 
-  constructor(private d: OrchestratorDeps) {}
+  private memory: MemoryService
+
+  constructor(private d: OrchestratorDeps) {
+    this.memory = d.memory ?? new MemoryService(d.repos, '', { askBeforeSensitive: () => d.settings().memory.askBeforeSensitive ?? true, log: d.log })
+  }
 
   get busy(): boolean {
     return !!this.active
@@ -98,8 +105,7 @@ export class Orchestrator {
     }
     this.cancel() // a new request (e.g. voice barge-in) supersedes the current one
     const conversationId = this.resolveConversation(opts.conversationId)
-    const userRow = this.persistUser(conversationId, text.trim(), !!opts.voice, opts.attachments)
-    const done = this.runTurn(conversationId, userRow, !!opts.voice)
+    const done = this.persistUser(conversationId, text.trim(), !!opts.voice, opts.attachments).then((userRow) => this.runTurn(conversationId, userRow, !!opts.voice))
     return { conversationId, done }
   }
 
@@ -119,11 +125,17 @@ export class Orchestrator {
     return { done: this.runTurn(conversationId, lastUser, !!(lastUser.meta && (JSON.parse(lastUser.meta) as RowMeta).voice)) }
   }
 
-  private persistUser(conversationId: number, text: string, voice: boolean, att?: Attachments): StoredMessage {
+  private async persistUser(conversationId: number, text: string, voice: boolean, att?: Attachments): Promise<StoredMessage> {
     const { repos, emit } = this.d
     const settings = this.d.settings()
     // Volatile context goes in the user turn (kept verbatim) so the system prompt stays a stable prefix.
-    const memories = repos.memories.search(text, 6).map((m) => m.content)
+    let memories: string[] = []
+    try {
+      memories = text ? await this.memory.contextFor(text, conversationId) : []
+    } catch (e) {
+      this.d.log?.('memory recall failed', e)
+      memories = repos.memories.search(text, 6).map((m) => m.content)
+    }
     const tz = settings.location?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice })
     const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]
@@ -312,15 +324,16 @@ export class Orchestrator {
 
   /** Extract durable memories from turns not yet processed. `force` processes even short tails. */
   async maybeExtract(conversationId: number, provider: LLMProvider, force: boolean): Promise<number> {
-    const { conversations, memories } = this.d.repos
+    const { conversations } = this.d.repos
     const conv = conversations.get(conversationId)
     if (!conv) return 0
     const rows = conversations.messages(conversationId, conv.extractedThrough)
     const userTurns = rows.filter((r) => r.role === 'user' && !isToolResultRow(r)).length
     if (!rows.length || (!force && userTurns < 3)) return 0
-    const added = await extractMemories(provider, memories, transcriptOf(rows), conversationId)
+    const { added, pending } = await extractMemories(provider, this.memory, this.d.repos, transcriptOf(rows), conversationId)
     conversations.update(conversationId, { extractedThrough: rows[rows.length - 1].id })
-    if (added) this.d.emit({ type: 'data-changed', entity: 'memories' })
+    this.d.emit({ type: 'data-changed', entity: 'memories' })
+    if (pending) this.d.emit({ type: 'memory-pending', count: this.d.repos.memories.pending().length })
     return added
   }
 

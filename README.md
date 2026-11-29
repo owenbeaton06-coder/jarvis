@@ -75,6 +75,18 @@ How the pipeline behaves:
 
 ---
 
+## Long-term memory
+
+Memory stays on your Mac, in SQLite.
+
+- **Retrieval:** each message brings in the most relevant memories, plus summaries of relevant earlier conversations. Retrieval mixes keyword search with on-device semantic search. The embedding model is `multi-qa-MiniLM-L6`, about 23 MB, running on CPU. It was chosen over `all-MiniLM-L6` because questions such as "which database did we choose?" match the stored statements better.
+- **Ranking:** results are ranked by relevance, importance, recency and how often a memory has proved useful.
+- **Categories:** preference, habit, person, project, decision, objective, workflow, instruction and fact. Each memory has an importance from 1 to 3, shown as dots. Click the dots to change it.
+- **Temporary memories:** things like "today I'm working from the café" are forgotten automatically.
+- **Past conversations:** after each conversation, JARVIS writes a short summary of what was wanted, decided and left open. **Memory → Past conversations** lists them.
+- **Review queue:** memories that mention health, finances, addresses, phone numbers or similar personal details wait in **Memory → Review** until you choose Keep. You can turn this off in Settings → Memory. Passwords, API keys, tokens, card numbers and ID numbers are never stored, even when asked.
+- **Diagnostics:** running `JARVIS "--ask-extract=<text>"` runs one real turn plus memory extraction and writes what was learned to `ask.json`. The test items are then removed.
+
 ## Gmail and Google Calendar
 
 Gmail and Google Calendar are **separate connections**. Each asks Google only for its own permissions, has its own tokens and status, and can be disconnected on its own. They share only your OAuth client.
@@ -118,13 +130,14 @@ While the project stays in **Testing**, Google expires the sign-in after 7 days.
 
 **Where to find it:**
 
-- **Mail panel:** opened from the top-bar Mail chip. It has search, filters (unread, important, attachments, drafts), a conversation view with attachments, a draft editor, and Summarize, Draft reply and Read aloud buttons.
+- **Mail panel:** opened from the top-bar Mail chip. It has search, filters (priority, unread, important, attachments, drafts), a conversation view with attachments, a draft editor, and Summarize, Draft reply and Read aloud buttons.
 - **Quick action:** an Email button in Standby mode.
 - **Briefing:** your unread count appears in the daily briefing.
 
 **Things you can say:**
 
 - "Check my emails."
+- "Anything important in my email?" (priority ranking)
 - "Summarize my unread messages."
 - "Find the email from Google."
 - "Find emails containing invoices."
@@ -133,6 +146,24 @@ While the project stays in **Testing**, Google expires the sign-in after 7 days.
 - "Send it."
 
 The last one raises an approval card before anything is sent.
+
+**Priority ranking.** The Priority filter and the `gmail_priority` tool rank the last few days of inbox mail on your Mac. Nothing is sent to an AI provider to do the ranking. Each message shows the reasons for its rank. The signals are:
+
+- Gmail's own importance and star flags.
+- People you have written to recently, taken from Sent.
+- People saved in your memory.
+- Urgent wording such as deadlines, "action required" or signatures.
+- Unread state and recency.
+
+Promotions, social mail and automated senders rank low.
+
+**Reconnect and permissions.** Each Google card in Settings shows the permissions Google actually granted, with a tick or a cross. If you unticked a box on Google's consent screen, the card says which permission is missing. **Reconnect** then runs the sign-in again. A cancelled reconnect keeps the existing connection.
+
+### Google Calendar
+
+- **Editing:** JARVIS can rename or move an event, or change its location or notes. Moving the start keeps the duration. For a recurring event, only that occurrence changes. Every edit shows an approval card with the change from old to new. Google Calendar is edited with a partial update, and macOS Calendar through EventKit. Read-only calendars are refused.
+- **Conflicts:** `calendar_conflicts` finds double bookings. Creating or moving an event checks for overlaps first: the approval card warns in red, and JARVIS mentions the overlap. All-day events and back-to-back events are not counted as conflicts.
+- **Upcoming commitments:** the Agenda has a **7 days** view. It groups events, tasks with due dates and reminders by day, and flags overlapping events and overdue tasks.
 
 ### Gmail status
 
@@ -165,7 +196,10 @@ The selector at the top switches the whole interface:
 | "Brief me." | It speaks a summary and opens the **briefing panel**: date and time, weather, calendar, tasks due, reminders, headlines, and alerts such as low battery, a full disk, overdue tasks or pending approvals. A section without its integration shows as *unavailable*, with the fix. |
 | "Research Anthropic." / Intel → Company | It writes a company brief with a facts table and numbered sources, saved as a report. |
 | "Open my development environment." | It opens your editor on the project folder set in Settings → System. |
-| "Remember that I take my coffee black." | It saves a long-term memory, which you can edit in Memory. |
+| "Remember that I take my coffee black." | It saves a long-term memory with a category and importance, which you can edit in Memory. |
+| "Remember that I'm working from the café today." | It saves a temporary memory that is forgotten at the end of the day. |
+| "What did we decide about the Atlas database?" | It searches memories and summaries of past conversations by meaning, not just keywords. |
+| "Am I double-booked this week?" / "Move my dentist appointment to Friday at 3." | It checks for calendar conflicts, or edits the event after you approve. |
 | "Create a reminder for tomorrow at nine to call Pepper." | It creates a macOS Reminders item, which syncs to your iPhone and Watch. |
 | Drop a PDF, Word file or image into Comms, then "Analyze this document." | It reads documents as text and gives images to the model as vision input. |
 | "What's happening with my system?" | It reports live diagnostics: CPU, memory, storage, battery, network and open applications. |
@@ -363,7 +397,7 @@ The plan and findings behind 2.0 are in [docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN
 | Command | What runs |
 | --- | --- |
 | `npm test` | Unit and integration tests, including the real voice models, live weather, RSS, system metrics and a live check that a bad key is rejected. |
-| `npm run test:e2e` | 10 end-to-end tests that drive the real Electron app. |
+| `npm run test:e2e` | 15 end-to-end tests that drive the real Electron app. |
 | `npm run test:live` | Real Claude tests. Requires `ANTHROPIC_API_KEY`. |
 | `npm run test:bench` | Wake-word and speech-recognition benchmarks. |
 | `npm run selftest` | Checks the voice stack inside the packaged `.app`. |

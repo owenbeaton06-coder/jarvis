@@ -52,6 +52,26 @@ export const emailTools: Tool[] = [
     }
   }),
   defineTool({
+    name: 'gmail_priority',
+    description:
+      'Rank recent inbox email by priority: what needs the user\'s attention first. Scored locally from Gmail\'s importance and star flags, people the user writes to or has in memory, urgency wording (deadlines, "action required"), unread state and recency; promotions and automated senders rank low. Use for "what\'s important in my email?", "anything urgent?", "what should I reply to?".',
+    schema: z.object({ days: z.number().int().min(1).max(30).default(3), unreadOnly: z.boolean().default(false), max: z.number().int().min(1).max(15).default(8) }),
+    risk: 'safe',
+    category: 'email',
+    logArgs: (i) => i,
+    describe: () => ({ title: 'Rank important email', detail: '' }),
+    run: async (i, ctx) => {
+      const people = ctx.repos.memories.retrievable().filter((m) => m.category === 'person').map((m) => m.content)
+      const ranked = await gmail(ctx).priority({ days: i.days, unreadOnly: i.unreadOnly, people })
+      const top = ranked.filter((m) => m.level !== 'low').slice(0, i.max)
+      if (!top.length) return { text: `Nothing stands out in the last ${i.days} day(s): ${ranked.length} message(s), all low priority (promotions, automated or already handled).`, summary: 'No priority email' }
+      return {
+        text: `${top.length} message(s) need attention (of ${ranked.length} in the last ${i.days} day(s)), highest first:\n\n${top.map((m, n) => `${line(m, n)}\n    Priority: ${m.level} (${m.reasons.join(', ')})`).join('\n')}`,
+        summary: `${top.filter((m) => m.level === 'high').length} high-priority email(s)`
+      }
+    }
+  }),
+  defineTool({
     name: 'gmail_search',
     description:
       'Search Gmail. Free text uses Gmail search syntax (e.g. "invoice", "subject:receipt", "from:google.com", "after:2026/11/01"). Combine with filters. Returns ids, senders, subjects, dates and previews, newest first. Read a message with gmail_read before quoting or summarizing its content.',

@@ -6,6 +6,7 @@ import { NoteRepo } from './repos/notes'
 import { ConversationRepo } from './repos/conversations'
 import { ActivityRepo } from './repos/activity'
 import { ReportRepo } from './repos/reports'
+import { EpisodeRepo } from './repos/episodes'
 
 export interface Repos {
   db: Db
@@ -16,6 +17,7 @@ export interface Repos {
   conversations: ConversationRepo
   activity: ActivityRepo
   reports: ReportRepo
+  episodes: EpisodeRepo
 }
 
 export function createRepos(path: string): Repos {
@@ -28,6 +30,7 @@ export function createRepos(path: string): Repos {
     notes: new NoteRepo(db),
     conversations: new ConversationRepo(db),
     activity: new ActivityRepo(db),
-    reports: new ReportRepo(db)
+    reports: new ReportRepo(db),
+    episodes: new EpisodeRepo(db)
   }
 }

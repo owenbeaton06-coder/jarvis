@@ -55,7 +55,7 @@ export interface Settings {
   allowedFolders: string[]
   appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'cyan' | 'amber' | 'crimson'; reduceMotion: boolean; intensity: AnimationIntensity }
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
-  memory: { autoExtract: boolean; retentionDays: number } // 0 = keep conversations forever
+  memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
   scripts: { name: string; command: string; cwd: string; description: string }[]
   google: { clientId: string }
@@ -109,6 +109,8 @@ export interface GoogleStatus {
   connected: boolean
   email: string | null
   scopes: string[]
+  /** Scopes JARVIS asks for that this grant lacks (the user unticked them on Google's consent screen). */
+  missingScopes: string[]
   /** Access token expiry (it is refreshed automatically). */
   accessExpiresAt: string | null
   state: 'unconfigured' | 'disconnected' | 'connecting' | 'connected' | 'error'
@@ -135,6 +137,13 @@ export interface MailHeader {
   starred: boolean
   hasAttachments: boolean
   labels: string[]
+}
+
+/** An inbox message with a locally computed priority and the reasons for it. */
+export interface PriorityMail extends MailHeader {
+  score: number
+  level: 'high' | 'medium' | 'low'
+  reasons: string[]
 }
 
 export interface MailMessage extends MailHeader {
@@ -199,13 +208,33 @@ export interface Note {
   updatedAt: string
 }
 
+export type MemoryCategory = 'preference' | 'habit' | 'person' | 'project' | 'decision' | 'objective' | 'workflow' | 'instruction' | 'fact' | 'general'
+
 export interface Memory {
   id: number
   content: string
   category: string
   source: 'user' | 'extracted' | 'manual'
   conversationId: number | null
+  /** 'pending' = suggested by JARVIS (e.g. sensitive) and awaiting the user's approval. */
+  status: 'active' | 'pending'
+  importance: 1 | 2 | 3
+  sensitive: boolean
+  /** Temporary memories expire; permanent ones have null. */
+  expiresAt: string | null
+  lastUsedAt: string | null
+  useCount: number
   createdAt: string
+  updatedAt: string
+}
+
+/** A remembered past conversation (what was discussed and decided). */
+export interface Episode {
+  id: number
+  conversationId: number
+  title: string
+  summary: string
+  startedAt: string
   updatedAt: string
 }
 
@@ -380,6 +409,7 @@ export type MainEvent =
   | { type: 'chat-error'; conversationId: number; messageId: string; error: string }
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
+  | { type: 'memory-pending'; count: number }
   | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }

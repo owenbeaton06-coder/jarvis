@@ -11,6 +11,7 @@ import { NativeBridge } from './integrations/native'
 import { ApprovalBroker, ToolRegistry } from './tools/registry'
 import { ALL_TOOLS } from './tools'
 import { expandPath } from './tools/desktop'
+import { MemoryService } from './memory/service'
 import { Orchestrator } from './llm/orchestrator'
 import { ProviderManager } from './llm/manager'
 import { type LLMProvider } from './llm/provider'
@@ -66,6 +67,7 @@ export class JarvisApp {
   readonly googleCalendar: GoogleAuth
   readonly intel: IntelService
   readonly notifier: Notifier
+  readonly memory: MemoryService
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -86,6 +88,7 @@ export class JarvisApp {
     })
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)
+    this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -100,7 +103,8 @@ export class JarvisApp {
         grantedPaths: this.grantedPaths,
         homeDir: homedir(),
         gmail: () => this.gmail(),
-        calendar: () => this.calendar()
+        calendar: () => this.calendar(),
+        memory: this.memory
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -129,7 +133,8 @@ export class JarvisApp {
       },
       gate: () => this.providers.canSend(),
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
-      log: this.log
+      log: this.log,
+      memory: this.memory
     })
     this.intel = new IntelService({
       repos: this.repos,
@@ -151,6 +156,10 @@ export class JarvisApp {
     this.repos.reports.failStale()
     const pruned = this.repos.conversations.prune(this.settings.memory.retentionDays)
     if (pruned) this.log(`retention: removed ${pruned} old conversation(s)`)
+    const expired = this.repos.memories.pruneExpired()
+    if (expired) this.log(`memory: forgot ${expired} expired temporary memor${expired === 1 ? 'y' : 'ies'}`)
+    // Embed memories saved before semantic search existed (background; never blocks startup).
+    setTimeout(() => void this.memory.index(), 4000)
   }
 
   /**
@@ -240,7 +249,7 @@ export class JarvisApp {
    * CLI: `JARVIS --ask "<question>"` runs one real turn (on its own, temporary conversation) and
    * writes the reply plus every tool call and result status to ask.json. Used to verify fixes end to end.
    */
-  async askToFile(prompt: string): Promise<string> {
+  async askToFile(prompt: string, opts: { extract?: boolean } = {}): Promise<string> {
     const events: MainEvent[] = []
     const o = new Orchestrator({
       repos: this.repos,
@@ -250,7 +259,8 @@ export class JarvisApp {
       emit: (e) => events.push(e),
       speech: () => null,
       gate: () => this.providers.canSend(),
-      log: this.log
+      log: this.log,
+      memory: this.memory
     })
     const conversationId = this.repos.conversations.create('Diagnostics: ask').id
     const t0 = Date.now()
@@ -268,8 +278,22 @@ export class JarvisApp {
       reply: final?.type === 'chat-done' ? final.message.text : null,
       citations: final?.type === 'chat-done' ? final.message.citations : [],
       tools: [...tools.values()],
-      retries: events.filter((e) => e.type === 'activity-line' && e.text && /retry/i.test(e.text)).map((e) => (e as { text: string }).text)
+      retries: events.filter((e) => e.type === 'activity-line' && e.text && /retry/i.test(e.text)).map((e) => (e as { text: string }).text),
+      memory: null as null | { extracted: { content: string; category: string; importance: number; status: string; temporary: boolean }[]; episode: { title: string; summary: string } | null; error?: string }
     }
+    if (opts.extract && final?.type === 'chat-done') {
+      // Diagnostic: run the real extraction + episode pipeline on this turn, report it, then remove it.
+      try {
+        await o.maybeExtract(conversationId, this.provider(), true)
+        const mine = this.repos.memories.list().filter((m) => m.conversationId === conversationId && m.source === 'extracted')
+        const ep = this.repos.episodes.list(1000).find((e) => e.conversationId === conversationId) ?? null
+        report.memory = { extracted: mine.map((m) => ({ content: m.content, category: m.category, importance: m.importance, status: m.status, temporary: !!m.expiresAt })), episode: ep && { title: ep.title, summary: ep.summary } }
+        for (const m of mine) this.repos.memories.delete(m.id)
+      } catch (e) {
+        report.memory = { extracted: [], episode: null, error: e instanceof Error ? e.message : String(e) }
+      }
+    }
+    this.repos.episodes.deleteForConversation(conversationId)
     this.repos.conversations.delete(conversationId) // don't leave test turns in the user's history
     const file = join(this.paths.dataDir, 'ask.json')
     writeFileSync(file, JSON.stringify(report, null, 2))
@@ -597,19 +621,21 @@ export class JarvisApp {
       },
       'chat.deleteConversation': (id) => {
         r.conversations.delete(id)
+        r.episodes.deleteForConversation(id)
         changed('conversations')
       },
       'approval.respond': (id, approved) => this.registry.approvals.respond(id, approved),
 
       'memory.list': () => r.memories.list(),
-      'memory.search': (q) => (q.trim() ? r.memories.search(q, 50) : r.memories.list()),
-      'memory.add': (content, category) => {
-        const m = r.memories.add(content, { category: category ?? 'fact', source: 'manual' })
+      'memory.search': async (q) => (q.trim() ? (await this.memory.recall(q, { limit: 50, episodes: 0, touch: false })).memories.map(({ score: _s, ...m }) => m) : r.memories.list()),
+      'memory.add': async (content, category, opts) => {
+        // Typed into the Memory manager by the user: that is explicit approval.
+        const res = await this.memory.save(content, { category: category ?? 'fact', source: 'manual', importance: opts?.importance, expires: opts?.expires ?? null, approved: true })
         changed('memories')
-        return m
+        return res.status === 'rejected' ? { status: 'rejected', reason: res.reason } : { status: res.status === 'duplicate' ? 'duplicate' : 'saved', memory: res.memory }
       },
       'memory.update': (id, patch) => {
-        const m = r.memories.update(id, patch)
+        const m = this.memory.update(id, patch)
         changed('memories')
         return m
       },
@@ -618,6 +644,15 @@ export class JarvisApp {
         changed('memories')
         return ok
       },
+      'memory.pending': () => r.memories.pending(),
+      'memory.approve': (id) => {
+        const m = r.memories.approve(id)
+        changed('memories')
+        this.emit({ type: 'memory-pending', count: r.memories.pending().length })
+        return m
+      },
+      'memory.episodes': () => r.episodes.list(200),
+      'memory.engine': async () => ({ semantic: await this.memory.semanticAvailable(), error: this.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
       'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
 
       'tasks.list': (filter) => r.tasks.list(filter ?? 'open'),
@@ -699,6 +734,7 @@ export class JarvisApp {
         return st
       },
       'mail.overview': () => this.gmail().overview(),
+      'mail.priority': (days) => this.gmail().priority({ days: days ?? 3, people: r.memories.retrievable().filter((m) => m.category === 'person').map((m) => m.content) }),
       'mail.search': (q, max, pageToken) => this.gmail().search(q, max ?? 25, pageToken),
       'mail.message': (id) => this.gmail().message(id),
       'mail.thread': (id) => this.gmail().thread(id),

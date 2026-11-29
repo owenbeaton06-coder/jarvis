@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { AlertTriangle, Bot, ChevronDown, Inbox, Loader2, Mail, MailOpen, Paperclip, PenLine, RefreshCw, Search, Send, Star, Trash2, Volume2, X } from 'lucide-react'
-import type { MailDraft, MailHeader, MailThread } from '@shared/types'
+import type { MailDraft, MailHeader, MailThread, PriorityMail } from '@shared/types'
 import { openSettings, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { fmtDay, fmtTime } from '../lib/format'
 
-type Filter = 'inbox' | 'unread' | 'important' | 'attachments' | 'drafts'
+type Filter = 'priority' | 'inbox' | 'unread' | 'important' | 'attachments' | 'drafts'
 const FILTERS: { id: Filter; label: string; q: string }[] = [
   { id: 'inbox', label: 'Inbox', q: 'in:inbox' },
+  { id: 'priority', label: 'Priority', q: '' },
   { id: 'unread', label: 'Unread', q: 'in:inbox is:unread' },
   { id: 'important', label: 'Important', q: 'is:important' },
   { id: 'attachments', label: 'Attachments', q: 'has:attachment' },
@@ -30,7 +31,7 @@ export function MailPanel() {
   const [filter, setFilter] = useState<Filter>('inbox')
   const [query, setQuery] = useState('')
   const [from, setFrom] = useState('')
-  const [list, setList] = useState<MailHeader[]>([])
+  const [list, setList] = useState<(MailHeader & Partial<PriorityMail>)[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -48,7 +49,11 @@ export function MailPanel() {
     setError(null)
     try {
       if (filter === 'drafts') setDrafts(await call('mail.drafts'))
-      else {
+      else if (filter === 'priority' && !q.trim()) {
+        // Ranked locally from labels, people you write to, memory, urgency wording and recency.
+        setList(await call('mail.priority', 7))
+        setNext(null)
+      } else {
         const r = await call('mail.search', q, 25, append ? (next ?? undefined) : undefined)
         setList((l) => (append ? [...l, ...r.messages] : r.messages))
         setNext(r.nextPageToken)
@@ -184,12 +189,18 @@ export function MailPanel() {
                         <div className="flex items-center gap-2">
                           {m.unread ? <span className="h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--accent)]" title="Unread" /> : <span className="h-2 w-2 shrink-0" />}
                           <span className={`flex-1 truncate text-[13.5px] ${m.unread ? 'font-semibold text-ink' : 'text-ink/80'}`}>{senderName(m.from)}</span>
+                          {m.level && m.level !== 'low' && (
+                            <span className={`chip shrink-0 !text-[9.5px] ${m.level === 'high' ? 'text-crimson' : 'text-amber'}`} title={m.reasons?.join(' · ')}>
+                              {m.level}
+                            </span>
+                          )}
                           {m.important && <Star size={11} className="shrink-0 text-amber" />}
                           {m.hasAttachments && <Paperclip size={11} className="shrink-0 text-muted" />}
                           <span className="data shrink-0 text-[10.5px] text-faint">{when(m.date)}</span>
                         </div>
                         <div className={`ml-4 truncate text-[13px] ${m.unread ? 'text-ink' : 'text-ink/75'}`}>{m.subject}</div>
                         <div className="ml-4 truncate text-[12px] text-muted">{m.snippet}</div>
+                        {m.reasons && m.reasons.length > 0 && <div className="ml-4 truncate text-[10.5px] text-faint">{m.reasons.join(' · ')}</div>}
                       </button>
                     ))}
                 {!loading && !error && (filter === 'drafts' ? drafts.length === 0 : list.length === 0) && <div className="p-6 text-center text-[13px] text-muted">{filter === 'drafts' ? 'No drafts.' : 'No messages match.'}</div>}

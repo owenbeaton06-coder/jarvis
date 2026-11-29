@@ -1,6 +1,7 @@
 // Google Calendar API v3 (https://developers.google.com/calendar/api/v3/reference).
-// Scopes: calendar.calendarlist.readonly (which calendars exist) + calendar.events (read/create events).
+// Scopes: calendar.calendarlist.readonly (which calendars exist) + calendar.events (read/create/edit events).
 import type { CalendarEvent } from '@shared/types'
+import type { EventPatch } from '../native'
 
 const API = 'https://www.googleapis.com/calendar/v3'
 
@@ -82,6 +83,42 @@ export class GoogleCalendarClient {
     }
     const created = await this.req<GEvent>(`/calendars/${encodeURIComponent(target.id)}/events`, { method: 'POST', body: JSON.stringify(body) })
     return toEvent(created, target.summary, target.id)
+  }
+
+  private splitId(id: string): { cid: string; eid: string } {
+    const i = id.lastIndexOf('|')
+    if (i <= 0) throw new Error('Not a Google Calendar event id.')
+    return { cid: id.slice(0, i), eid: id.slice(i + 1) }
+  }
+
+  async getEvent(id: string): Promise<CalendarEvent> {
+    const { cid, eid } = this.splitId(id)
+    const cal = (await this.calendars()).find((c) => c.id === cid)
+    return toEvent(await this.req<GEvent>(`/calendars/${encodeURIComponent(cid)}/events/${encodeURIComponent(eid)}`), cal?.summary ?? cid, cid)
+  }
+
+  /** Edit one event (PATCH: only the given fields change; moving the start keeps the duration). */
+  async updateEvent(id: string, p: EventPatch, timeZone: string): Promise<CalendarEvent> {
+    const { cid, eid } = this.splitId(id)
+    const cur = await this.req<GEvent>(`/calendars/${encodeURIComponent(cid)}/events/${encodeURIComponent(eid)}`)
+    const cal = (await this.calendars()).find((c) => c.id === cid)
+    if (cal && !['owner', 'writer'].includes(cal.accessRole)) throw new Error(`The "${cal.summary}" calendar is read-only.`)
+    const body: Record<string, unknown> = {}
+    if (p.title !== undefined) body.summary = p.title
+    if (p.location !== undefined) body.location = p.location
+    if (p.notes !== undefined) body.description = p.notes
+    if (p.start !== undefined || p.end !== undefined || p.allDay !== undefined) {
+      const old = toEvent(cur, '', cid)
+      const allDay = p.allDay ?? old.allDay
+      const start = p.start ? new Date(p.start) : new Date(old.start)
+      const end = p.end ? new Date(p.end) : new Date(start.getTime() + (Date.parse(old.end) - Date.parse(old.start)))
+      if (end < start) throw new Error('end is before start')
+      const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      body.start = allDay ? { date: day(start) } : { dateTime: start.toISOString(), timeZone }
+      body.end = allDay ? { date: day(end.getTime() === start.getTime() ? new Date(start.getTime() + 86400000) : end) } : { dateTime: end.toISOString(), timeZone }
+    }
+    const updated = await this.req<GEvent>(`/calendars/${encodeURIComponent(cid)}/events/${encodeURIComponent(eid)}`, { method: 'PATCH', body: JSON.stringify(body) })
+    return toEvent(updated, cal?.summary ?? cid, cid)
   }
 }
 

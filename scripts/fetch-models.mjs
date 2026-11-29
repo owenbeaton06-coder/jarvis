@@ -21,6 +21,10 @@ const models = [
 // small.en (~490 MB) is the default: ~5% word error in noise at ~0.3 s on Apple Silicon
 // (base.en: ~15%). large-v3-turbo is optional for maximum accuracy (~1.5 s per command).
 models.push({ file: 'ggml-small.en.bin', url: `${WHISPER}/ggml-small.en.bin` })
+// Sentence embeddings for semantic memory and file search (~23 MB, CPU).
+// multi-qa variant: trained on question→answer pairs, so questions match stored statements.
+const MINILM = 'https://huggingface.co/Xenova/multi-qa-MiniLM-L6-cos-v1/resolve/main'
+models.push({ file: 'multi-qa-minilm-l6.onnx', url: `${MINILM}/onnx/model_quantized.onnx` }, { file: 'minilm-vocab.txt', url: `${MINILM}/vocab.txt` })
 if (process.argv.includes('--max')) models.push({ file: 'ggml-large-v3-turbo-q5_0.bin', url: `${WHISPER}/ggml-large-v3-turbo-q5_0.bin` })
 
 for (const m of models) {

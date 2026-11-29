@@ -271,7 +271,7 @@ function Providers({ s }: { s: S }) {
             <ModelPicker value={s.groqModel} onChange={(v) => updateSettings({ groqModel: v })} placeholder="openai/gpt-oss-120b" suggestions={['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']} />
           </Row>
           <Row label="Utility model" hint="Fast model for summaries and memory extraction.">
-            <ModelPicker value={s.groqUtilityModel} onChange={(v) => updateSettings({ groqUtilityModel: v })} placeholder="llama-3.1-8b-instant" suggestions={['llama-3.1-8b-instant', 'openai/gpt-oss-20b']} />
+            <ModelPicker value={s.groqUtilityModel} onChange={(v) => updateSettings({ groqUtilityModel: v })} placeholder="openai/gpt-oss-20b" suggestions={['openai/gpt-oss-20b', 'openai/gpt-oss-120b']} />
           </Row>
         </>
       )}
@@ -794,10 +794,12 @@ function System({ s }: { s: S }) {
 
 // ---------- Google / Gmail ----------
 
+const SCOPE_NAMES: Record<string, string> = { 'gmail.readonly': 'read mail', 'gmail.compose': 'drafts & send', 'calendar.calendarlist.readonly': 'calendar list', 'calendar.events': 'read & edit events' }
+
 function GoogleServiceCard({ service, st }: { service: 'gmail' | 'calendar'; st: GoogleStatus | null }) {
   const [busy, setBusy] = useState(false)
   const label = service === 'gmail' ? 'Gmail' : 'Google Calendar'
-  const scopes = service === 'gmail' ? 'read & search mail, create drafts, send only with your approval' : 'see your calendar list, read and create events'
+  const scopes = service === 'gmail' ? 'read & search mail, create drafts, send only with your approval' : 'see your calendar list, read, create and edit events'
   const connect = async () => {
     setBusy(true)
     try {
@@ -822,8 +824,25 @@ function GoogleServiceCard({ service, st }: { service: 'gmail' | 'calendar'; st:
           <div className="font-display text-[11px] tracking-[0.18em] text-ink uppercase">
             {label} · {connected ? `connected${st?.email ? ` as ${st.email}` : ''}` : busy || st?.state === 'connecting' ? 'waiting for browser' : (st?.state ?? '…')}
           </div>
-          <div className="text-[12.5px] text-muted">{st?.message ?? (connected ? `Permissions: ${scopes}. Tokens refresh automatically.` : `Permissions requested: ${scopes}.`)}</div>
+          <div className={`text-[12.5px] ${st?.missingScopes.length ? 'text-amber' : 'text-muted'}`}>{st?.message ?? (connected ? `Permissions: ${scopes}. Tokens refresh automatically.` : `Permissions requested: ${scopes}.`)}</div>
+          {connected && (
+            <div className="mt-1.5 flex flex-wrap gap-1" aria-label="Granted permissions">
+              {[...(st?.scopes ?? []).filter((x) => SCOPE_NAMES[x.split('/').pop()!]), ...(st?.missingScopes ?? [])].map((x) => {
+                const missing = st?.missingScopes.includes(x)
+                return (
+                  <span key={x} className={`rounded-sm border px-1.5 py-px text-[10.5px] ${missing ? 'border-amber/40 text-amber' : 'border-ok/30 text-ok'}`} title={x}>
+                    {missing ? '✗' : '✓'} {SCOPE_NAMES[x.split('/').pop()!] ?? x.split('/').pop()}
+                  </span>
+                )
+              })}
+            </div>
+          )}
         </div>
+        {connected && !busy && (
+          <button className={`hud-btn ${st?.missingScopes.length ? 'primary' : ''}`} onClick={connect} title="Run Google sign-in again (to grant missing permissions, switch account or renew access)">
+            Reconnect
+          </button>
+        )}
         {connected ? (
           <button
             className="hud-btn danger"
@@ -937,6 +956,9 @@ function MemorySettings({ s }: { s: S }) {
       <Sub>Long-term memory</Sub>
       <Row label="Learn automatically" hint="After conversations, JARVIS extracts durable facts you stated (never secrets). You can review every memory.">
         <Toggle value={s.memory.autoExtract} onChange={(x) => updateSettings({ memory: { ...s.memory, autoExtract: x } })} label={`${stats.memories} memories stored`} />
+      </Row>
+      <Row label="Review personal details" hint="Memories that mention health, finances, addresses, phone numbers or similar wait in Memory → Review until you approve them. Passwords, keys and card numbers are never stored.">
+        <Toggle value={s.memory.askBeforeSensitive} onChange={(x) => updateSettings({ memory: { ...s.memory, askBeforeSensitive: x } })} label="Ask before keeping sensitive memories" />
       </Row>
       <Row label="Manage memories">
         <button className="hud-btn" onClick={() => useStore.setState({ settingsOpen: false, deckTab: 'memory' })}>

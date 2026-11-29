@@ -121,8 +121,10 @@ app.on('second-instance', (_e, argv) => {
   // `JARVIS --diagnose` while JARVIS is running: audit the providers inside the running app.
   // `--ask=<question>` (single argument: Chromium may reorder separate switch values).
   const ask = argv.find((a) => a.startsWith('--ask='))?.slice('--ask='.length).trim()
-  if (ask) {
-    void jarvis?.askToFile(ask).then((f) => console.log(`[jarvis] ask result written to ${f}`))
+  // `--ask-extract=<question>`: same, then runs memory extraction on the turn and reports what was learned.
+  const askExtract = argv.find((a) => a.startsWith('--ask-extract='))?.slice('--ask-extract='.length).trim()
+  if (ask || askExtract) {
+    void jarvis?.askToFile((ask || askExtract)!, { extract: !!askExtract }).then((f) => console.log(`[jarvis] ask result written to ${f}`))
     return
   }
   if (argv.includes('--diagnose')) {

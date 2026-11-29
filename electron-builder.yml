@@ -14,7 +14,7 @@ asarUnpack:
 extraResources:
   - from: resources/models
     to: models
-    filter: ["*.onnx", "*.bin"]
+    filter: ["*.onnx", "*.bin", "*.txt"]
   - from: resources/bin
     to: bin
   - from: resources

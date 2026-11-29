@@ -75,6 +75,8 @@ interface State {
   memories: Memory[]
   memoryQuery: string
   memStats: { memories: number; messages: number; conversations: number }
+  /** Memories waiting for the user's approval (sensitive items). */
+  memPending: number
   log: ActivityEntry[]
   tools: ToolInfo[]
   reports: Report[]
@@ -134,6 +136,7 @@ export const useStore = create<State>(() => ({
   memories: [],
   memoryQuery: '',
   memStats: { memories: 0, messages: 0, conversations: 0 },
+  memPending: 0,
   log: [],
   tools: [],
   reports: [],
@@ -206,8 +209,8 @@ export const load = {
   },
   async memories() {
     const q = get().memoryQuery
-    const [memories, memStats] = await Promise.all([call('memory.search', q), call('memory.stats')])
-    set({ memories, memStats })
+    const [memories, memStats, pending] = await Promise.all([call('memory.search', q), call('memory.stats'), call('memory.pending')])
+    set({ memories: memories.filter((m) => m.status !== 'pending'), memStats, memPending: pending.length })
   },
   async activity() {
     set({ log: await call('activity.list') })
@@ -365,6 +368,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
+      break
+    case 'memory-pending':
+      set({ memPending: e.count })
       break
     case 'data-changed':
       if (e.entity === 'tasks') void load.tasks()

@@ -174,6 +174,18 @@ describe('Google OAuth (installed-app flow with PKCE)', () => {
       expect(revoked).toBe('rt-gmail')
     })
 
+    it('reports missing scopes after a partial grant and survives a restart', () => {
+      const h = harness()
+      h.repos.settings.update({ google: { clientId: 'client-123' } })
+      h.vault.set('google_client_secret', 's')
+      h.vault.set('google_oauth', JSON.stringify({ refresh_token: 'rt', access_token: 'at', expires_at: Date.now() + 3600e3, scope: GMAIL_SCOPES[0], email: 'me@x.com' }))
+      const auth = new GoogleAuth(h.vault, () => 'client-123', async () => undefined, () => undefined, { auth: '', token: '', revoke: '' })
+      expect(auth.getStatus()).toMatchObject({ connected: true, scopes: [GMAIL_SCOPES[0]], missingScopes: [GMAIL_SCOPES[1]] })
+      expect(auth.getStatus().message).toMatch(/drafts & send.*Reconnect/)
+      h.vault.set('google_oauth', JSON.stringify({ refresh_token: 'rt', access_token: 'at', expires_at: Date.now() + 3600e3, scope: GMAIL_SCOPES.join(' '), email: 'me@x.com' }))
+      expect(auth.refreshStatus()).toMatchObject({ missingScopes: [], message: null })
+    })
+
     it('a revoked refresh token (invalid_grant) disconnects cleanly with a reconnect message', async () => {
       const h = harness()
       h.repos.settings.update({ google: { clientId: 'client-123' } })

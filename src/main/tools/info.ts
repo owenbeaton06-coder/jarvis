@@ -7,6 +7,8 @@ import { fetchWeather } from '../integrations/weather'
 import { fetchHeadlines } from '../integrations/news'
 import { systemSnapshot } from '../integrations/system'
 import type { CalendarEvent, Reminder } from '@shared/types'
+import { findConflicts, overlapping } from '@shared/calendar'
+import type { CalendarSource } from '../integrations/calendarSource'
 
 function tavily(ctx: ToolContext): Tavily {
   const key = ctx.vault.get('tavily')
@@ -23,6 +25,36 @@ const fmtEvent = (e: CalendarEvent) =>
     : `• ${localDateTime(e.start)} – ${new Date(e.end).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })}: ${e.title} [${e.calendar}]${e.location ? ` @ ${e.location}` : ''}`
 
 const fmtReminder = (r: Reminder) => `• ${r.title}${r.dueAt ? ` (due ${localDateTime(r.dueAt)})` : ''} [${r.list}] id=${r.id}`
+
+/** The active schedule source; falls back to macOS Calendar when no source factory is wired. */
+function cal(ctx: ToolContext): CalendarSource {
+  if (ctx.calendar) return ctx.calendar()
+  const n = ctx.native
+  return {
+    id: 'macos',
+    label: 'macOS Calendar',
+    events: (a, b) => n.events(a, b),
+    createEvent: (e) => n.createEvent(e),
+    updateEvent: (id, p) => n.updateEvent(id, p),
+    getEvent: async (id) => {
+      const at = Date.parse(id.slice(id.lastIndexOf('|') + 1))
+      return Number.isNaN(at) ? null : ((await n.events(new Date(at - 60000), new Date(at + 86400000))).find((e) => e.id === id) ?? null)
+    }
+  }
+}
+
+/** Events overlapping a proposed slot (best effort: an unreadable calendar yields no warning, never a block). */
+async function clashes(src: CalendarSource, start: string, end: string | undefined, allDay: boolean, ignoreId?: string): Promise<CalendarEvent[]> {
+  if (allDay) return []
+  const s = new Date(start)
+  const e = end ? new Date(end) : new Date(s.getTime() + 3600000)
+  try {
+    return overlapping(await src.events(new Date(s.getTime() - 86400000), new Date(e.getTime() + 86400000)), s, e, ignoreId)
+  } catch {
+    return []
+  }
+}
+const clashNote = (c: CalendarEvent[]) => (c.length ? `\n⚠ Overlaps with: ${c.map((x) => `${x.title} (${localDateTime(x.start)})`).join('; ')}` : '')
 
 const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 
@@ -173,21 +205,24 @@ export const infoTools: Tool[] = [
 
   defineTool({
     name: 'calendar_list',
-    description: "List events from the user's calendar (Google Calendar when connected, otherwise macOS Calendar) between two times. Defaults to today.",
+    description: "List events from the user's calendar (Google Calendar when connected, otherwise macOS Calendar) between two times. Defaults to today. Each event has an id for calendar_update.",
     schema: z.object({ start: isoInput.optional(), end: isoInput.optional() }),
     risk: 'safe',
     describe: () => ({ title: 'Read calendar', detail: '' }),
     run: async (i, ctx) => {
       const start = i.start ? new Date(i.start) : startOfDay()
       const end = i.end ? new Date(i.end) : new Date(start.getTime() + 86400000)
-      const src = ctx.calendar ? ctx.calendar() : { label: 'macOS Calendar', events: (a: Date, b: Date) => ctx.native.events(a, b) }
+      const src = cal(ctx)
       const ev = await src.events(start, end)
-      return ev.length ? `Source: ${src.label}\n${ev.length} event(s) from ${start.toDateString()} to ${end.toDateString()}:\n${ev.map(fmtEvent).join('\n')}` : `Source: ${src.label}. No events between ${start.toDateString()} and ${end.toDateString()}.`
+      const conflicts = findConflicts(ev)
+      return ev.length
+        ? `Source: ${src.label}\n${ev.length} event(s) from ${start.toDateString()} to ${end.toDateString()}:\n${ev.map((e) => `${fmtEvent(e)} id=${e.id}`).join('\n')}${conflicts.length ? `\n\n⚠ ${conflicts.length} overlap(s): ${conflicts.map((c) => `"${c.a.title}" and "${c.b.title}" (${c.minutes} min)`).join('; ')}` : ''}`
+        : `Source: ${src.label}. No events between ${start.toDateString()} and ${end.toDateString()}.`
     }
   }),
   defineTool({
     name: 'calendar_create',
-    description: "Create an event in the user's calendar (Google Calendar when connected, otherwise macOS Calendar). Times are local ISO-8601 (e.g. 2026-11-29T14:00). Defaults to 1 hour and the primary calendar.",
+    description: "Create an event in the user's calendar (Google Calendar when connected, otherwise macOS Calendar). Times are local ISO-8601 (e.g. 2026-11-29T14:00). Defaults to 1 hour and the primary calendar. Overlaps with existing events are shown to the user and reported back; mention them.",
     schema: z.object({
       title: z.string().min(1),
       start: isoInput,
@@ -199,11 +234,73 @@ export const infoTools: Tool[] = [
       alertMinutes: z.number().int().min(0).max(10080).optional()
     }),
     risk: 'confirm',
-    describe: (i) => ({ title: 'Create calendar event', detail: `${i.title}\n${localDateTime(i.start)}${i.end ? ` – ${localDateTime(i.end)}` : ''}${i.location ? `\n@ ${i.location}` : ''}` }),
+    describe: async (i, ctx) => {
+      const c = await clashes(cal(ctx), i.start, i.end, i.allDay)
+      return { title: 'Create calendar event', detail: `${i.title}\n${localDateTime(i.start)}${i.end ? ` – ${localDateTime(i.end)}` : ''}${i.location ? `\n@ ${i.location}` : ''}${clashNote(c)}`, danger: c.length > 0 }
+    },
     run: async (i, ctx) => {
-      const e = ctx.calendar ? await ctx.calendar().createEvent(i) : await ctx.native.createEvent(i)
+      const src = cal(ctx)
+      const c = await clashes(src, i.start, i.end, i.allDay)
+      const e = await src.createEvent(i)
       ctx.emit({ type: 'data-changed', entity: 'calendar' })
-      return { text: `Created: ${fmtEvent(e)}`, summary: `Event: ${e.title}` }
+      return { text: `Created: ${fmtEvent(e)} id=${e.id}${c.length ? `\nConflict: it overlaps ${c.map((x) => `"${x.title}" at ${localDateTime(x.start)}`).join(', ')}. Tell the user.` : ''}`, summary: `Event: ${e.title}${c.length ? ' (overlaps)' : ''}` }
+    }
+  }),
+  defineTool({
+    name: 'calendar_update',
+    description: 'Edit an existing calendar event by id (from calendar_list): rename, reschedule (moving the start keeps the duration unless end is given), change location or notes. Recurring events: only that occurrence changes.',
+    schema: z.object({
+      id: z.string().min(3),
+      title: z.string().min(1).optional(),
+      start: isoInput.optional(),
+      end: isoInput.optional(),
+      allDay: z.boolean().optional(),
+      location: z.string().optional().describe('empty string clears it'),
+      notes: z.string().optional()
+    }),
+    risk: 'confirm',
+    defaultMode: 'ask',
+    describe: async (i, ctx) => {
+      const src = cal(ctx)
+      const cur = await src.getEvent(i.id)
+      if (!cur) return { title: 'Edit calendar event', detail: `Event ${i.id} (could not be loaded)` }
+      const start = i.start ?? cur.start
+      const end = i.end ?? (i.start ? new Date(Date.parse(i.start) + Date.parse(cur.end) - Date.parse(cur.start)).toISOString() : cur.end)
+      const changes = [
+        i.title && i.title !== cur.title ? `Title: ${cur.title} → ${i.title}` : '',
+        i.start || i.end ? `When: ${localDateTime(cur.start)} → ${localDateTime(start)} – ${localDateTime(end)}` : '',
+        i.location !== undefined ? `Location: ${cur.location ?? '(none)'} → ${i.location || '(none)'}` : '',
+        i.notes !== undefined ? 'Notes updated' : ''
+      ].filter(Boolean)
+      const c = i.start || i.end ? await clashes(src, start, end, i.allDay ?? cur.allDay, cur.id) : []
+      return { title: `Edit "${cur.title}"`, detail: `${changes.join('\n') || 'No changes'}${clashNote(c)}`, danger: c.length > 0 }
+    },
+    run: async (i, ctx) => {
+      const { id, ...patch } = i
+      if (!Object.values(patch).some((v) => v !== undefined)) return 'Error: nothing to change.'
+      const src = cal(ctx)
+      const e = await src.updateEvent(id, patch)
+      const c = i.start || i.end ? await clashes(src, e.start, e.end, e.allDay, e.id) : []
+      ctx.emit({ type: 'data-changed', entity: 'calendar' })
+      return { text: `Updated: ${fmtEvent(e)} id=${e.id}${c.length ? `\nConflict: now overlaps ${c.map((x) => `"${x.title}"`).join(', ')}.` : ''}`, summary: `Event updated: ${e.title}` }
+    }
+  }),
+  defineTool({
+    name: 'calendar_conflicts',
+    description: 'Find overlapping (double-booked) events in the coming days. Use for "any conflicts this week?", or before planning.',
+    schema: z.object({ days: z.number().int().min(1).max(60).default(7) }),
+    risk: 'safe',
+    describe: () => ({ title: 'Check calendar conflicts', detail: '' }),
+    run: async (i, ctx) => {
+      const start = new Date()
+      const src = cal(ctx)
+      const ev = await src.events(start, new Date(start.getTime() + i.days * 86400000))
+      const c = findConflicts(ev)
+      if (!c.length) return { text: `Source: ${src.label}. No overlapping events in the next ${i.days} day(s) (${ev.length} event(s) checked).`, summary: 'No conflicts' }
+      return {
+        text: `Source: ${src.label}. ${c.length} conflict(s) in the next ${i.days} day(s):\n${c.map((x) => `• ${localDateTime(x.a.start)}: "${x.a.title}" [${x.a.calendar}] overlaps "${x.b.title}" [${x.b.calendar}] by ${x.minutes} min (ids ${x.a.id}, ${x.b.id})`).join('\n')}`,
+        summary: `${c.length} calendar conflict(s)`
+      }
     }
   }),
   defineTool({

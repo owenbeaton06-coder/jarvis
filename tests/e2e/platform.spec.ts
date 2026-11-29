@@ -129,12 +129,22 @@ test('the Mac app signs in to the same account and receives everything', async (
   mac = await electron.launch({ args: [join(root, 'out/main/index.js')], env: cleanEnv({ JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_SERVER_URL: SITE }) })
   macPage = await mac.firstWindow()
   await macPage.waitForSelector('text=J.A.R.V.I.S.')
-  // Something made on the Mac before signing in must survive and upload.
-  await macCall('notes.add', { title: 'Written on the Mac before sign-in', body: 'offline note' })
-  await macPage.getByRole('button', { name: 'Account' }).first().click()
+  // The Mac opens on the sign-in screen, and the main process refuses everything else until then.
+  await expect(macPage.getByText('Sign in to your JARVIS account to continue.')).toBeVisible()
+  await expect(macCall('tasks.list', 'open')).rejects.toThrow(/Sign in to your JARVIS account/)
+  await expect(macCall('settings.update', { permissions: { shell_run: 'auto' } })).rejects.toThrow(/Sign in/)
   await macPage.getByLabel('Email').fill(email)
+  await macPage.getByLabel('Password').fill('wrong password here')
+  await macPage.getByRole('button', { name: 'Sign in' }).last().click()
+  await expect(macPage.getByText('Email or password is incorrect.').first()).toBeVisible()
+  await expect(macCall('tasks.list', 'open')).rejects.toThrow(/Sign in/)
   await macPage.getByLabel('Password').fill(password)
   await macPage.getByRole('button', { name: 'Sign in' }).last().click()
+  await expect(macPage.getByText('Intelligence centre')).toBeVisible({ timeout: 20000 })
+  await macCall('notes.add', { title: 'Written on the Mac', body: 'mac note' })
+  if (await macPage.getByText('System config').isVisible()) await macPage.keyboard.press('Escape')
+  await macPage.getByRole('button', { name: 'Settings (⌘,)' }).click()
+  await macPage.getByRole('button', { name: 'Account' }).first().click()
   await expect(macPage.getByText('Synced', { exact: true })).toBeVisible({ timeout: 20000 })
   await expect.poll(async () => ((await macCall('tasks.list', 'open')) as { title: string }[]).map((t) => t.title), { timeout: 15000 }).toContain('Write the launch post')
   const projects = (await macCall('projects.list')) as { name: string; openTasks: number }[]
@@ -146,7 +156,7 @@ test('the Mac app signs in to the same account and receives everything', async (
 
 test('changes on the Mac appear on the website live', async () => {
   await web.getByRole('button', { name: /^Notes/ }).click()
-  await expect(web.getByText('Written on the Mac before sign-in')).toBeVisible({ timeout: 15000 })
+  await expect(web.getByText('Written on the Mac', { exact: true })).toBeVisible({ timeout: 15000 })
   await macCall('notes.add', { title: 'Live from the Mac', body: 'hello browser' })
   await expect(web.getByText('Live from the Mac')).toBeVisible({ timeout: 15000 })
   // Preferences follow the account.
@@ -181,6 +191,17 @@ test('works at phone size without horizontal scrolling', async () => {
   await web.screenshot({ path: 'test-results/web-mobile.png' })
   await web.setViewportSize({ width: 1440, height: 900 })
   await web.screenshot({ path: 'test-results/web-desktop.png' })
+})
+
+test('signing out of the Mac locks it again; signing back in restores everything', async () => {
+  await macCall('account.signOut')
+  await expect(macPage.getByText('Sign in to your JARVIS account to continue.')).toBeVisible({ timeout: 10000 })
+  await expect(macCall('notes.list')).rejects.toThrow(/Sign in/)
+  await macPage.getByLabel('Email').fill(email)
+  await macPage.getByLabel('Password').fill(password)
+  await macPage.getByRole('button', { name: 'Sign in' }).last().click()
+  await expect(macPage.getByText('Intelligence centre')).toBeVisible({ timeout: 20000 })
+  expect(((await macCall('notes.list')) as { title: string }[]).map((n) => n.title)).toContain('Live from the Mac')
 })
 
 test('signing out of the website returns to the sign-in screen', async () => {

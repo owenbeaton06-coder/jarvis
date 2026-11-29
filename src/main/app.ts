@@ -163,10 +163,14 @@ export class JarvisApp {
       dbPath: join(paths.dataDir, 'jarvis.db'),
       vault: this.vault,
       settings: () => this.settings,
-      emit: (status) => this.emit({ type: 'account-status', status }),
+      emit: (status) => {
+        this.emit({ type: 'account-status', status })
+        this.lockChanged()
+      },
       onApplied: (entities) => this.syncApplied(entities),
       onKeys: () => void this.providers.refresh(),
-      log: this.log
+      log: this.log,
+      requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1'
     })
     this.migrateToGroqFish()
     this.repos.reports.failStale()
@@ -177,6 +181,39 @@ export class JarvisApp {
     // Embed memories saved before semantic search existed (background; never blocks startup).
     setTimeout(() => void this.memory.index(), 4000)
     setTimeout(() => this.account.start(), 1500)
+  }
+
+  /** JARVIS on the Mac requires a signed-in account (set JARVIS_TEST_NO_LOGIN=1 only for automated tests). */
+  get locked(): boolean {
+    return this.account.status().locked
+  }
+
+  private static readonly LOCKED_OK = new Set(['account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.resolveChoice', 'account.signOut', 'settings.get', 'app.info', 'app.openExternal'])
+
+  allowedWhileLocked(method: string, args: unknown[]): boolean {
+    if (JarvisApp.LOCKED_OK.has(method)) return true
+    // The only setting that can change before sign-in is which server to sign in to.
+    if (method === 'settings.update') {
+      const patch = args[0]
+      return !!patch && typeof patch === 'object' && Object.keys(patch).every((k) => k === 'account')
+    }
+    return false
+  }
+
+  private wasLocked: boolean | null = null
+
+  /** Signing out (or being signed out remotely) stops everything that runs in the background. */
+  private lockChanged(): void {
+    const locked = this.locked
+    if (locked === this.wasLocked) return
+    const first = this.wasLocked === null
+    this.wasLocked = locked
+    if (locked) {
+      this.stopVoice()
+      this.orchestrator.cancel()
+      this.speech.stop()
+      this.notifier.stop()
+    } else if (!first) this.notifier.start()
   }
 
   /** Changes arrived from the account (another device): refresh what the interface shows. */

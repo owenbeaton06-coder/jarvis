@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Cloud, CloudOff, CreditCard, ExternalLink, Laptop, Loader2, LogOut, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import type { AccountDetails, AccountStatus, BillingStatus, Settings as S } from '@shared/types'
-import { load, toast, updateSettings, useStore } from '../state/store'
+import { load, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { H, Row, Sub } from './Settings'
 
@@ -62,8 +62,8 @@ export function AccountSection({ s }: { s: S }) {
   )
 }
 
-function ServerRow({ s, a }: { s: S; a: AccountStatus }) {
-  const [url, setUrl] = useState(s.account.serverUrl)
+export function ServerRow({ s, a }: { s: S; a: AccountStatus }) {
+  const [url, setUrl] = useState(s.account.serverUrl || (a.configured ? '' : 'http://localhost:8787'))
   const dirty = url.trim() !== s.account.serverUrl
   return (
     <Row label="JARVIS server" hint="Where your account lives. Changing it requires signing in again.">
@@ -75,8 +75,10 @@ function ServerRow({ s, a }: { s: S; a: AccountStatus }) {
             onClick={async () => {
               const v = url.trim().replace(/\/$/, '')
               if (v && !/^https:\/\//.test(v) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(v)) return toast('Use an https:// address (http is only allowed for localhost).', 'error')
-              await updateSettings({ account: { serverUrl: v } })
+              // Only the server address: this also works on the sign-in screen, before anything else is allowed.
+              await call('settings.update', { account: { serverUrl: v } }).catch((e) => toast(errText(e), 'error'))
               await load.account()
+              toast('Server saved.')
             }}
           >
             Save
@@ -146,7 +148,7 @@ export function SignedOut({ onDone }: { onDone?: () => void }) {
   )
 }
 
-function AccountChoice({ a }: { a: AccountStatus }) {
+export function AccountChoice({ a }: { a: AccountStatus }) {
   const { busy, run } = useBusy()
   return (
     <div className="hud-panel max-w-xl border-amber/40 p-4">

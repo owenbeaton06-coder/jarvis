@@ -16,7 +16,7 @@ function cleanEnv(): Record<string, string> {
 const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const)
 
 test.beforeAll(async () => {
-  app = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1' } })
+  app = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1520, height: 940 })
   await page.waitForSelector('text=J.A.R.V.I.S.')
@@ -210,7 +210,7 @@ test.describe('upgrade migration', () => {
     test(`old defaults move to Groq + Fish ${withKey ? 'but a configured Anthropic provider is kept' : 'when no key was ever saved'}`, async () => {
       const dir = mkdtempSync(join(tmpdir(), 'jarvis-mig-'))
       // First run: create an old-style profile (Anthropic + macOS voice + on-device STT).
-      let a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+      let a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
       let p = await a.firstWindow()
       await p.waitForSelector('text=J.A.R.V.I.S.')
       await p.evaluate(async (k) => {
@@ -226,7 +226,7 @@ test.describe('upgrade migration', () => {
       const db = new Database(join(dir, 'jarvis.db'))
       db.prepare("DELETE FROM settings WHERE key = 'migration.groq-fish'").run()
       db.close()
-      a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+      a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
       p = await a.firstWindow()
       await p.waitForSelector('text=J.A.R.V.I.S.')
       const s = await p.evaluate(() => (window as any).jarvis.call('settings.get'))
@@ -241,7 +241,7 @@ test.describe('upgrade migration', () => {
 test.describe('gmail', () => {
   test('mail panel and Google settings are honest about connection state', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'jarvis-gmail-'))
-    const a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+    const a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
     const p = await a.firstWindow()
     await p.setViewportSize({ width: 1520, height: 940 })
     await p.waitForSelector('text=J.A.R.V.I.S.')

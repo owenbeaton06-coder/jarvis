@@ -55,7 +55,8 @@ export class WebAccount {
       userId: u?.id ?? null,
       deviceName: 'browser',
       sync: { state: !u ? 'signed-out' : this.connected ? 'idle' : 'offline', lastSyncAt: null, pending: 0, error: u && !this.connected ? 'Reconnecting to the JARVIS server…' : null, keys: null },
-      accountChoice: null
+      accountChoice: null,
+      locked: !u
     }
   }
 

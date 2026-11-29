@@ -74,7 +74,7 @@ function talk(): void {
   showWindow()
   win?.webContents.send('event', { type: 'focus-input' })
   const j = jarvis
-  if (!j || process.env.JARVIS_NO_MIC) return
+  if (!j || j.locked || process.env.JARVIS_NO_MIC) return
   j.startVoice()
     .then(() => j.pushToTalk(true))
     .catch(() => undefined) // status/error is surfaced in the UI via voice-status
@@ -143,7 +143,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {
     if (!win || event.sender !== win.webContents) throw new Error('Unauthorized sender')
     if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
-    return handlers[method as RpcMethod](...(Array.isArray(args) ? args : []))
+    const a = Array.isArray(args) ? args : []
+    // Signed out: only signing in works (enforced here, not just hidden behind the login screen).
+    if (jarvis!.locked && !jarvis!.allowedWhileLocked(method, a)) throw new Error('Sign in to your JARVIS account to use JARVIS.')
+    return handlers[method as RpcMethod](...a)
   })
 
   win = createWindow()
@@ -153,7 +156,7 @@ app.whenReady().then(async () => {
   jarvis.applyLoginItem()
   // Verify the AI provider with a real (token-free) request at startup, then keep the status honest.
   void jarvis.providers.refresh()
-  jarvis.notifier.start()
+  if (!jarvis.locked) jarvis.notifier.start()
   if (process.argv.includes('--diagnose')) void jarvis.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
   setInterval(() => {
     const st = jarvis?.providers.status()

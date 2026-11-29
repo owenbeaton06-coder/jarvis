@@ -282,6 +282,8 @@ export interface AccountStatus {
   sync: { state: SyncState; lastSyncAt: string | null; pending: number; error: string | null; keys: 'synced' | 'pending' | 'error' | null }
   /** Set when this Mac holds data from a different account than the one signing in. */
   accountChoice: { previousEmail: string | null } | null
+  /** True while JARVIS refuses to work until you sign in (the Mac requires an account). */
+  locked: boolean
 }
 
 export type MemoryCategory = 'preference' | 'habit' | 'person' | 'project' | 'decision' | 'objective' | 'workflow' | 'instruction' | 'fact' | 'general'

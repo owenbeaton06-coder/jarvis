@@ -50,6 +50,8 @@ export class AccountService {
       onApplied: (entities: Set<SyncEntity>) => void
       onKeys: () => void
       log: (msg: string, err?: unknown) => void
+      /** Whether the app may only be used signed in (always, except in automated tests). */
+      requireLogin?: () => boolean
     }
   ) {
     this.engine = new SyncEngine(d.db, this.transport(), { onApplied: d.onApplied, log: d.log })
@@ -78,7 +80,8 @@ export class AccountService {
       userId: this.session?.user.id ?? null,
       deviceName: this.session ? hostname().replace(/\.local$/, '') : null,
       sync: { state: this.session ? this.state : 'signed-out', lastSyncAt: this.engine.lastSyncAt, pending: this.engine.pending(), error: this.error, keys: this.keys },
-      accountChoice: this.choice
+      accountChoice: this.choice,
+      locked: (this.d.requireLogin?.() ?? true) && (!this.session || !!this.choice)
     }
   }
 

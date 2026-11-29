@@ -28,7 +28,8 @@
     "dev:web": "vite --config vite.web.config.ts",
     "build:server": "npm --prefix server run build",
     "build:deploy": "npm run build:web && npm run build:server",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "local": "node scripts/local-stack.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

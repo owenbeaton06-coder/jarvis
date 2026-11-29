@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
     whisperModel: 'small.en',
     groqSttModel: 'whisper-large-v3-turbo',
     micDeviceId: '',
-    fish: { voiceId: '', voiceName: '', model: 's2.1-pro', latency: 'balanced', speed: 1, volume: 0 }
+    fish: { voiceId: '', voiceName: '', model: 's2.1-pro-free', latency: 'balanced', speed: 1, volume: 0 }
   },
   permissions: {},
   newsFeeds: [

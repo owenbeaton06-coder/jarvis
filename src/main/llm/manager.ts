@@ -31,7 +31,10 @@ export class ProviderManager {
   /** Why the provider cannot be built, or null if it can. */
   private missing(s: Settings): string | null {
     const label = { groq: 'GroqCloud', anthropic: 'Anthropic', openai: 'OpenAI', custom: 'custom provider' }[s.provider]
-    if (s.provider !== 'custom' && !this.keyFor(s)) return `No ${label} API key is configured.`
+    if (s.provider !== 'custom' && !this.keyFor(s)) {
+      const stored = this.vault.status().find((x) => x.name === s.provider)?.configured
+      return stored ? `The saved ${label} key could not be unlocked from the macOS Keychain (access was refused). Paste the key again.` : `No ${label} API key is configured.`
+    }
     if (s.provider === 'custom' && !s.customBaseUrl) return 'The custom provider needs a base URL.'
     if (!this.modelOf(s)) return `Choose a ${label} model.`
     return null

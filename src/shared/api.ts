@@ -29,6 +29,31 @@ import type {
   Weather
 } from './types'
 
+export interface DiagStepView {
+  name: string
+  ok: boolean
+  info?: boolean
+  status?: number
+  ms?: number
+  detail: string
+}
+export interface ProviderDiagView {
+  provider: 'groq' | 'fishaudio'
+  ok: boolean
+  summary: string
+  config: Record<string, string | number | boolean | null>
+  steps: DiagStepView[]
+  ranAt: string
+}
+export interface DiagnosticsResult {
+  groq: ProviderDiagView
+  fish: ProviderDiagView
+  /** Fish clip for the in-app playback check (only on the run that produced it). */
+  fishClip?: Uint8Array
+  playback?: { ok: boolean; seconds: number | null; error: string | null; at: string }
+  lastSuccess: { groq: string | null; fish: string | null }
+}
+
 export interface ToolInfo {
   name: string
   description: string
@@ -81,6 +106,9 @@ export interface Rpc {
   'notes.delete': (id: number) => boolean
 
   'activity.list': () => ActivityEntry[]
+  'diagnostics.run': () => DiagnosticsResult
+  'diagnostics.last': () => DiagnosticsResult | null
+  'diagnostics.recordPlayback': (r: { ok: boolean; seconds: number | null; error: string | null }) => DiagnosticsResult | null
   'briefing.get': () => Briefing
   'intel.run': (input: { kind: ReportKind; query: string; path?: string }) => Report
   'intel.list': () => Report[]
@@ -130,7 +158,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats',
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
-  'activity.list', 'tools.list', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
+  'activity.list', 'tools.list', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',

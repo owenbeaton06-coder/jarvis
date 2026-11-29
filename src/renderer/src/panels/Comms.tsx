@@ -64,6 +64,9 @@ function Banner() {
         <div className="font-display text-[9.5px] tracking-[0.2em] uppercase">{bad ? 'AI provider not connected' : 'AI provider unreachable'}</div>
         <div className="mt-0.5 leading-snug">{msg}</div>
       </div>
+      <button className="hud-btn shrink-0" onClick={() => openSettings('diagnostics')} title="Run a detailed connection audit">
+        Diagnose
+      </button>
       {bad ? (
         <button className="hud-btn primary shrink-0" onClick={() => openSettings('providers')}>
           Connect

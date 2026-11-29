@@ -20,13 +20,16 @@ import { readDocument } from './tools/desktop'
 import { IntelService } from './intel'
 import { Notifier } from './notifier'
 import { buildBriefing } from './briefing'
+import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
+import type { DiagnosticsResult } from '@shared/api'
+import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { SpeechService } from './voice/speech'
 import { VoiceController, parseYesNo } from './voice/controller'
 import { WakeWordDetector } from './voice/wakeWord'
 import { LocalWhisper, Vad, type SpeechToText } from './voice/stt'
 import { VoiceServices } from './voice/services'
-import { FishAudioClient, isFishSampleUrl } from './voice/fish'
+import { FishAudioClient, FishAudioSpeech, isFishSampleUrl } from './voice/fish'
 import { listMacVoices } from './voice/tts'
 import { systemSnapshot } from './integrations/system'
 import { fetchWeather, geocode } from './integrations/weather'
@@ -155,6 +158,81 @@ export class JarvisApp {
     if (voice.tts !== s.voice.tts || voice.stt !== s.voice.stt) patch.voice = voice
     if (Object.keys(patch).length) this.repos.settings.update(patch)
     db.prepare("INSERT INTO settings (key, value) VALUES ('migration.groq-fish', ?)").run(new Date().toISOString())
+  }
+
+  /** Run the provider audit; results (without keys or audio) are persisted for the diagnostics screen. */
+  async runDiagnostics(): Promise<DiagnosticsResult> {
+    const s = this.settings
+    // JARVIS's own code paths, exercised with the real provider after the raw HTTP checks.
+    const groqExtra: ExtraCheck[] =
+      s.provider === 'groq'
+        ? [
+            [
+              'JARVIS connection check (provider.ping)',
+              async () => {
+                const t0 = Date.now()
+                await this.providers.build().ping()
+                return { ok: true, ms: Date.now() - t0, detail: 'The check JARVIS uses for its status passed.' }
+              }
+            ],
+            [
+              `JARVIS streaming turn with ${this.registry.specs(s.mode).length} tools`,
+              async () => {
+                const t0 = Date.now()
+                let text = ''
+                const r = await this.providers.build().run({ system: 'You are a status check. Reply with one short sentence.', messages: [{ role: 'user', content: [{ type: 'text', text: 'Say: systems nominal.' }] }], tools: this.registry.specs(s.mode), onText: (d) => (text += d) })
+                return { ok: !!text.trim() || r.stopReason === 'tool_use', ms: Date.now() - t0, detail: text.trim() ? `Streamed: “${text.trim().slice(0, 60)}”` : `Stopped with ${r.stopReason}` }
+              }
+            ]
+          ]
+        : []
+    const fishExtra: ExtraCheck[] =
+      s.voice.tts === 'fishaudio' && this.vault.get('fishaudio')
+        ? [
+            [
+              'JARVIS speech engine (FishAudioSpeech.synthesize)',
+              async () => {
+                const engine = new FishAudioSpeech(this.vault.get('fishaudio')!, s.voice.fish)
+                const clip = await engine.synthesize('Diagnostics complete.')
+                return { ok: clip.audio.length > 1000, ms: engine.lastTtfbMs ?? undefined, detail: `${(clip.audio.length / 1024).toFixed(1)} KB ${clip.mime} · first audio after ${engine.lastTtfbMs} ms` }
+              }
+            ]
+          ]
+        : []
+    const [groq, fish] = await Promise.all([diagnoseGroq(this.vault, s, groqExtra), diagnoseFish(this.vault, s, fishExtra)])
+    const prev = this.lastDiagnostics()
+    const result: DiagnosticsResult = {
+      groq,
+      fish: fish.diag,
+      lastSuccess: { groq: groq.ok ? groq.ranAt : (prev?.lastSuccess.groq ?? null), fish: fish.diag.ok ? fish.diag.ranAt : (prev?.lastSuccess.fish ?? null) }
+    }
+    this.saveDiagnostics(result)
+    // A passing audit is also a real, successful request: let the live statuses reflect it.
+    if (groq.ok && s.provider === 'groq') void this.providers.verify(false)
+    if (fish.diag.ok && s.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
+    if (groq.ok && s.voice.stt === 'groq') void this.voiceServices.verifyStt()
+    return { ...result, fishClip: fish.clip }
+  }
+
+  private saveDiagnostics(r: DiagnosticsResult): void {
+    const { fishClip: _drop, ...clean } = r
+    this.repos.db.$raw.prepare("INSERT INTO settings (key, value) VALUES ('diagnostics.last', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(clean))
+  }
+
+  lastDiagnostics(): DiagnosticsResult | null {
+    const row = this.repos.db.$raw.prepare("SELECT value FROM settings WHERE key = 'diagnostics.last'").get() as { value: string } | undefined
+    return row ? (JSON.parse(row.value) as DiagnosticsResult) : null
+  }
+
+  /** CLI: `JARVIS --diagnose` writes a key-free report to the data folder. */
+  async diagnoseToFile(): Promise<string> {
+    const r = await this.runDiagnostics()
+    const { fishClip: _c, ...clean } = r
+    const file = join(this.paths.dataDir, 'diagnostics.json')
+    // Include the live statuses the interface shows (non-sensitive), so the report proves they agree.
+    await new Promise((res) => setTimeout(res, 1500))
+    writeFileSync(file, JSON.stringify({ ...clean, liveStatus: { ai: this.providers.status(), ...this.voiceServices.status() } }, null, 2))
+    return file
   }
 
   get settings(): Settings {
@@ -525,6 +603,15 @@ export class JarvisApp {
       },
 
       'activity.list': () => r.activity.list(500),
+      'diagnostics.run': () => this.runDiagnostics(),
+      'diagnostics.last': () => this.lastDiagnostics(),
+      'diagnostics.recordPlayback': (pb) => {
+        const last = this.lastDiagnostics()
+        if (!last) return null
+        const next = { ...last, playback: { ...pb, error: pb.error ? pb.error.slice(0, 300) : null, at: new Date().toISOString() } }
+        this.saveDiagnostics(next)
+        return next
+      },
       'briefing.get': () => buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length }),
       'intel.run': async (input) => {
         const attachments = input.kind === 'document' && input.path ? await this.resolveAttachments([{ kind: 'document', name: basename(input.path), path: input.path }]) : undefined

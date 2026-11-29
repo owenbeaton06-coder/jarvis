@@ -115,7 +115,14 @@ function lockDownSession(): void {
 
 const single = app.requestSingleInstanceLock()
 if (!single) app.quit()
-app.on('second-instance', showWindow)
+app.on('second-instance', (_e, argv) => {
+  // `JARVIS --diagnose` while JARVIS is running: audit the providers inside the running app.
+  if (argv.includes('--diagnose')) {
+    void jarvis?.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
+    return
+  }
+  showWindow()
+})
 
 app.whenReady().then(async () => {
   if (process.env.JARVIS_SELFTEST) return selfTest()
@@ -137,6 +144,7 @@ app.whenReady().then(async () => {
   // Verify the AI provider with a real (token-free) request at startup, then keep the status honest.
   void jarvis.providers.refresh()
   jarvis.notifier.start()
+  if (process.argv.includes('--diagnose')) void jarvis.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
   setInterval(() => {
     const st = jarvis?.providers.status()
     if (st && (st.state === 'offline' || (st.state === 'error' && st.fix === 'retry'))) void jarvis?.providers.verify(false)

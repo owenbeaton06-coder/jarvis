@@ -132,15 +132,27 @@ export class OpenAICompatProvider implements LLMProvider {
     }
   }
 
+  /**
+   * Verify credentials and model access. Uses GET /models (a list) rather than GET /models/{id}:
+   * model IDs such as "openai/gpt-oss-120b" contain a slash, which the SDK URL-encodes into the
+   * path, and providers answer that lookup with 404 even though the model exists.
+   */
   async ping(signal?: AbortSignal): Promise<void> {
+    let ids: string[] | null = null
     try {
-      if (this.id === 'openai' || this.id === 'groq') {
-        await this.client.models.retrieve(this.model, { signal, maxRetries: 0, timeout: 15000 })
-        return
-      }
-      // Many compatible servers don't implement GET /models/{id}; list and look for the model.
-      const ids = await this.listModels()
-      if (ids.length && !ids.includes(this.model)) throw new ProviderError(`The server is reachable but has no model named "${this.model}". Available: ${ids.slice(0, 8).join(', ')}`, 'config')
+      ids = []
+      for await (const m of this.client.models.list({ timeout: 15000, maxRetries: 0, signal })) ids.push(m.id)
+    } catch (err) {
+      // Some local servers don't implement /models; fall back to a one-token completion below.
+      if (!(err instanceof OpenAI.NotFoundError)) throw mapOpenAIError(err, signal)
+      ids = null
+    }
+    if (ids && ids.length) {
+      if (!ids.includes(this.model)) throw new ProviderError(`The key works, but model "${this.model}" isn't available to it. Available: ${ids.filter((i) => !/whisper|guard|tts/i.test(i)).slice(0, 8).join(', ')}`, 'config')
+      return
+    }
+    try {
+      await this.client.chat.completions.create({ model: this.model, messages: [{ role: 'user', content: 'ping' }], max_completion_tokens: 16 }, { signal, timeout: 20000 })
     } catch (err) {
       throw mapOpenAIError(err, signal)
     }

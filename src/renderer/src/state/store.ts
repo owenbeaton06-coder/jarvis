@@ -28,7 +28,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type SettingsSection = 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'about'
+export type SettingsSection = 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'memory' | 'intel' | 'activity'
 export interface Toast {
   id: number

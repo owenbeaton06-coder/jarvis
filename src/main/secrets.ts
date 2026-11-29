@@ -12,6 +12,17 @@ export interface Cipher {
   decrypt(data: Buffer): string
 }
 
+/** Environment variables accepted as a fallback when no key is stored in the vault. */
+export const SECRET_ENV: Record<SecretName, string> = {
+  groq: 'GROQ_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  custom: 'JARVIS_CUSTOM_API_KEY',
+  tavily: 'TAVILY_API_KEY',
+  fishaudio: 'FISH_API_KEY',
+  elevenlabs: 'ELEVENLABS_API_KEY'
+}
+
 export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs']
 
 export class SecretVault {
@@ -44,16 +55,39 @@ export class SecretVault {
 
   /** Main-process only. Never send the return value over IPC or into a prompt. */
   get(name: SecretName): string | null {
+    return this.stored(name) ?? this.fromEnv(name)
+  }
+
+  private stored(name: SecretName): string | null {
     if (this.cache.has(name)) return this.cache.get(name)!
     const row = this.db.select().from(secrets).where(eq(secrets.name, name)).get()
     if (!row) return null
-    const v = this.cipher.decrypt(Buffer.from(row.ciphertext, 'base64'))
-    this.cache.set(name, v)
-    return v
+    try {
+      const v = this.cipher.decrypt(Buffer.from(row.ciphertext, 'base64'))
+      this.cache.set(name, v)
+      return v
+    } catch {
+      // Undecryptable (e.g. Keychain item changed): treat as missing rather than crash.
+      return null
+    }
+  }
+
+  private fromEnv(name: SecretName): string | null {
+    const v = process.env[SECRET_ENV[name]]?.trim()
+    return v ? v : null
+  }
+
+  /** Where a key comes from (for diagnostics); never the key itself. */
+  source(name: SecretName): 'keychain' | 'environment' | 'none' {
+    return this.stored(name) ? 'keychain' : this.fromEnv(name) ? 'environment' : 'none'
   }
 
   status(): SecretStatus[] {
     const rows = new Map(this.db.select().from(secrets).all().map((r) => [r.name, r]))
-    return SECRET_NAMES.map((name) => ({ name, configured: rows.has(name), hint: rows.get(name)?.hint ?? null }))
+    return SECRET_NAMES.map((name) => {
+      if (rows.has(name)) return { name, configured: true, hint: rows.get(name)?.hint ?? null }
+      const env = this.fromEnv(name)
+      return { name, configured: !!env, hint: env ? `env ${SECRET_ENV[name]}` : null }
+    })
   }
 }

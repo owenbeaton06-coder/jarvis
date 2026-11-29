@@ -50,8 +50,12 @@ export interface FishOptions {
   volume: number
 }
 
+export const FREE_MODEL = 's2.1-pro-free'
+
 export class FishAudioSpeech implements TextToSpeech {
   readonly id = 'fishaudio'
+  /** True when a paid model hit "no credit" and this engine switched to the free model. */
+  downgraded = false
   /** Time to first audio byte of the most recent request (ms). */
   lastTtfbMs: number | null = null
   constructor(
@@ -85,6 +89,12 @@ export class FishAudioSpeech implements TextToSpeech {
       }
       if (!res.ok) {
         const err = await fishError(res)
+        // Paid model without API credit: use the free developer model rather than going silent.
+        if (err.kind === 'credit' && this.opts.model !== FREE_MODEL) {
+          this.opts = { ...this.opts, model: FREE_MODEL }
+          this.downgraded = true
+          continue
+        }
         if ((err.kind === 'rate_limit' || err.kind === 'server') && attempt < 4 && !signal?.aborted) {
           const ra = Number(res.headers.get('retry-after'))
           await new Promise((r) => setTimeout(r, Number.isFinite(ra) && ra > 0 ? ra * 1000 : 500 * 2 ** attempt))

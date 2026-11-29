@@ -136,6 +136,11 @@ export class VoiceServices {
       if (v.tts === 'fishaudio') {
         const client = new FishAudioClient(this.vault.get('fishaudio'))
         const credit = await client.credit()
+        if (v.fish.model !== 's2.1-pro-free' && Number(credit) <= 0) {
+          this.tts = { ...this.tts, state: 'online', message: null, fallback: null, detail: `API credit: ${credit} — the paid model “${v.fish.model}” needs credit, so JARVIS will use the free s2.1-pro-free model`, checkedAt: new Date().toISOString(), latencyMs: Date.now() - t0 }
+          this.publish()
+          return this.tts
+        }
         if (v.fish.voiceId && !(await client.voice(v.fish.voiceId))) throw new FishAudioError('The selected Fish Audio voice could not be found.', 'voice')
         this.tts = { ...this.tts, state: 'online', message: null, fallback: null, detail: `API credit: ${credit}`, checkedAt: new Date().toISOString(), latencyMs: Date.now() - t0 }
       } else {

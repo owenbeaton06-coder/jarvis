@@ -201,7 +201,9 @@ export class FishAudioClient {
 export const isFishSampleUrl = (u: string) => {
   try {
     const url = new URL(u)
-    return url.protocol === 'https:' && /(^|\.)fish\.audio$/.test(url.hostname)
+    if (url.protocol !== 'https:') return false
+    // Fish serves samples from its own domain or its Cloudflare R2 bucket ("fish-platform-data").
+    return /(^|\.)fish\.audio$/.test(url.hostname) || (/\.r2\.cloudflarestorage\.com$/.test(url.hostname) && url.pathname.startsWith('/fish-platform-data/'))
   } catch {
     return false
   }

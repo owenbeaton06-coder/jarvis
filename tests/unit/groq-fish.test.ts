@@ -136,3 +136,19 @@ describe('voice services: honest status + fallback', () => {
   })
 })
 
+
+describe('Fish sample previews', () => {
+  it('allows Fish sample hosts only', async () => {
+    const { isFishSampleUrl } = await import('../../src/main/voice/fish')
+    expect(isFishSampleUrl('https://platform.r2.fish.audio/task/abc.mp3')).toBe(true)
+    expect(isFishSampleUrl('https://c97f3361a1c971323738e24f451a0225.r2.cloudflarestorage.com/fish-platform-data/task/1f3b.mp3?X-Amz-Signature=x')).toBe(true)
+    expect(isFishSampleUrl('https://evil.r2.cloudflarestorage.com/other-bucket/x.mp3')).toBe(false)
+    expect(isFishSampleUrl('http://platform.r2.fish.audio/x.mp3')).toBe(false)
+  })
+
+  it('the default voice is an original British male voice from the public library', async () => {
+    const r = await new FishAudioClient(null).voice('65c0b8155c464a648161af8877404f11')
+    expect(r).toMatchObject({ title: 'Brian British', languages: ['en'] })
+    expect(isImpersonation({ title: r!.title, description: r!.description })).toBe(false)
+  })
+})

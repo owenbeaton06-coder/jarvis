@@ -21,6 +21,8 @@ import { coreHandlers, type Handlers } from '../../src/main/core/handlers'
 import type { Bus } from './bus'
 import type { SecretBox } from './crypto'
 import type { Hub } from './hub'
+import type { Commerce } from './commerce'
+import { DEFAULT_PLANS, type Entitlements } from './plans'
 
 /** Tools that act only on the user's own synced data or the public web. */
 export const WEB_TOOLS = new Set([
@@ -48,6 +50,9 @@ export interface WorkspaceDeps {
   dataDir: string
   modelsDir: string
   log: (msg: string, err?: unknown) => void
+  commerce: Commerce
+  /** The operator's own keys, lent to accounts whose plan includes hosted AI (metered). */
+  operator: { groq?: string; tavily?: string }
 }
 
 export class Workspace {
@@ -65,6 +70,9 @@ export class Workspace {
   private idleTimer: NodeJS.Timeout | null = null
   lastUsed = Date.now()
   timezone: string | undefined
+  /** Refreshed from the subscription on every request; the free plan until then. */
+  ent: Entitlements = DEFAULT_PLANS.free.entitlements
+  email: string | null = null
 
   constructor(
     readonly userId: string,
@@ -74,14 +82,19 @@ export class Workspace {
     mkdirSync(dir, { recursive: true })
     this.repos = createRepos(join(dir, `${userId}.db`))
     const box = d.box
-    this.vault = new SecretVault(this.repos.db, {
-      isAvailable: () => true,
-      encrypt: (s) => Buffer.from(box.seal(s, `workspace/${userId}`)),
-      decrypt: (b) => box.open(b.toString(), `workspace/${userId}`)
-    })
+    this.vault = new SecretVault(
+      this.repos.db,
+      {
+        isAvailable: () => true,
+        encrypt: (s) => Buffer.from(box.seal(s, `workspace/${userId}`)),
+        decrypt: (b) => box.open(b.toString(), `workspace/${userId}`)
+      },
+      // Never the server's environment; the operator's keys only when the plan includes hosted AI.
+      { env: false, fallback: (name) => (this.ent.hostedAi && (name === 'groq' || name === 'tavily') ? (d.operator[name] ?? null) : null) }
+    )
     const emit = (e: MainEvent) => this.emit(e)
     const settings = () => this.settings
-    this.memory = new MemoryService(this.repos, d.modelsDir, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: d.log })
+    this.memory = new MemoryService(this.repos, d.modelsDir, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: d.log, maxMemories: () => this.ent.memoryLimit })
     const noDesktop = async () => {
       throw new MacOnlyError('That')
     }
@@ -202,6 +215,19 @@ export class Workspace {
     }, 3 * 60 * 1000)
   }
 
+  async refreshEntitlements(email: string | null): Promise<void> {
+    this.email = email
+    const before = this.ent.hostedAi
+    this.ent = (await this.d.commerce.entitlements(this.userId, email)).entitlements
+    if (before !== this.ent.hostedAi) void this.providers.refresh()
+  }
+
+  /** True when the next AI call would use JARVIS's key rather than the user's own. */
+  private hosted(): boolean {
+    const p = this.settings.provider
+    return p === 'groq' && !this.vault.local('groq') && !!this.d.operator.groq && this.ent.hostedAi
+  }
+
   async call(method: string, args: unknown[]): Promise<unknown> {
     this.lastUsed = Date.now()
     const h = (this.handlers as Record<string, ((...a: unknown[]) => unknown) | undefined>)[method]
@@ -242,17 +268,20 @@ export class Workspace {
         await keysChanged()
         return (await this.secretStatus()).find((s) => s.name === name)!
       },
-      'chat.send': (text, opts) => {
+      'chat.send': async (text, opts) => {
         if (opts?.attachments?.some((a) => a.kind !== 'image')) throw new MacOnlyError('Attaching documents')
         const images = (opts?.attachments ?? []).filter((a): a is Extract<typeof a, { kind: 'image' }> => a.kind === 'image').slice(0, 4)
         if (images.some((a) => a.data.length > 8_000_000)) throw new Error('That image is too large (max ~6 MB).')
         const attachments = images.length ? { blocks: images.map((a) => ({ type: 'image' as const, mediaType: a.mediaType, data: a.data })), views: images.map((a) => ({ kind: 'image' as const, name: a.name, thumb: a.thumb })) } : undefined
+        // Metered before the request: the limit is enforced here on the server, not in the interface.
+        if (this.hosted() && this.providers.canSend().ok) await this.d.commerce.consume(this.userId, 'messages', this.ent.dailyMessages)
         const { conversationId, blocked } = this.orchestrator.send(text.slice(0, 20_000), { conversationId: opts?.conversationId, attachments })
         return { conversationId, ...(blocked ? { blocked } : {}) }
       },
       'chat.cancel': () => this.orchestrator.cancel(),
-      'intel.run': (input) => {
+      'intel.run': async (input) => {
         if (input.kind === 'document') throw new MacOnlyError('Document analysis')
+        if (this.hosted()) await this.d.commerce.consume(this.userId, 'research', this.ent.dailyResearch)
         return this.intel.start({ kind: input.kind, query: input.query.slice(0, 2000) })
       },
       'briefing.get': () => buildBriefing({ repos: r, native: new NativeBridge('', WEB_NATIVE), settings: this.settings, pendingApprovals: this.registry.approvals.list().length, offMac: WEB_NATIVE }),

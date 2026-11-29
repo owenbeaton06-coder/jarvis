@@ -53,6 +53,13 @@ export function resolvePaths(): Paths {
   return { dataDir, models: join(res, 'models'), nativeBin: join(res, 'bin', 'jarvis-native') }
 }
 
+/** Only Stripe's own checkout and billing pages are opened from billing responses. */
+async function openStripe(url: string): Promise<void> {
+  const u = new URL(url)
+  if (u.protocol !== 'https:' || !/(^|\.)stripe\.com$/.test(u.hostname)) throw new Error('Unexpected billing address.')
+  await shell.openExternal(u.toString())
+}
+
 export class JarvisApp {
   readonly repos: Repos
   readonly vault: SecretVault
@@ -560,7 +567,8 @@ export class JarvisApp {
       }
     }
     const wakeOk = existsSync(join(this.paths.models, 'hey_jarvis_v0.1.onnx')) && existsSync(join(this.paths.models, 'melspectrogram.onnx'))
-    const sttOk = existsSync(LocalWhisper.modelPath(this.paths.models, this.settings.voice.whisperModel))
+    // Downloads ship the base model only; larger ones are optional (the loader falls back to what exists).
+    const sttOk = [this.settings.voice.whisperModel, 'small.en', 'base.en'].some((m) => existsSync(LocalWhisper.modelPath(this.paths.models, m)))
     return { calendar, reminders, wakeWord: wakeOk ? 'ready' : 'missing-model', stt: sttOk ? 'ready' : 'missing-model' }
   }
 
@@ -714,6 +722,17 @@ export class JarvisApp {
       'account.revokeDevice': (id) => this.account.revokeDevice(id),
       'account.signOutOthers': () => this.account.signOutOthers(),
       'account.deleteAccount': (password) => this.account.deleteAccount(password),
+      'billing.status': () => this.account.billing(),
+      'billing.checkout': async (plan) => {
+        const r = await this.account.checkout(plan)
+        await openStripe(r.url)
+        return r
+      },
+      'billing.portal': async () => {
+        const r = await this.account.portal()
+        await openStripe(r.url)
+        return r
+      },
 
       'system.snapshot': () => systemSnapshot(this.native),
       'calendar.upcoming': async (days) => {

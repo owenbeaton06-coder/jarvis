@@ -38,6 +38,7 @@ export class WorkspaceManager implements Workspaces {
   async call(user: Principal, method: string, args: unknown[], timezone?: string): Promise<unknown> {
     const ws = await this.get(user.userId)
     if (timezone) ws.timezone = timezone
+    await ws.refreshEntitlements(user.email)
     return ws.call(method, args)
   }
 

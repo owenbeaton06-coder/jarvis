@@ -8,8 +8,13 @@ import { existsSync } from 'node:fs'
 import { z } from 'zod'
 import { SHARED_SECRETS, pushSchema, type SharedSecret } from '../../src/shared/sync'
 import { AuthError, type Principal, type SupabaseAdmin, type Verifier } from './auth'
+import { LimitError } from './commerce'
 import { Bus } from './bus'
 import type { Hub } from './hub'
+import { billingRoutes, publicBillingRoutes, type BillingDeps } from './billing'
+import type { Commerce } from './commerce'
+import { demoRoutes, type DemoOptions } from './demo'
+import { releaseRoutes } from './releases'
 
 export interface Workspaces {
   /** A typed RPC from the web app, run in the user's workspace. */
@@ -31,15 +36,14 @@ export interface ServerDeps {
   config: { supabaseUrl: string; supabaseAnonKey: string; siteUrl: string; version: string }
   workspaces?: Workspaces
   bus?: Bus
+  commerce?: Commerce
+  billing?: Omit<BillingDeps, 'hub' | 'bus' | 'commerce'>
+  demo?: DemoOptions
+  releasesDir?: string
   webRoot?: string
   log?: boolean
 }
 
-declare module 'fastify' {
-  interface FastifyRequest {
-    user: Principal
-  }
-}
 
 const secretName = z.enum(SHARED_SECRETS)
 
@@ -65,7 +69,7 @@ export async function buildServer(d: ServerDeps) {
   })
 
   app.setErrorHandler((err, _req, reply) => {
-    const status = err instanceof AuthError ? 401 : (err as { statusCode?: number }).statusCode ?? (err instanceof z.ZodError ? 400 : 500)
+    const status = err instanceof AuthError ? 401 : err instanceof LimitError ? 402 : (err as { statusCode?: number }).statusCode ?? (err instanceof z.ZodError ? 400 : 500)
     // Internal details stay in the server log; clients get a plain message without data.
     if (status >= 500) app.log.error(err)
     const message = err instanceof z.ZodError ? 'The request was not valid.' : status >= 500 ? 'Something went wrong on the JARVIS server.' : err instanceof Error ? err.message : 'Request failed.'
@@ -83,20 +87,38 @@ export async function buildServer(d: ServerDeps) {
   }
 
   app.get('/api/health', async () => ({ ok: true, version: d.config.version }))
+  const billingDeps = d.commerce ? { ...(d.billing ?? { stripe: null, webhookSecret: null, siteUrl: d.config.siteUrl, log: () => undefined }), commerce: d.commerce, hub: d.hub, bus } : null
+  if (billingDeps) publicBillingRoutes(app, billingDeps)
+  if (d.demo) demoRoutes(app, d.demo)
+  if (d.releasesDir) releaseRoutes(app, d.releasesDir)
+
   app.get('/api/config', async () => ({ supabaseUrl: d.config.supabaseUrl, supabaseAnonKey: d.config.supabaseAnonKey, siteUrl: d.config.siteUrl }))
 
   await app.register(async (api) => {
     api.addHook('preHandler', authenticate)
 
+    if (billingDeps) billingRoutes(api, billingDeps)
+
+    /** Mac ⇄ account sync is a plan feature (the website's own workspace always syncs in-process). */
+    const requireSync = async (req: FastifyRequest, reply: FastifyReply) => {
+      if (!d.commerce) return true
+      const { entitlements } = await d.commerce.entitlements(req.user.userId, req.user.email)
+      if (entitlements.sync) return true
+      reply.status(402).send({ error: 'Syncing the Mac app with your account is included in JARVIS Plus and above. Upgrade in Settings → Account → Subscription.' })
+      return false
+    }
+
     // ---------------- sync ----------------
-    api.post('/api/sync/push', async (req) => {
+    api.post('/api/sync/push', async (req, reply) => {
+      if (!(await requireSync(req, reply))) return reply
       const body = pushSchema.parse(req.body)
       const res = await d.hub.push(req.user.userId, body)
       bus.publish(req.user.userId, { type: 'sync', rev: res.rev }, body.deviceId)
       if (body.deviceId !== `web:${req.user.userId}`) d.workspaces?.changed(req.user.userId)
       return res
     })
-    api.get('/api/sync/pull', async (req) => {
+    api.get('/api/sync/pull', async (req, reply) => {
+      if (!(await requireSync(req, reply))) return reply
       const q = z.object({ since: z.coerce.number().int().min(0), limit: z.coerce.number().int().min(1).max(1000).default(500) }).parse(req.query)
       return d.hub.pull(req.user.userId, q.since, q.limit)
     })
@@ -123,6 +145,7 @@ export async function buildServer(d: ServerDeps) {
       const id = req.headers['x-device-id']
       const secret = req.headers['x-device-secret']
       if (typeof id !== 'string' || typeof secret !== 'string' || !(await d.hub.verifyDevice(req.user.userId, id, secret))) return reply.status(403).send({ error: 'This device is not registered to your account.' })
+      if (!(await requireSync(req, reply))) return reply
       reply.header('Cache-Control', 'no-store')
       return d.hub.secrets(req.user.userId)
     })
@@ -199,7 +222,7 @@ export async function buildServer(d: ServerDeps) {
   if (d.webRoot && existsSync(d.webRoot)) {
     await app.register(fastifyStatic, { root: d.webRoot, index: 'index.html', maxAge: '1h' })
     app.setNotFoundHandler((req: FastifyRequest, reply: FastifyReply) => {
-      if (req.url.startsWith('/api/')) return reply.status(404).send({ error: 'Not found' })
+      if (req.url.startsWith('/api/') || req.url.startsWith('/downloads/')) return reply.status(404).send({ error: 'Not found' })
       reply.header('Cache-Control', 'no-cache')
       return reply.sendFile('index.html')
     })

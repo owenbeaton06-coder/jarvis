@@ -4,7 +4,7 @@
 import { copyFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { SHARED_SECRETS, type PullResponse, type PushRequest, type PushResponse, type SyncEntity, type SyncTransport } from '@shared/sync'
-import type { AccountDetails, AccountStatus, Settings } from '@shared/types'
+import type { AccountDetails, AccountStatus, BillingStatus, PlanInfo, Settings } from '@shared/types'
 import type { SecretVault } from '../secrets'
 import { SyncEngine } from '../sync/engine'
 import type Database from 'better-sqlite3'
@@ -138,7 +138,7 @@ export class AccountService {
 
   async signUp(email: string, password: string, name: string): Promise<{ confirmEmail: boolean }> {
     const c = await this.cfg()
-    const j = await this.auth(`signup?redirect_to=${encodeURIComponent(`${c.siteUrl}/?confirmed=1`)}`, { email, password, data: { name: name.trim() } })
+    const j = await this.auth(`signup?redirect_to=${encodeURIComponent(`${c.siteUrl}/app?confirmed=1`)}`, { email, password, data: { name: name.trim() } })
     if (!j.access_token) return { confirmEmail: true }
     await this.finishSignIn(this.toSession(j), password)
     return { confirmEmail: false }
@@ -287,6 +287,22 @@ export class AccountService {
     this.state = 'signed-out'
     this.changed()
     return this.status()
+  }
+
+  // ---------------- subscription ----------------
+
+  async billing(): Promise<BillingStatus> {
+    const [b, p] = await Promise.all([this.api<Omit<BillingStatus, 'plans'>>('GET', '/api/billing'), fetch(`${this.server}/api/plans`).then((r) => r.json() as Promise<{ plans: PlanInfo[] }>)])
+    return { ...b, plans: p.plans }
+  }
+
+  /** Stripe's own page; the Mac opens it in the browser (payment details never pass through JARVIS). */
+  async checkout(plan: 'plus' | 'pro' | 'ultra'): Promise<{ url: string }> {
+    return this.api<{ url: string }>('POST', '/api/billing/checkout', { plan })
+  }
+
+  async portal(): Promise<{ url: string }> {
+    return this.api<{ url: string }>('POST', '/api/billing/portal', {})
   }
 
   private persist(): void {
@@ -469,6 +485,7 @@ export class AccountService {
         if (msg.type === 'sync' || msg.type === 'ready') void this.syncNow()
         if (msg.type === 'secrets') void this.syncKeys().then(() => this.changed())
         if (msg.type === 'account-deleted') void this.signedOutRemotely()
+        if (msg.type === 'entitlements') void this.syncNow()
       } catch {
         /* ignore malformed */
       }

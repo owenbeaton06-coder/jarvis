@@ -1,0 +1,47 @@
+/* Public site: the JARVIS identity, laid out for reading (the app itself is a fixed HUD). */
+.site {
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  user-select: text;
+  scroll-behavior: smooth;
+}
+.site a { text-decoration: none; }
+.site-wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+.site-h1 { font-family: var(--font-display); letter-spacing: 0.32em; font-weight: 700; color: var(--accent); text-shadow: 0 0 24px rgba(var(--accent-rgb), 0.45); }
+.site-h2 { font-family: var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; font-size: 15px; color: var(--accent); }
+.site-lede { color: #a9c9d6; font-size: 19px; line-height: 1.55; }
+.site-card {
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  background: linear-gradient(180deg, rgba(10, 30, 44, 0.55), rgba(4, 12, 20, 0.45));
+  border-radius: 4px;
+  transition: border-color 0.25s, transform 0.25s;
+}
+.site-card:hover { border-color: rgba(var(--accent-rgb), 0.38); }
+.site-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 3px;
+  font-family: var(--font-display); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;
+  border: 1px solid rgba(var(--accent-rgb), 0.45); color: var(--accent); transition: all 0.2s; cursor: pointer; background: transparent;
+}
+.site-btn:hover { background: rgba(var(--accent-rgb), 0.1); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.2); }
+.site-btn.primary { background: rgba(var(--accent-rgb), 0.16); border-color: var(--accent); box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.18); }
+.site-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.site-nav a { color: #8fb3c2; font-size: 15px; transition: color 0.2s; }
+.site-nav a:hover, .site-nav a[data-active='true'] { color: var(--accent); }
+.site-fade { animation: site-fade 0.7s ease both; }
+@keyframes site-fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* The arc core: concentric rings, slowly turning. */
+.core { position: relative; width: min(260px, 70vw); height: min(260px, 70vw); }
+.core > i { position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(var(--accent-rgb), 0.35); }
+.core > i:nth-child(1) { inset: 0; border-style: dashed; animation: spin 40s linear infinite; }
+.core > i:nth-child(2) { inset: 22px; border-width: 2px; border-color: rgba(var(--accent-rgb), 0.5) transparent rgba(var(--accent-rgb), 0.5) transparent; animation: spin 14s linear infinite reverse; }
+.core > i:nth-child(3) { inset: 48px; border-color: rgba(var(--accent-rgb), 0.25); animation: spin 22s linear infinite; border-style: dotted; border-width: 3px; }
+.core > i:nth-child(4) { inset: 84px; background: radial-gradient(circle, rgba(var(--accent-rgb), 0.9), rgba(var(--accent-rgb), 0.15) 55%, transparent 72%); border: none; animation: breathe 4s ease-in-out infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { 50% { transform: scale(1.08); opacity: 0.8; } }
+@media (prefers-reduced-motion: reduce) { .core > i, .site-fade { animation: none; } .site { scroll-behavior: auto; } }
+.site-table th, .site-table td { padding: 10px 12px; border-bottom: 1px solid rgba(var(--accent-rgb), 0.08); text-align: left; }
+.site-prose p { margin: 0 0 12px; line-height: 1.65; color: #b9d3de; }
+.site-prose h3 { font-family: var(--font-display); letter-spacing: 0.12em; font-size: 13px; color: var(--accent); margin: 26px 0 10px; text-transform: uppercase; }
+.site-prose ul { margin: 0 0 12px 18px; list-style: disc; color: #b9d3de; line-height: 1.6; }
+.site-prose code { font-family: var(--font-mono); font-size: 13px; background: rgba(var(--accent-rgb), 0.08); padding: 1px 5px; border-radius: 2px; }

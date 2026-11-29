@@ -5,7 +5,7 @@ import type { WebAccount } from './account'
 
 type Mode = 'in' | 'up' | 'reset' | 'new-password'
 
-export function AuthScreen({ account, initial, notice }: { account: WebAccount; initial?: Mode; notice?: string }) {
+export function AuthScreen({ account, initial, notice, next = '/app' }: { account: WebAccount; initial?: Mode; notice?: string; next?: string }) {
   const [mode, setMode] = useState<Mode>(initial ?? 'in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -24,17 +24,17 @@ export function AuthScreen({ account, initial, notice }: { account: WebAccount; 
     try {
       if (mode === 'in') {
         await account.signIn(email.trim(), password)
-        location.replace('/')
+        location.replace(next)
       } else if (mode === 'up') {
         const r = await account.signUp(email.trim(), password, name)
         if (r.confirmEmail) setMsg({ tone: 'ok', text: `Account created. Confirm it with the link we sent to ${email}, then sign in.` })
-        else location.replace('/')
+        else location.replace(next)
       } else if (mode === 'reset') {
         await account.resetPassword(email.trim())
         setMsg({ tone: 'ok', text: 'If that address has an account, a reset link is on its way.' })
       } else {
         await account.setNewPassword(password)
-        location.replace('/?password-changed=1')
+        location.replace('/app?password-changed=1')
       }
     } catch (err) {
       setMsg({ tone: 'bad', text: err instanceof Error ? err.message : String(err) })
@@ -58,7 +58,7 @@ export function AuthScreen({ account, initial, notice }: { account: WebAccount; 
   return (
     <div className="backdrop flex h-[100dvh] items-center justify-center overflow-y-auto p-4">
       <form onSubmit={submit} className="hud-panel selectable w-full max-w-[400px] p-6">
-        <h1 className="mb-1 text-center font-display text-[20px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
+        <a href="/" className="mb-1 block text-center font-display text-[20px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</a>
         <p className="mb-6 text-center text-[13px] text-muted">{mode === 'new-password' ? 'Choose a new password' : 'Your personal AI, on any device'}</p>
         {mode !== 'new-password' && (
           <div className="mb-5 flex gap-1.5">

@@ -1,6 +1,6 @@
 import { desc, eq, sql } from 'drizzle-orm'
 import type { Project, ProjectStatus } from '@shared/types'
-import { notes, projects, tasks } from '../schema'
+import { projects } from '../schema'
 import { now, type Db } from '../client'
 
 export class ProjectRepo {
@@ -8,8 +8,9 @@ export class ProjectRepo {
 
   private counts() {
     return {
-      openTasks: sql<number>`(SELECT count(*) FROM ${tasks} WHERE ${tasks.projectId} = ${projects.id} AND ${tasks.completedAt} IS NULL)`,
-      notes: sql<number>`(SELECT count(*) FROM ${notes} WHERE ${notes.projectId} = ${projects.id})`
+      // Fully qualified: inside the subquery an unqualified "id" would mean the task's own id.
+      openTasks: sql<number>`(SELECT count(*) FROM tasks t WHERE t.project_id = "projects"."id" AND t.completed_at IS NULL)`,
+      notes: sql<number>`(SELECT count(*) FROM notes n WHERE n.project_id = "projects"."id")`
     }
   }
 

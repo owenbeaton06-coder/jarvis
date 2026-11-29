@@ -38,6 +38,7 @@ import type {
   Weather,
   AccountStatus,
   AccountDetails,
+  BillingStatus,
   Project,
   ProjectStatus,
   JarvisNotification
@@ -165,6 +166,10 @@ export interface Rpc {
   'account.revokeDevice': (id: string) => void
   'account.signOutOthers': () => number
   'account.deleteAccount': (password: string) => AccountStatus
+  'billing.status': () => BillingStatus
+  /** Returns the Stripe page to open (Checkout for a new plan, the portal to change an existing one). */
+  'billing.checkout': (plan: 'plus' | 'pro' | 'ultra') => { url: string }
+  'billing.portal': () => { url: string }
 
   'projects.list': (includeArchived?: boolean) => Project[]
   'projects.add': (p: { name: string; description?: string; status?: ProjectStatus; color?: string }) => Project
@@ -216,7 +221,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
-  'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount',
+  'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount', 'billing.status', 'billing.checkout', 'billing.portal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',

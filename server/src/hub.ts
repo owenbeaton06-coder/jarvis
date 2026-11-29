@@ -112,6 +112,15 @@ export class Hub {
     return Number(cur?.rev ?? 0)
   }
 
+  /** Add a notification to the user's synced list (shown on every device). */
+  async notify(userId: string, n: { kind: string; title: string; body: string; level: 'info' | 'warn' | 'error' }): Promise<void> {
+    const now = new Date().toISOString()
+    await this.push(userId, {
+      deviceId: 'jarvis-server',
+      changes: [{ entity: 'notification', uid: randomUUID().replace(/-/g, ''), data: { ...n, readAt: null, createdAt: now }, deleted: false, baseRev: 0, base: null, changedAt: now }]
+    })
+  }
+
   // ---------------- keys ----------------
 
   async secretStatus(userId: string): Promise<{ name: SharedSecret; configured: boolean; hint: string | null; updatedAt: string | null }[]> {
@@ -189,7 +198,7 @@ export class Hub {
   /** Erase everything the hub holds for a user (account deletion). */
   async deleteUser(userId: string): Promise<void> {
     await this.sql.tx(async (q) => {
-      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
+      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors', 'usage', 'subscriptions']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
     })
   }
 

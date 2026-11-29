@@ -68,7 +68,7 @@ export class MemoryService {
   constructor(
     private repos: Repos,
     private modelDir: string,
-    private opts: { askBeforeSensitive: () => boolean; log?: (m: string, e?: unknown) => void }
+    private opts: { askBeforeSensitive: () => boolean; log?: (m: string, e?: unknown) => void; /** Plan limit on stored memories (-1 or absent = unlimited). */ maxMemories?: () => number }
   ) {}
 
   /** Lazily load the on-device embedding model; null (keyword-only) when unavailable. */
@@ -125,6 +125,8 @@ export class MemoryService {
     if (s.secret) return { status: 'rejected', reason: 'It looks like a password, key or account number. Those are never stored in memory; use the macOS Keychain instead.' }
     const dupe = await this.findDuplicate(text)
     if (dupe) return { status: 'duplicate', memory: dupe }
+    const max = this.opts.maxMemories?.() ?? -1
+    if (max >= 0 && this.repos.memories.count() >= max) return { status: 'rejected', reason: `Your plan keeps up to ${max} memories. Delete some in the Memory tab, or upgrade for more.` }
     const category = MEMORY_CATEGORIES.includes(o.category as MemoryCategory) ? o.category : o.category === 'routine' ? 'habit' : 'fact'
     const pending = !!s.sensitive && !o.approved && this.opts.askBeforeSensitive()
     const memory = this.repos.memories.add(text, {

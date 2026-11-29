@@ -15,3 +15,5 @@ server/dist
 server/data
 server/.env
 out/web
+server/releases/
+dist-release/

@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true })
 const src = join(root, 'native', 'jarvis-native')
 execFileSync(
   'swiftc',
-  ['-O', '-swift-version', '5', join(src, 'main.swift'), '-o', join(out, 'jarvis-native'),
+  ['-O', '-swift-version', '5', '-target', 'arm64-apple-macos14.0', join(src, 'main.swift'), '-o', join(out, 'jarvis-native'),
    '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', join(src, 'Info.plist')],
   { stdio: 'inherit' }
 )

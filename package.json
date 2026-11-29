@@ -1,7 +1,7 @@
 {
   "name": "jarvis",
   "productName": "JARVIS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "J.A.R.V.I.S. — a personal AI operating system for macOS",
   "main": "./out/main/index.js",
   "author": "Owen Beaton",
@@ -27,7 +27,8 @@
     "build:web": "vite build --config vite.web.config.ts",
     "dev:web": "vite --config vite.web.config.ts",
     "build:server": "npm --prefix server run build",
-    "build:deploy": "npm run build:web && npm run build:server"
+    "build:deploy": "npm run build:web && npm run build:server",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

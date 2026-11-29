@@ -14,6 +14,8 @@ import { buildServer } from '../src/http'
 import { Bus } from '../src/bus'
 import { WorkspaceManager } from '../src/workspaces'
 import { sharedPatch } from '../src/workspace'
+import { Commerce } from '../src/commerce'
+import { loadPlans } from '../src/plans'
 
 const ISS = 'https://t.supabase.co/auth/v1'
 const U = '33333333-3333-4333-8333-333333333333'
@@ -42,7 +44,7 @@ beforeAll(async () => {
   const { publicKey, privateKey } = await generateKeyPair('ES256')
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k', alg: 'ES256' }
   token = await new SignJWT({ role: 'authenticated', email: 'u@example.com', session_id: '33333333-0000-4000-8000-000000000000' }).setProtectedHeader({ alg: 'ES256', kid: 'k' }).setSubject(U).setIssuer(ISS).setAudience('authenticated').setIssuedAt().setExpirationTime('10m').sign(privateKey)
-  manager = new WorkspaceManager({ hub, bus, box, dataDir, modelsDir: join(dataDir, 'no-models'), log: () => undefined })
+  manager = new WorkspaceManager({ hub, bus, box, dataDir, modelsDir: join(dataDir, 'no-models'), log: () => undefined, commerce: new Commerce(sql, loadPlans({})), operator: {} })
   app = (await buildServer({ hub, bus, workspaces: manager, verifier: jwtVerifier({ issuer: ISS, key: createLocalJWKSet({ keys: [jwk] }) }), admin: new Admin(), config: { supabaseUrl: 'https://t.supabase.co', supabaseAnonKey: 'anon', siteUrl: 'http://x', version: 't' } })).app
 })
 afterAll(async () => {

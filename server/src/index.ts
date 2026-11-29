@@ -11,6 +11,9 @@ import { safeFetchText } from './safefetch'
 import { migrate } from './schema'
 import { pgSql, pgliteSql } from './sql'
 import { WorkspaceManager } from './workspaces'
+import { Commerce } from './commerce'
+import { loadPlans } from './plans'
+import { StripeClient } from './stripe'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -35,14 +38,23 @@ async function main() {
   const bus = new Bus()
   const dataDir = resolve(process.env.DATA_DIR ?? join(here, '..', 'data'))
   const log = (msg: string, err?: unknown) => console.error(`[jarvis-server] ${msg}`, err instanceof Error ? err.message : (err ?? ''))
-  const workspaces = new WorkspaceManager({ hub, bus, box, dataDir, modelsDir: resolve(process.env.MODELS_DIR ?? join(here, '..', 'models')), log })
+  const env = (k: string) => process.env[k]?.trim() || null
+  const comped = new Set((env('JARVIS_COMPED_EMAILS') ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
+  const commerce = new Commerce(sql, loadPlans(), comped)
+  const operator = { groq: env('JARVIS_OPERATOR_GROQ_KEY') ?? undefined, tavily: env('JARVIS_OPERATOR_TAVILY_KEY') ?? undefined }
+  const siteUrl = (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, '')
+  const workspaces = new WorkspaceManager({ hub, bus, box, dataDir, modelsDir: resolve(process.env.MODELS_DIR ?? join(here, '..', 'models')), log, commerce, operator })
   const { app } = await buildServer({
     hub,
     bus,
     workspaces,
     verifier: supabaseVerifier(supabaseUrl, sql, process.env.SUPABASE_JWT_SECRET?.trim() || undefined),
     admin: new SupabaseAdmin(supabaseUrl, supabaseAnonKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null, sql),
-    config: { supabaseUrl, supabaseAnonKey, siteUrl: (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, ''), version: process.env.JARVIS_VERSION ?? '0.1.0' },
+    config: { supabaseUrl, supabaseAnonKey, siteUrl, version: process.env.JARVIS_VERSION ?? '0.1.0' },
+    commerce,
+    billing: { stripe: env('STRIPE_SECRET_KEY') ? new StripeClient(env('STRIPE_SECRET_KEY')!) : null, webhookSecret: env('STRIPE_WEBHOOK_SECRET'), siteUrl, changed: (u) => workspaces.changed(u), log },
+    demo: { key: env('JARVIS_DEMO_GROQ_KEY') ?? operator.groq ?? null, dailyCap: Number(env('JARVIS_DEMO_DAILY_CAP') ?? 300) },
+    releasesDir: resolve(process.env.RELEASES_DIR ?? join(here, '..', 'releases')),
     webRoot: resolve(process.env.WEB_ROOT ?? join(here, '..', '..', 'out', 'web')),
     log: process.env.LOG_REQUESTS === '1'
   })

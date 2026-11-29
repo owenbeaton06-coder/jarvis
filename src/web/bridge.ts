@@ -59,6 +59,9 @@ export function webBridge(account: WebAccount): JarvisBridge {
     'account.revokeDevice': (id: string) => account.revokeDevice(id),
     'account.signOutOthers': () => account.signOutOthers(),
     'account.deleteAccount': (p: string) => account.deleteAccount(p),
+    'billing.status': () => account.billing(),
+    'billing.checkout': (plan: string) => account.goToStripe('/api/billing/checkout', { plan }),
+    'billing.portal': () => account.goToStripe('/api/billing/portal', {}),
     'app.openExternal': (url: string) => {
       const u = new URL(url)
       if (u.protocol === 'https:' || u.protocol === 'http:') window.open(u.toString(), '_blank', 'noopener,noreferrer')

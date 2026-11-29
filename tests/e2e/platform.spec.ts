@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   procs.push(
     spawn('node', ['server/dist/index.js'], {
       cwd: root,
-      env: cleanEnv({ SUPABASE_URL: `http://localhost:${AUTH_PORT}`, SUPABASE_ANON_KEY: 'dev-anon', JARVIS_MASTER_KEY: randomBytes(32).toString('base64'), DATABASE_URL: `pglite:${join(data, 'hub')}`, DATA_DIR: data, PORT: String(PORT), MODELS_DIR: join(root, 'resources/models'), WEB_ROOT: join(root, 'out/web') }),
+      env: cleanEnv({ SUPABASE_URL: `http://localhost:${AUTH_PORT}`, SUPABASE_ANON_KEY: 'dev-anon', JARVIS_MASTER_KEY: randomBytes(32).toString('base64'), DATABASE_URL: `pglite:${join(data, 'hub')}`, DATA_DIR: data, PORT: String(PORT), MODELS_DIR: join(root, 'resources/models'), WEB_ROOT: join(root, 'out/web'), RELEASES_DIR: join(root, 'server/releases'), JARVIS_COMPED_EMAILS: email }),
       stdio: 'ignore'
     })
   )
@@ -60,9 +60,35 @@ test.afterAll(async () => {
   for (const p of procs) p.kill()
 })
 
-test('signs up on the website and lands in the JARVIS interface', async () => {
+test('the public site works on desktop and phone, with real plans, downloads and an honest demo', async () => {
   await web.goto(SITE)
-  await web.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(web.getByRole('heading', { name: 'J.A.R.V.I.S.' })).toBeVisible()
+  await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Pricing' }).click()
+  await expect(web.getByText('JARVIS Ultra').first()).toBeVisible()
+  await expect(web.getByText('$34.99').first()).toBeVisible() // from the server's plan configuration
+  await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Download' }).click()
+  const link = web.getByRole('link', { name: /Download for macOS/ })
+  await expect(link).toBeVisible()
+  const href = await link.getAttribute('href')
+  const head = await fetch(SITE + href!, { method: 'GET', headers: { Range: 'bytes=0-0' } })
+  expect(head.headers.get('content-type')).toBe('application/x-apple-diskimage')
+  expect(Number(head.headers.get('content-length'))).toBeGreaterThan(100_000_000) // the real DMG
+  await expect(web.getByText(/not yet notarized/)).toBeVisible() // honest about signing
+  await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Live demo' }).click()
+  await expect(web.getByText('The live demo is offline right now')).toBeVisible() // no demo key in this test
+  await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Docs' }).click()
+  await expect(web.locator('article h1')).toHaveText('Getting started')
+  await web.setViewportSize({ width: 390, height: 844 })
+  for (const p of ['/', '/pricing', '/download', '/docs', '/demo', '/features']) {
+    await web.goto(SITE + p)
+    await web.waitForTimeout(150)
+    expect(await web.evaluate(() => document.querySelector('.site')!.scrollWidth <= window.innerWidth), p).toBe(true)
+  }
+  await web.setViewportSize({ width: 1440, height: 900 })
+})
+
+test('signs up on the website and lands in the JARVIS interface', async () => {
+  await web.goto(SITE + '/signup')
   await web.getByLabel('Name').fill('Owen')
   await web.getByLabel('Email').fill(email)
   await web.getByLabel('Password').fill(password)
@@ -86,6 +112,16 @@ test('creates a project and a task on the website', async () => {
   await web.getByPlaceholder('Add a task to this project…').fill('Write the launch post')
   await web.getByPlaceholder('Add a task to this project…').press('Enter')
   await expect(web.getByText('Write the launch post')).toBeVisible()
+})
+
+test('Mac sync is enforced by plan on the server: Free is refused, the comped account is allowed', async () => {
+  const free = await fetch(`http://localhost:${AUTH_PORT}/auth/v1/signup`, { method: 'POST', body: JSON.stringify({ email: `free.${Date.now()}@example.com`, password }) }).then((r) => r.json())
+  const r = await fetch(`${SITE}/api/sync/pull?since=0`, { headers: { Authorization: `Bearer ${free.access_token}` } })
+  expect(r.status).toBe(402)
+  expect((await r.json()).error).toMatch(/JARVIS Plus/)
+  expect((await fetch(`${SITE}/api/entitlements`, { headers: { Authorization: `Bearer ${free.access_token}` } }).then((x) => x.json())).plan).toBe('free')
+  const token = await web.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.includes('auth-token'))![1] as string).access_token)
+  expect((await fetch(`${SITE}/api/entitlements`, { headers: { Authorization: `Bearer ${token}` } }).then((x) => x.json())).plan).toBe('ultra')
 })
 
 test('the Mac app signs in to the same account and receives everything', async () => {
@@ -150,4 +186,5 @@ test('works at phone size without horizontal scrolling', async () => {
 test('signing out of the website returns to the sign-in screen', async () => {
   await webCall('account.signOut').catch(() => undefined)
   await expect(web.getByRole('button', { name: 'Sign in' }).last()).toBeVisible({ timeout: 10000 })
+  expect(new URL(web.url()).pathname).toBe('/signin')
 })

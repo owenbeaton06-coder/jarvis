@@ -1,7 +1,7 @@
 // The browser's side of the JARVIS account: Supabase Auth (sessions live in this browser only)
 // and the account endpoints of the JARVIS server. Implements the same account.* RPCs as the Mac app.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import type { AccountDetails, AccountStatus } from '@shared/types'
+import type { AccountDetails, AccountStatus, BillingStatus, PlanInfo } from '@shared/types'
 
 export interface WebConfig {
   supabaseUrl: string
@@ -87,7 +87,7 @@ export class WebAccount {
   }
 
   async signUp(email: string, password: string, name: string): Promise<{ confirmEmail: boolean }> {
-    const { data, error } = await this.sb.auth.signUp({ email, password, options: { data: { name: name.trim() }, emailRedirectTo: `${this.config.siteUrl}/?confirmed=1` } })
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { data: { name: name.trim() }, emailRedirectTo: `${this.config.siteUrl}/app?confirmed=1` } })
     this.fail(error)
     return { confirmEmail: !data.session }
   }
@@ -104,7 +104,7 @@ export class WebAccount {
 
   async signOut(): Promise<AccountStatus> {
     await this.sb.auth.signOut({ scope: 'local' })
-    location.assign('/')
+    location.assign('/signin')
     return this.status()
   }
 
@@ -130,7 +130,7 @@ export class WebAccount {
   }
 
   async changeEmail(email: string): Promise<void> {
-    const { error } = await this.sb.auth.updateUser({ email: email.trim() }, { emailRedirectTo: `${this.config.siteUrl}/?email-changed=1` })
+    const { error } = await this.sb.auth.updateUser({ email: email.trim() }, { emailRedirectTo: `${this.config.siteUrl}/app?email-changed=1` })
     this.fail(error)
   }
 
@@ -144,6 +144,20 @@ export class WebAccount {
 
   async signOutOthers(): Promise<number> {
     return (await this.api<{ revoked: number }>('POST', '/api/account/signout-others')).revoked
+  }
+
+  async billing(): Promise<BillingStatus> {
+    const [b, p] = await Promise.all([this.api<Omit<BillingStatus, 'plans'>>('GET', '/api/billing'), fetch('/api/plans').then((r) => r.json() as Promise<{ plans: PlanInfo[] }>)])
+    return { ...b, plans: p.plans }
+  }
+
+  /** Go to Stripe's page in this tab (only Stripe addresses are followed). */
+  async goToStripe(path: '/api/billing/checkout' | '/api/billing/portal', body: object): Promise<{ url: string }> {
+    const r = await this.api<{ url: string }>('POST', path, body)
+    const u = new URL(r.url)
+    if (u.protocol !== 'https:' || !/(^|\.)stripe\.com$/.test(u.hostname)) throw new Error('Unexpected billing address.')
+    location.assign(u.toString())
+    return r
   }
 
   async deleteAccount(password: string): Promise<AccountStatus> {

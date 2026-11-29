@@ -55,6 +55,29 @@ Render, Railway and a VPS all work. Use the same `Dockerfile` and the same envir
 
 **Keep `JARVIS_MASTER_KEY` safe.** If it changes, the stored API keys can no longer be decrypted, and you will have to enter them again. No other data is affected.
 
+## 2b. Optional: subscriptions, hosted AI, demo and downloads
+
+All of these are environment variables, and each feature is off until it is set. Nothing pretends to work without its configuration.
+
+| Variable | What it enables |
+| --- | --- |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Paid plans. In Stripe, create three monthly prices in CAD and add a webhook to `https://YOUR-HOST/api/billing/webhook` for `checkout.session.completed` and `customer.subscription.*`. Also enable the Customer Portal: plan switching across your three prices, cancellation at period end, and invoice history. Use test-mode keys first. |
+| `STRIPE_PRICE_PLUS`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ULTRA` | The Stripe Price ids for each tier. |
+| `JARVIS_PLANS_JSON` | Optional overrides for prices, highlights and limits, with no code change. For example: `{"plus":{"price":{"amount":12.99},"entitlements":{"dailyMessages":300}}}`. |
+| `JARVIS_OPERATOR_GROQ_KEY`, `JARVIS_OPERATOR_TAVILY_KEY` | Hosted AI. Accounts without their own key use these, metered per plan. Users who add their own key are never metered. |
+| `JARVIS_DEMO_GROQ_KEY`, `JARVIS_DEMO_DAILY_CAP` | The public demo. It falls back to the operator Groq key. It is limited per visitor (8 messages per 10 minutes, 25 a day) and by the global daily cap (default 300). |
+| `JARVIS_COMPED_EMAILS` | Comma-separated emails that always get Ultra, for example your own account. |
+| `RELEASES_DIR` | The download centre (default `server/releases`). Fill it with `npm run release`, which builds the DMG, records its size and SHA-256, and writes the release notes from `docs/CHANGELOG.md`. Large files can live elsewhere: set `url` on a manifest entry. |
+
+**Signing and notarization** need an Apple Developer ID. With these set, `npm run release` signs and notarizes the build:
+
+- `CSC_NAME`, the certificate name in your keychain
+- `APPLE_ID`
+- `APPLE_APP_SPECIFIC_PASSWORD`
+- `APPLE_TEAM_ID`
+
+Without them the build is ad-hoc signed, and the download page says so and explains how to open it.
+
 ## 3. Connect the Mac app
 
 In JARVIS, open **Settings → Account**. Enter the server address, then sign in or create an account.

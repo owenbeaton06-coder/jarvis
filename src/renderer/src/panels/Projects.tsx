@@ -74,7 +74,7 @@ function ProjectRow({ p, open, toggle }: { p: Project; open: boolean; toggle: ()
         <FolderKanban size={14} className="shrink-0 text-accent" />
         <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{p.name}</span>
         <span className="data text-[11px] text-muted">
-          {p.openTasks} open · {p.notes} notes
+          {p.openTasks} open · {p.notes} note{p.notes === 1 ? '' : 's'}
         </span>
         <span className={`rounded-sm border px-1.5 text-[10.5px] ${st.tone}`}>{st.label}</span>
         <ChevronDown size={13} className={`text-muted transition ${open ? 'rotate-180' : ''}`} />

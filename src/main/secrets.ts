@@ -34,7 +34,9 @@ export class SecretVault {
   private cache = new Map<SecretName, string>()
   constructor(
     private db: Db,
-    private cipher: Cipher
+    private cipher: Cipher,
+    /** The server turns off environment fallback and supplies keys per plan instead. */
+    private opts: { env?: boolean; fallback?: (name: SecretName) => string | null } = {}
   ) {}
 
   set(name: SecretName, value: string): SecretStatus {
@@ -60,7 +62,7 @@ export class SecretVault {
 
   /** Main-process only. Never send the return value over IPC or into a prompt. */
   get(name: SecretName): string | null {
-    return this.stored(name) ?? this.fromEnv(name)
+    return this.stored(name) ?? this.opts.fallback?.(name) ?? this.fromEnv(name)
   }
 
   private stored(name: SecretName): string | null {
@@ -78,6 +80,7 @@ export class SecretVault {
   }
 
   private fromEnv(name: SecretName): string | null {
+    if (this.opts.env === false) return null
     const v = process.env[SECRET_ENV[name]]?.trim()
     return v ? v : null
   }

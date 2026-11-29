@@ -245,6 +245,30 @@ export interface AccountDetails {
   sessions: { id: string; createdAt: string; refreshedAt: string | null; userAgent: string | null; ip: string | null }[]
 }
 
+export interface PlanInfo {
+  id: 'free' | 'plus' | 'pro' | 'ultra'
+  name: string
+  tagline: string
+  price: { amount: number; currency: string; interval: 'month' }
+  highlights: string[]
+  entitlements: Record<string, number | boolean>
+  purchasable: boolean
+}
+
+export interface BillingStatus {
+  plan: PlanInfo['id']
+  planName: string
+  status: string
+  renewsAt: string | null
+  cancelAtPeriodEnd: boolean
+  entitlements: { dailyMessages: number; dailyResearch: number; memoryLimit: number; sync: boolean } & Record<string, number | boolean>
+  usage: { messages: number; research: number }
+  billing: boolean
+  managedByStripe: boolean
+  invoices: { id: string; number: string | null; status: string; total: number; currency: string; date: string; url: string | null; pdf: string | null }[]
+  plans: PlanInfo[]
+}
+
 export type SyncState = 'signed-out' | 'idle' | 'syncing' | 'offline' | 'error'
 export interface AccountStatus {
   /** False when this build has no server configured (sync unavailable, not "failed"). */

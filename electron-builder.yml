@@ -7,6 +7,8 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
+  # The Mac build only needs onnxruntime's macOS binaries.
+  - "!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
 asarUnpack:
   - "**/*.node"
   - "**/node_modules/onnxruntime-node/**"
@@ -25,6 +27,8 @@ mac:
     - target: dmg
       arch: [arm64]
   category: public.app-category.productivity
+  # EventKit full-access APIs (Calendar, Reminders) need macOS 14; the Swift helper is built for 14.0.
+  minimumSystemVersion: '14.0'
   icon: build/icon.icns
   hardenedRuntime: false
   identity: null

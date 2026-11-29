@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { TopBar } from './components/TopBar'
 import { Toasts } from './components/Toasts'
 import { ClockWeather } from './panels/ClockWeather'
-import { SystemMonitor } from './panels/SystemMonitor'
+import { Diagnostics } from './panels/Diagnostics'
 import { Agenda } from './panels/Agenda'
 import { CenterStage } from './panels/CenterStage'
-import { DataDeck } from './panels/DataDeck'
-import { Conversation } from './panels/Conversation'
+import { IntelCentre } from './panels/IntelCentre'
+import { CommandConsole } from './panels/CommandConsole'
+import { Comms } from './panels/Comms'
+import { BriefingPanel } from './panels/BriefingPanel'
 import { Settings } from './settings/Settings'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
@@ -16,9 +19,10 @@ import { setCaptionListener } from './audio/player'
 export function App() {
   const ready = useStore((s) => s.ready)
   const settings = useStore((s) => s.settings)
-  const secrets = useStore((s) => s.secrets)
   const micOn = useStore((s) => s.voice.micOn)
+  const micDevice = useStore((s) => s.settings?.voice.micDeviceId ?? '')
   const [dragging, setDragging] = useState(false)
+  const mode = settings?.mode ?? 'standby'
 
   // boot
   useEffect(() => {
@@ -30,61 +34,61 @@ export function App() {
       } catch (e) {
         toast(`Could not load settings: ${errText(e)}`, 'error')
       }
-      // Show the HUD immediately; each panel fills in as its data arrives and fails independently.
       useStore.setState({ ready: true })
-      {
-        const st = useStore.getState()
-        const hasKey = st.settings?.provider === 'openai-compatible' || st.secrets.find((x) => x.name === 'anthropic')?.configured
-        if (!hasKey) openSettings('ai')
-      }
-      const loaders = { chat: load.chat, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
-      await Promise.all(
-        Object.entries(loaders).map(([name, f]) =>
-          f().catch((e) => {
-            console.error(`load ${name} failed`, e)
-            toast(`${name} failed to load: ${errText(e)}`, 'warn')
-          })
-        )
-      )
+      const st = useStore.getState()
+      if (st.provider?.state === 'unconfigured') openSettings('providers')
+      const loaders = { chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
+      await Promise.all(Object.entries(loaders).map(([name, f]) => f().catch((e) => toast(`${name} failed to load: ${errText(e)}`, 'warn'))))
       useStore.setState({ voice: await call('voice.status') })
-      const s = useStore.getState()
-      if (s.settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))
+      if (useStore.getState().settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))
     })()
-    const timers = [
-      setInterval(load.system, 3000),
-      setInterval(load.weather, 10 * 60 * 1000),
-      setInterval(load.news, 15 * 60 * 1000),
-      setInterval(load.calendar, 2 * 60 * 1000)
-    ]
+    const timers = [setInterval(load.system, 3000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
     return () => {
       off()
       timers.forEach(clearInterval)
     }
   }, [])
 
-  // microphone follows the main process's voice state
+  // The microphone follows the main process's voice state (and the chosen input device).
   useEffect(() => {
-    if (micOn)
-      startCapture().catch(async (e) => {
+    let cancelled = false
+    void (async () => {
+      await stopCapture()
+      if (!micOn || cancelled) return
+      try {
+        await startCapture(micDevice)
+      } catch (e) {
         toast(`Microphone error: ${errText(e)}`, 'error')
         await call('voice.stop')
-      })
-    else void stopCapture()
-  }, [micOn])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [micOn, micDevice])
 
   useEffect(() => {
-    document.documentElement.dataset.accent = settings?.appearance.accent ?? 'cyan'
-  }, [settings?.appearance.accent])
+    const root = document.documentElement
+    root.dataset.accent = settings?.appearance.accent ?? 'cyan'
+    root.dataset.theme = settings?.appearance.theme ?? 'arc'
+    root.dataset.mode = mode
+  }, [settings?.appearance.accent, settings?.appearance.theme, mode])
 
-  // keyboard: Esc stops speech / cancels; ⌘, opens settings
+  // Intelligence mode opens the Intel workspace.
+  useEffect(() => {
+    if (mode === 'intelligence') useStore.setState({ deckTab: 'intel' })
+  }, [mode])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === ',' && e.metaKey) {
         e.preventDefault()
-        openSettings('general')
+        openSettings('providers')
       }
       if (e.key === 'Escape') {
-        if (useStore.getState().settingsOpen) useStore.setState({ settingsOpen: false })
+        const st = useStore.getState()
+        if (st.settingsOpen) useStore.setState({ settingsOpen: false })
+        else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
         else void call('chat.cancel')
       }
     }
@@ -92,16 +96,58 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const onDrop = async (e: React.DragEvent) => {
+  const onDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
-    const f = e.dataTransfer.files[0]
-    if (!f) return
-    const path = await call('app.grantPath', window.jarvis.pathForFile(f))
-    useStore.setState({ draft: `Summarize this document: ${path}` })
+    if (e.dataTransfer.files.length) window.dispatchEvent(new CustomEvent('jarvis-attach', { detail: Array.from(e.dataTransfer.files) }))
   }
 
-  void secrets
+  const layouts: Record<string, React.ReactNode> = {
+    standby: (
+      <>
+        <aside className="flex min-h-0 flex-col gap-3">
+          <ClockWeather />
+          <Diagnostics />
+          <Agenda />
+        </aside>
+        <section className="flex min-h-0 flex-col gap-3">
+          <CenterStage />
+          <IntelCentre className="h-[min(300px,32vh)] shrink-0" />
+        </section>
+      </>
+    ),
+    voice: (
+      <section className="col-span-2 flex min-h-0 flex-col gap-3">
+        <CenterStage />
+      </section>
+    ),
+    intelligence: (
+      <>
+        <aside className="flex min-h-0 flex-col gap-3">
+          <ClockWeather />
+          <Agenda />
+        </aside>
+        <section className="flex min-h-0 flex-col gap-3">
+          <div className="flex h-[38%] min-h-[240px] shrink-0">
+            <CenterStage compact />
+          </div>
+          <IntelCentre className="min-h-0 flex-1" />
+        </section>
+      </>
+    ),
+    command: (
+      <>
+        <aside className="flex min-h-0 flex-col gap-3">
+          <Diagnostics expanded />
+        </aside>
+        <section className="flex min-h-0 flex-col gap-3">
+          <CenterStage />
+          <CommandConsole className="h-[min(340px,38vh)] shrink-0" />
+        </section>
+      </>
+    )
+  }
+
   return (
     <div
       className="backdrop flex h-full flex-col"
@@ -113,25 +159,27 @@ export function App() {
       onDrop={onDrop}
     >
       <TopBar />
-      <main className={`grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] gap-3 px-3 pb-3 transition-opacity duration-500 2xl:grid-cols-[330px_minmax(0,1fr)_460px] ${ready ? 'opacity-100' : 'opacity-0'}`}>
-        <aside className="flex min-h-0 flex-col gap-3">
-          <ClockWeather />
-          <SystemMonitor />
-          <Agenda />
-        </aside>
-        <section className="flex min-h-0 flex-col gap-3">
-          <CenterStage />
-          <DataDeck />
-        </section>
-        <aside className="min-h-0">
-          <Conversation />
-        </aside>
-      </main>
+      <AnimatePresence mode="wait">
+        <motion.main
+          key={mode}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: ready ? 1 : 0, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25 }}
+          className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
+        >
+          {layouts[mode]}
+          <aside className="min-h-0">
+            <Comms />
+          </aside>
+        </motion.main>
+      </AnimatePresence>
       {dragging && (
         <div className="pointer-events-none fixed inset-3 z-30 flex items-center justify-center rounded border-2 border-dashed border-accent bg-black/50">
-          <span className="font-display tracking-[0.3em] text-accent uppercase">Drop to hand this file to JARVIS</span>
+          <span className="font-display tracking-[0.3em] text-accent uppercase">Drop to attach to Comms</span>
         </div>
       )}
+      <BriefingPanel />
       <Settings />
       <Toasts />
     </div>

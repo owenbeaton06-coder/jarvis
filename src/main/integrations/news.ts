@@ -7,7 +7,7 @@ export async function fetchHeadlines(feeds: string[], perFeed = 6): Promise<News
   const results = await Promise.allSettled(
     feeds.map(async (url) => {
       const feed = await parser.parseURL(url)
-      const source = (feed.title ?? new URL(url).hostname).replace(/\s*-\s*(Top Stories|News)$/i, '').replace(/^NPR Topics: News$/, 'NPR').trim()
+      const source = cleanSource(feed.title ?? new URL(url).hostname)
       return (feed.items ?? []).slice(0, perFeed).map((i) => ({
         title: (i.title ?? '').trim(),
         link: i.link ?? url,
@@ -22,4 +22,9 @@ export async function fetchHeadlines(feeds: string[], perFeed = 6): Promise<News
     throw new Error(`No headlines could be fetched${firstErr ? `: ${String(firstErr.reason?.message ?? firstErr.reason)}` : ''}`)
   }
   return items.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))
+}
+
+/** "CBC | Top Stories News" → "CBC", "BBC News - World" → "BBC News", "NPR Topics: News" → "NPR". */
+export function cleanSource(title: string): string {
+  return title.split(/\s+[|–—-]\s+|:\s+/)[0].replace(/\s+Topics$/i, '').trim() || title
 }

@@ -24,7 +24,7 @@ export function Agenda() {
   else if (integ.calendar === 'unavailable') body = <Empty>The macOS helper is missing. Run <code className="data">npm run build:native</code>.</Empty>
   else if (integ.calendar !== 'granted')
     body = (
-      <Empty action={integ.calendar === 'unknown' ? <button className="hud-btn primary" onClick={grant}>Grant calendar access</button> : <button className="hud-btn" onClick={() => openSettings('integrations')}>How to enable</button>}>
+      <Empty action={integ.calendar === 'unknown' ? <button className="hud-btn primary" onClick={grant}>Grant calendar access</button> : <button className="hud-btn" onClick={() => openSettings('system')}>How to enable</button>}>
         {integ.calendar === 'unknown' ? 'Connect macOS Calendar & Reminders to see your schedule.' : 'Calendar access was denied in System Settings.'}
       </Empty>
     )

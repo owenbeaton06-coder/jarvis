@@ -3,14 +3,19 @@ import type {
   ActivityEntry,
   ApprovalRequest,
   AssistantState,
+  Briefing,
   CalendarEvent,
   ChatMessageView,
+  ConversationSummary,
   IntegrationStatus,
   MainEvent,
   Memory,
   NewsItem,
   Note,
+  OperatingMode,
+  ProviderStatus,
   Reminder,
+  Report,
   SecretStatus,
   Settings,
   SystemSnapshot,
@@ -22,35 +27,54 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type SettingsSection = 'general' | 'ai' | 'voice' | 'integrations' | 'desktop' | 'permissions' | 'about'
+export type SettingsSection = 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'about'
+export type DeckTab = 'tasks' | 'notes' | 'memory' | 'intel' | 'activity'
 export interface Toast {
   id: number
   level: 'info' | 'warn' | 'error'
   text: string
 }
+export interface MetricPoint {
+  t: number
+  cpu: number
+  mem: number
+  rx: number
+  tx: number
+}
+
+type Msg = ChatMessageView & { error?: string; streaming?: boolean }
 
 interface State {
   ready: boolean
   settings: Settings | null
   secrets: SecretStatus[]
+  provider: ProviderStatus | null
   assistant: AssistantState
   voice: VoiceStatus
   wakeFlash: number
   transcript: string
   caption: string
+  activity: string | null
+  blocked: string | null // persistent "can't send" banner
   conversationId: number | null
-  messages: (ChatMessageView & { error?: string; streaming?: boolean })[]
+  conversations: ConversationSummary[]
+  messages: Msg[]
   approvals: ApprovalRequest[]
   toasts: Toast[]
   tasks: Task[]
   doneTasks: Task[]
+  taskLists: string[]
   notes: Note[]
+  noteCategories: string[]
   memories: Memory[]
   memoryQuery: string
   memStats: { memories: number; messages: number; conversations: number }
-  activity: ActivityEntry[]
+  log: ActivityEntry[]
   tools: ToolInfo[]
+  reports: Report[]
+  intelProgress: { reportId: number; text: string } | null
   system: SystemSnapshot | null
+  history: MetricPoint[]
   weather: Weather | null
   weatherError: string | null
   news: NewsItem[]
@@ -59,8 +83,13 @@ interface State {
   calendarError: string | null
   reminders: Reminder[]
   integrations: IntegrationStatus | null
+  briefing: Briefing | null
+  briefingOpen: boolean
+  briefingLoading: boolean
   settingsOpen: boolean
   settingsSection: SettingsSection
+  deckTab: DeckTab
+  intelKindRequest: import('@shared/types').ReportKind | null
   inputFocusTick: number
   draft: string
 }
@@ -69,24 +98,33 @@ export const useStore = create<State>(() => ({
   ready: false,
   settings: null,
   secrets: [],
+  provider: null,
   assistant: 'idle',
   voice: { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null },
   wakeFlash: 0,
   transcript: '',
   caption: '',
+  activity: null,
+  blocked: null,
   conversationId: null,
+  conversations: [],
   messages: [],
   approvals: [],
   toasts: [],
   tasks: [],
   doneTasks: [],
+  taskLists: [],
   notes: [],
+  noteCategories: [],
   memories: [],
   memoryQuery: '',
   memStats: { memories: 0, messages: 0, conversations: 0 },
-  activity: [],
+  log: [],
   tools: [],
+  reports: [],
+  intelProgress: null,
   system: null,
+  history: [],
   weather: null,
   weatherError: null,
   news: [],
@@ -95,8 +133,13 @@ export const useStore = create<State>(() => ({
   calendarError: null,
   reminders: [],
   integrations: null,
+  briefing: null,
+  briefingOpen: false,
+  briefingLoading: false,
   settingsOpen: false,
-  settingsSection: 'general',
+  settingsSection: 'providers',
+  deckTab: 'tasks',
+  intelKindRequest: null,
   inputFocusTick: 0,
   draft: ''
 }))
@@ -107,27 +150,38 @@ let toastId = 0
 
 export function toast(text: string, level: Toast['level'] = 'info'): void {
   const id = ++toastId
-  set((s) => ({ toasts: [...s.toasts, { id, level, text }] }))
+  set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, level, text }] }))
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === 'error' ? 9000 : 5000)
 }
 
-export function openSettings(section: SettingsSection = 'general'): void {
+export function openSettings(section: SettingsSection = 'providers'): void {
   set({ settingsOpen: true, settingsSection: section })
+}
+
+let errorTimer: ReturnType<typeof setTimeout> | null = null
+/** Show the ERROR core state briefly, then settle back to standby. */
+function flashError(): void {
+  set({ assistant: 'error' })
+  if (errorTimer) clearTimeout(errorTimer)
+  errorTimer = setTimeout(() => get().assistant === 'error' && set({ assistant: 'idle' }), 3500)
 }
 
 // ---------- loaders ----------
 
+const HISTORY_LEN = 120 // 6 minutes at 3 s
+
 export const load = {
   async settings() {
-    const [settings, secrets, tools] = await Promise.all([call('settings.get'), call('secrets.status'), call('tools.list')])
-    set({ settings, secrets, tools })
+    const [settings, secrets, tools, provider] = await Promise.all([call('settings.get'), call('secrets.status'), call('tools.list'), call('provider.status')])
+    set({ settings, secrets, tools, provider })
   },
   async tasks() {
-    const [tasks, doneTasks] = await Promise.all([call('tasks.list', 'open'), call('tasks.list', 'done')])
-    set({ tasks, doneTasks: doneTasks.slice(0, 20) })
+    const [tasks, doneTasks, taskLists] = await Promise.all([call('tasks.list', 'open'), call('tasks.list', 'done'), call('tasks.lists')])
+    set({ tasks, doneTasks: doneTasks.slice(0, 50), taskLists })
   },
   async notes() {
-    set({ notes: await call('notes.list') })
+    const [notes, noteCategories] = await Promise.all([call('notes.list'), call('notes.categories')])
+    set({ notes, noteCategories })
   },
   async memories() {
     const q = get().memoryQuery
@@ -135,7 +189,13 @@ export const load = {
     set({ memories, memStats })
   },
   async activity() {
-    set({ activity: await call('activity.list') })
+    set({ log: await call('activity.list') })
+  },
+  async reports() {
+    set({ reports: await call('intel.list') })
+  },
+  async conversations() {
+    set({ conversations: (await call('chat.conversations')).filter((c) => !c.title.startsWith('Intel: ')) })
   },
   async chat(conversationId?: number) {
     const h = await call('chat.history', conversationId)
@@ -143,7 +203,9 @@ export const load = {
   },
   async system() {
     try {
-      set({ system: await call('system.snapshot') })
+      const s = await call('system.snapshot')
+      const point: MetricPoint = { t: Date.now(), cpu: s.cpuLoad, mem: (s.memUsed / s.memTotal) * 100, rx: s.network.rxSec, tx: s.network.txSec }
+      set((st) => ({ system: s, history: [...st.history, point].slice(-HISTORY_LEN) }))
     } catch {
       /* transient */
     }
@@ -172,19 +234,23 @@ export const load = {
         set({ calendarError: errText(e) })
       }
     } else set({ calendar: [] })
-    if (integrations.reminders === 'granted') {
-      try {
-        set({ reminders: await call('reminders.list') })
-      } catch {
-        /* shown via calendarError path */
-      }
-    } else set({ reminders: [] })
+    if (integrations.reminders === 'granted') set({ reminders: await call('reminders.list').catch(() => []) })
+    else set({ reminders: [] })
+  },
+  async briefing() {
+    set({ briefingLoading: true, briefingOpen: true })
+    try {
+      set({ briefing: await call('briefing.get') })
+    } catch (e) {
+      toast(`Briefing failed: ${errText(e)}`, 'error')
+    } finally {
+      set({ briefingLoading: false })
+    }
   }
 }
 
 // ---------- event handling ----------
 
-type Msg = State['messages'][number]
 function upsertAssistant(messageId: string, f: (m: Msg) => Msg): void {
   set((s) => {
     const i = s.messages.findIndex((m) => m.id === messageId)
@@ -201,7 +267,18 @@ function upsertAssistant(messageId: string, f: (m: Msg) => Msg): void {
 export function handleEvent(e: MainEvent): void {
   switch (e.type) {
     case 'assistant-state':
-      set({ assistant: e.state, ...(e.state === 'listening' ? { transcript: '' } : {}) })
+      if (e.state === 'error') flashError()
+      else set({ assistant: e.state, ...(e.state === 'listening' ? { transcript: '' } : {}) })
+      break
+    case 'provider-status':
+      set({ provider: e.status, ...(e.status.state === 'online' ? { blocked: null } : {}) })
+      break
+    case 'chat-blocked':
+      set({ blocked: e.reason })
+      flashError()
+      break
+    case 'activity-line':
+      set({ activity: e.text })
       break
     case 'voice-status':
       set({ voice: e.status })
@@ -217,7 +294,7 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'chat-user':
       if (get().conversationId !== e.conversationId) set({ conversationId: e.conversationId, messages: [] })
-      set((s) => ({ messages: [...s.messages, e.message] }))
+      set((s) => ({ messages: [...s.messages, e.message], blocked: null }))
       break
     case 'chat-delta':
       if (get().conversationId !== e.conversationId) return
@@ -236,6 +313,7 @@ export function handleEvent(e: MainEvent): void {
     case 'chat-done':
       if (get().conversationId !== e.conversationId) return
       upsertAssistant(e.messageId, () => ({ ...e.message, streaming: false }))
+      void load.conversations()
       break
     case 'chat-error':
       if (get().conversationId !== e.conversationId) return
@@ -252,7 +330,15 @@ export function handleEvent(e: MainEvent): void {
       else if (e.entity === 'notes') void load.notes()
       else if (e.entity === 'memories') void load.memories()
       else if (e.entity === 'activity') void load.activity()
+      else if (e.entity === 'reports') void load.reports()
+      else if (e.entity === 'conversations') void load.conversations()
       else if (e.entity === 'calendar' || e.entity === 'reminders') void load.calendar()
+      break
+    case 'intel-progress':
+      set({ intelProgress: e.text ? { reportId: e.reportId, text: e.text } : null })
+      break
+    case 'show-briefing':
+      void load.briefing()
       break
     case 'toast':
       toast(e.text, e.level)
@@ -280,5 +366,24 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
     set({ settings, tools: await call('tools.list') })
   } catch (e) {
     toast(errText(e), 'error')
+  }
+}
+
+export async function setMode(mode: OperatingMode): Promise<void> {
+  await updateSettings({ mode })
+  if (mode === 'intelligence') set({ deckTab: 'intel' })
+}
+
+export async function send(text: string, opts: { voice?: boolean; attachments?: import('@shared/types').OutgoingAttachment[] } = {}): Promise<boolean> {
+  try {
+    const r = await call('chat.send', text, { conversationId: get().conversationId ?? undefined, ...opts })
+    if (r.blocked) {
+      set({ blocked: r.blocked })
+      return false
+    }
+    return true
+  } catch (e) {
+    toast(errText(e), 'error')
+    return false
   }
 }

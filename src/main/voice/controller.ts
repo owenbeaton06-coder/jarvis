@@ -99,7 +99,8 @@ export class VoiceController {
       this.beginCapture('after-greeting', sec(7))
       return
     }
-    if (this.mode === 'responding' && this.host.settings().voice.continuous && this.followUpArmed) {
+    const st = this.host.settings()
+    if (this.mode === 'responding' && (st.voice.continuous || st.mode === 'voice') && this.followUpArmed) {
       this.followUpArmed = false
       this.beginCapture('followup', sec(5))
       return

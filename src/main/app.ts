@@ -103,7 +103,7 @@ export class JarvisApp {
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleIdleExtraction(e.conversationId)
         if (e.type === 'chat-done' && e.message.text) this.notifier.reply(e.message.text)
       },
-      speech: (voice) => (voice || this.settings.voice.speakResponses ? this.speech.sink() : null),
+      speech: (voice) => (voice || this.settings.voice.speakResponses || this.settings.mode === 'voice' ? this.speech.sink() : null),
       gate: () => this.providers.canSend(),
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log

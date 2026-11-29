@@ -56,7 +56,7 @@ export async function systemSnapshot(native?: NativeBridge): Promise<SystemSnaps
   if (Date.now() - ssidCache.at > 30000) {
     ssidCache.at = Date.now()
     si.wifiConnections()
-      .then((w) => (ssidCache = { at: Date.now(), ssid: w[0]?.ssid || null }))
+      .then((w) => (ssidCache = { at: Date.now(), ssid: w[0]?.ssid && !/redacted/i.test(w[0].ssid) ? w[0].ssid : null }))
       .catch(() => undefined)
   }
   if (Date.now() - fsCache.at > 60000) {

@@ -23,13 +23,20 @@ function ensure(): AudioContext {
     analyser.fftSize = 1024
     analyser.connect(ctx.destination)
     const data = new Float32Array(analyser.fftSize)
+    const wave = new Float32Array(128)
     const tick = () => {
       if (analyser && current) {
         analyser.getFloatTimeDomainData(data)
         let s = 0
         for (let i = 0; i < data.length; i++) s += data[i] * data[i]
         levels.tts = Math.min(1, Math.sqrt(s / data.length) * 5)
-      } else levels.tts *= 0.85
+        const step = data.length / 128
+        for (let k = 0; k < 128; k++) wave[k] = data[Math.floor(k * step)]
+        levels.ttsWave = wave
+      } else {
+        levels.tts *= 0.85
+        for (let k = 0; k < 128; k++) wave[k] *= 0.85
+      }
       requestAnimationFrame(tick)
     }
     tick()

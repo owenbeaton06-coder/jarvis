@@ -15,7 +15,10 @@ class PcmCapture extends AudioWorkletProcessor {
       this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff
       if (this.n === this.buf.length) {
         const rms = Math.sqrt(this.sumSq / this.n)
-        this.port.postMessage({ pcm: this.buf.buffer, rms }, [this.buf.buffer])
+        // 128-point waveform for the visualizer (every 10th sample, normalized)
+        const wave = new Float32Array(128)
+        for (let k = 0; k < 128; k++) wave[k] = this.buf[k * 10] / 32768
+        this.port.postMessage({ pcm: this.buf.buffer, rms, wave }, [this.buf.buffer, wave.buffer])
         this.buf = new Int16Array(1280)
         this.n = 0
         this.sumSq = 0

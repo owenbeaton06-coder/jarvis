@@ -39,7 +39,7 @@ export function ClockWeather() {
       </div>
       <div className="mt-3.5 border-t border-[rgba(var(--accent-rgb),0.1)] pt-3">
         {!location ? (
-          <button className="flex items-center gap-2 text-sm text-muted hover:text-accent" onClick={() => openSettings('general')}>
+          <button className="flex items-center gap-2 text-sm text-muted hover:text-accent" onClick={() => openSettings('system')}>
             <MapPin size={14} /> Set your location for live weather
           </button>
         ) : weather ? (

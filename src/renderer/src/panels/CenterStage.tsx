@@ -1,40 +1,41 @@
-import { motion, AnimatePresence } from 'framer-motion'
-import { Brain, CalendarDays, Code2, FileText, Globe, Mic, MicOff, Newspaper, Square } from 'lucide-react'
-import { ArcReactor } from '../hud/ArcReactor'
-import { toast, useStore } from '../state/store'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Activity, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
+import { Core } from '../hud/Core'
+import { load, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
+import type { ReportKind } from '@shared/types'
 
-const STATE_TEXT = {
-  idle: 'Standby',
-  listening: 'Listening',
-  processing: 'Processing',
-  speaking: 'Speaking'
-} as const
+const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Processing', speaking: 'Speaking', executing: 'Executing', error: 'Attention' } as const
 
-export function CenterStage() {
+export function CenterStage({ compact = false }: { compact?: boolean }) {
   const assistant = useStore((s) => s.assistant)
   const system = useStore((s) => s.system)
   const voice = useStore((s) => s.voice)
   const wakeFlash = useStore((s) => s.wakeFlash)
   const transcript = useStore((s) => s.transcript)
   const caption = useStore((s) => s.caption)
+  const activity = useStore((s) => s.activity)
   const settings = useStore((s) => s.settings)
+  const blocked = useStore((s) => s.blocked)
+  const mode = settings?.mode ?? 'standby'
 
   const memPct = system ? (system.memUsed / system.memTotal) * 100 : null
+  const wakeReady = voice.micOn && voice.wakeWord === 'ready' && settings?.voice.wakeWordEnabled
   const sub =
-    assistant === 'idle'
-      ? voice.micOn
-        ? voice.wakeWord === 'ready'
-          ? 'Say “Hey JARVIS”'
-          : 'Press the mic or the reactor to talk'
-        : 'Microphone off · type or press the mic'
-      : assistant === 'listening'
-        ? 'Go ahead…'
-        : assistant === 'processing'
-          ? 'Working on it'
-          : 'Say “Hey JARVIS” to interrupt'
+    assistant === 'error'
+      ? blocked ?? 'Something went wrong — see Comms'
+      : assistant === 'idle'
+        ? voice.micOn
+          ? wakeReady
+            ? 'Say “Hey JARVIS”'
+            : 'Click the core to talk'
+          : 'Microphone off · type, or click the core to talk'
+        : assistant === 'listening'
+          ? 'Go ahead…'
+          : assistant === 'speaking'
+            ? 'Say “Hey JARVIS” or click the core to interrupt'
+            : (activity ?? 'Working')
 
-  const send = (text: string) => call('chat.send', text).catch((e) => toast(errText(e), 'error'))
   const talk = async () => {
     try {
       if (assistant === 'speaking') return void call('voice.stopSpeaking')
@@ -46,52 +47,84 @@ export function CenterStage() {
   }
   const toggleMic = async () => {
     try {
-      if (voice.micOn) await call('voice.stop')
-      else await call('voice.start')
+      await call(voice.micOn ? 'voice.stop' : 'voice.start')
     } catch (e) {
       toast(errText(e), 'error')
     }
   }
+  const intel = (kind: ReportKind) => useStore.setState({ deckTab: 'intel', intelKindRequest: kind })
 
-  const actions = [
-    { icon: <Newspaper size={15} />, label: 'Briefing', run: () => send('Give me my daily briefing.') },
-    { icon: <CalendarDays size={15} />, label: 'Schedule', run: () => send("What's on my schedule today?") },
-    { icon: <Globe size={15} />, label: 'World', run: () => send("What's happening in the world today?") },
-    { icon: <Code2 size={15} />, label: 'Dev env', run: () => send('Open my development environment.') },
-    { icon: <FileText size={15} />, label: 'Summarize', run: () => send('Summarize a document for me — let me pick the file.') },
-    { icon: <Brain size={15} />, label: 'Remember', run: () => useStore.setState({ draft: 'Remember that ' }) }
-  ]
+  const actions: Record<string, { icon: React.ReactNode; label: string; run: () => void }[]> = {
+    standby: [
+      { icon: <Newspaper size={14} />, label: 'Brief me', run: () => void send('Brief me.') },
+      { icon: <FileText size={14} />, label: 'Briefing', run: () => void load.briefing() },
+      { icon: <CalendarDays size={14} />, label: 'Schedule', run: () => void send("What's on my schedule today?") },
+      { icon: <Globe size={14} />, label: 'World', run: () => void send("What's happening in the world today?") },
+      { icon: <Activity size={14} />, label: 'System', run: () => void send("What's happening with my system?") }
+    ],
+    voice: [
+      { icon: <Newspaper size={14} />, label: 'Brief me', run: () => void send('Brief me.', { voice: true }) },
+      { icon: <Volume2 size={14} />, label: 'Test voice', run: () => void call('voice.speak', 'Voice systems online. I can hear you perfectly well, though I make no promises about my opinions.') }
+    ],
+    intelligence: [
+      { icon: <Search size={14} />, label: 'Research', run: () => intel('web') },
+      { icon: <Building2 size={14} />, label: 'Company', run: () => intel('company') },
+      { icon: <Newspaper size={14} />, label: 'News', run: () => intel('news') },
+      { icon: <Scale size={14} />, label: 'Compare', run: () => intel('compare') },
+      { icon: <FileText size={14} />, label: 'Document', run: () => intel('document') }
+    ],
+    command: [
+      { icon: <Code2 size={14} />, label: 'Dev env', run: () => void send('Open my development environment.') },
+      { icon: <FileSearch size={14} />, label: 'Find file', run: () => useStore.setState({ draft: 'Find the file ' }) },
+      { icon: <Terminal size={14} />, label: 'Scripts', run: () => void send('Which scripts can you run for me?') },
+      { icon: <Brain size={14} />, label: 'Running apps', run: () => void send('Which applications are open right now?') }
+    ]
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center">
       <div className="relative min-h-0 w-full flex-1">
-        <ArcReactor state={assistant} cpu={system?.cpuLoad ?? null} mem={memPct} micOn={voice.micOn} wakeFlash={wakeFlash} reduceMotion={!!settings?.appearance.reduceMotion} onClick={talk} />
+        <Core
+          state={assistant}
+          mode={mode}
+          cpu={system?.cpuLoad ?? null}
+          mem={memPct}
+          battery={system?.battery?.percent ?? null}
+          micOn={voice.micOn}
+          wakeFlash={wakeFlash}
+          intensity={settings?.appearance.intensity ?? 'medium'}
+          reduceMotion={!!settings?.appearance.reduceMotion}
+          onClick={talk}
+        />
       </div>
-      <div className="flex w-full flex-col items-center gap-1 pb-2">
-        <motion.div key={assistant} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className={`font-display text-[13px] tracking-[0.5em] uppercase glow-text ${assistant === 'processing' ? 'text-amber' : 'text-accent'}`}>
+      <div className="flex w-full flex-col items-center gap-1.5 pb-1">
+        <motion.div key={assistant} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className={`font-display text-[13px] tracking-[0.55em] uppercase glow-text ${assistant === 'error' ? 'text-crimson' : assistant === 'executing' ? 'text-amber' : ''}`} style={assistant === 'error' || assistant === 'executing' ? undefined : { color: 'rgb(var(--mode-rgb))' }}>
           {STATE_TEXT[assistant]}
         </motion.div>
-        <div className="text-[12.5px] tracking-wide text-muted">{sub}</div>
-        <div className="h-6 max-w-[80%] truncate text-center text-[14px] text-ink/85">
-          <AnimatePresence mode="wait">
-            {(caption || transcript) && (
-              <motion.span key={caption || transcript} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                {caption ? caption : `“${transcript}”`}
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+        <div className="h-[2px] w-56">{(assistant === 'processing' || assistant === 'executing') && <div className="activity-bar" />}</div>
+        <div className="max-w-[80%] truncate text-center text-[12.5px] tracking-wide text-muted">{sub}</div>
+        {!compact && (
+          <div className={`h-6 max-w-[85%] truncate text-center ${mode === 'voice' ? 'text-[17px]' : 'text-[14px]'} text-ink/90`}>
+            <AnimatePresence mode="wait">
+              {(caption || transcript) && (
+                <motion.span key={caption || transcript} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  {caption ? caption : `“${transcript}”`}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+        <div className={`mt-0.5 flex flex-wrap items-center justify-center gap-1.5 ${compact ? 'scale-[0.92]' : ''}`}>
           <button className={`hud-btn flex items-center gap-1.5 ${voice.micOn ? 'primary' : ''}`} onClick={toggleMic} title={voice.micOn ? 'Turn microphone off' : 'Turn microphone on'}>
-            {voice.micOn ? <Mic size={15} /> : <MicOff size={15} />}
+            {voice.micOn ? <Mic size={14} /> : <MicOff size={14} />}
             {voice.micOn ? 'Mic on' : 'Mic off'}
           </button>
-          {(assistant === 'speaking' || assistant === 'processing') && (
+          {(assistant === 'speaking' || assistant === 'processing' || assistant === 'executing') && (
             <button className="hud-btn danger flex items-center gap-1.5" onClick={() => call('chat.cancel')}>
-              <Square size={13} /> Stop
+              <Square size={12} /> Stop
             </button>
           )}
-          {actions.map((a) => (
+          {(actions[mode] ?? []).map((a) => (
             <button key={a.label} className="hud-btn flex items-center gap-1.5" onClick={a.run}>
               {a.icon}
               {a.label}

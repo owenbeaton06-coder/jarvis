@@ -1,51 +1,79 @@
-import { Brain, Cpu, Mic, MicOff, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
-import { useStore, openSettings } from '../state/store'
+import { useEffect, useState } from 'react'
+import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
+import type { OperatingMode } from '@shared/types'
+import { openSettings, setMode, useStore } from '../state/store'
+import { providerChip } from '../lib/status'
 
-function Chip(props: { icon: React.ReactNode; label: string; tone: 'ok' | 'warn' | 'bad' | 'off'; title?: string; onClick?: () => void }) {
-  const color = { ok: 'var(--accent)', warn: 'var(--color-amber)', bad: 'var(--color-crimson)', off: 'var(--color-faint)' }[props.tone]
+type Tone = 'ok' | 'warn' | 'bad' | 'off' | 'busy'
+const TONE: Record<Tone, string> = { ok: 'var(--accent)', warn: 'var(--color-amber)', bad: 'var(--color-crimson)', off: 'var(--color-faint)', busy: 'var(--color-amber)' }
+
+function Chip(props: { icon: React.ReactNode; label: string; tone: Tone; title?: string; onClick?: () => void }) {
+  const color = TONE[props.tone]
   return (
-    <button onClick={props.onClick} title={props.title} className="no-drag flex items-center gap-1.5 rounded-sm border px-2 py-1 font-display text-[9.5px] tracking-[0.16em] uppercase transition hover:bg-white/5" style={{ borderColor: `color-mix(in srgb, ${color} 40%, transparent)`, color }}>
+    <button
+      onClick={props.onClick}
+      title={props.title}
+      className={`no-drag flex h-7 items-center gap-1.5 rounded-sm border px-2 font-display text-[9px] tracking-[0.16em] whitespace-nowrap uppercase transition hover:bg-white/5 ${props.tone === 'busy' ? 'animate-pulse' : ''}`}
+      style={{ borderColor: `color-mix(in srgb, ${color} 38%, transparent)`, color }}
+    >
       {props.icon}
       {props.label}
     </button>
   )
 }
 
+const MODES: { id: OperatingMode; label: string; hint: string }[] = [
+  { id: 'standby', label: 'Standby', hint: 'Core, diagnostics and general assistance' },
+  { id: 'voice', label: 'Voice', hint: 'Hands-free continuous conversation' },
+  { id: 'intelligence', label: 'Intel', hint: 'Deep research, analysis and reports' },
+  { id: 'command', label: 'Command', hint: 'Execute approved operations on this Mac' }
+]
+
 export function TopBar() {
   const settings = useStore((s) => s.settings)
-  const secrets = useStore((s) => s.secrets)
+  const provider = useStore((s) => s.provider)
   const voice = useStore((s) => s.voice)
   const system = useStore((s) => s.system)
-  const providerOk = settings?.provider === 'anthropic' ? secrets.find((x) => x.name === 'anthropic')?.configured : !!settings?.openaiBaseUrl
-  const model = settings?.provider === 'anthropic' ? settings.anthropicModel.replace('claude-', '').replace(/-(\d)-(\d)$/, ' $1.$2') : settings?.openaiModel
+  const [now, setNow] = useState(new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15000)
+    return () => clearInterval(t)
+  }, [])
+  const ai = providerChip(provider)
+  const b = system?.battery
+  const BatIcon = !b ? Plug : b.charging ? BatteryCharging : b.percent > 70 ? BatteryFull : b.percent > 30 ? BatteryMedium : BatteryLow
   const online = system?.network.online
+  const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
 
   return (
-    <header className="drag flex h-14 shrink-0 items-center justify-between pl-24 pr-4">
-      <div className="flex items-baseline gap-3">
-        <h1 className="font-display text-[17px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
-        <span className="hidden text-[11px] tracking-[0.18em] text-muted uppercase xl:inline">Just A Rather Very Intelligent System</span>
+    <header className="drag relative flex h-[54px] shrink-0 items-center justify-between gap-4 pl-[88px] pr-4">
+      <div className="flex min-w-0 items-baseline gap-3">
+        <h1 className="font-display text-[16px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
+        <span className="hidden truncate text-[10.5px] tracking-[0.18em] text-faint uppercase 2xl:inline">Just A Rather Very Intelligent System</span>
       </div>
-      <div className="flex items-center gap-2">
-        <Chip icon={<Brain size={12} />} label={providerOk ? model ?? 'AI' : 'AI offline'} tone={providerOk ? 'ok' : 'bad'} title={providerOk ? 'AI provider configured' : 'Configure an AI provider'} onClick={() => openSettings('ai')} />
+
+      <nav className="seg no-drag absolute left-1/2 -translate-x-1/2" aria-label="Operating mode">
+        {MODES.map((m) => (
+          <button key={m.id} data-active={settings?.mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
+            {m.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="flex items-center gap-1.5">
+        <Chip icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
+        <Chip icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />} label={voice.micOn ? 'Mic' : 'Mic off'} tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'} title={voice.error ?? (voice.micOn ? 'Microphone live (processed on this Mac)' : 'Microphone off')} onClick={() => openSettings('voice')} />
+        <Chip icon={<Radio size={12} />} label="Wake" tone={wakeOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'} title={wakeOn ? 'Listening for “Hey JARVIS” on-device' : 'Wake word inactive'} onClick={() => openSettings('voice')} />
+        <Chip icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net' : online ? 'Net' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} title={system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : (system?.network.iface ?? '')} />
         <Chip
-          icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />}
-          label={voice.micOn ? 'Mic live' : 'Mic off'}
-          tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'}
-          title={voice.error ?? (voice.micOn ? 'Microphone is streaming to the on-device voice engine' : 'Microphone is off')}
-          onClick={() => openSettings('voice')}
+          icon={<BatIcon size={13} />}
+          label={b ? `${b.percent}%` : system ? 'AC' : '—'}
+          tone={!b ? 'off' : !b.charging && b.percent <= 15 ? 'bad' : !b.charging && b.percent <= 30 ? 'warn' : 'ok'}
+          title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
         />
-        <Chip
-          icon={<Radio size={12} />}
-          label={voice.wakeWord === 'ready' && voice.micOn ? 'Wake word' : voice.wakeWord === 'disabled' ? 'Wake off' : voice.micOn ? 'Wake ' + voice.wakeWord : 'Wake idle'}
-          tone={voice.wakeWord === 'ready' && voice.micOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'}
-          title='Listening for "Hey JARVIS" on-device'
-          onClick={() => openSettings('voice')}
-        />
-        <Chip icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net —' : online ? 'Online' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} />
-        <Chip icon={<Cpu size={12} />} label={system ? `${Math.round(system.cpuLoad)}%` : '—'} tone={!system ? 'off' : system.cpuLoad > 85 ? 'bad' : system.cpuLoad > 65 ? 'warn' : 'ok'} title="CPU load" />
-        <button onClick={() => openSettings('general')} className="no-drag ml-2 rounded-sm p-2 text-muted transition hover:bg-white/5 hover:text-accent" title="Settings">
-          <Gear size={17} />
+        <span className="data ml-2 text-[13px] text-ink/80">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <button onClick={() => openSettings('providers')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Settings (⌘,)">
+          <Gear size={16} />
         </button>
       </div>
     </header>

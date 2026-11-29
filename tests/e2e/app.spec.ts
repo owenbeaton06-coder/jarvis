@@ -13,13 +13,12 @@ function cleanEnv(): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v
   return env
 }
+const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const)
 
 test.beforeAll(async () => {
-  app = await electron.launch({
-    args: [join(import.meta.dirname, '../../out/main/index.js')],
-    env: { ...cleanEnv(), JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1' }
-  })
+  app = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1' } })
   page = await app.firstWindow()
+  await page.setViewportSize({ width: 1520, height: 940 })
   await page.waitForSelector('text=J.A.R.V.I.S.')
 })
 test.beforeEach(async ({}, info) => {
@@ -30,83 +29,128 @@ test.afterAll(async () => {
   await app?.close()
 })
 
-test('boots the HUD with live system data and opens AI settings when no key is set', async () => {
-  await expect(page.getByText('Diagnostics')).toBeVisible()
-  await expect(page.locator('text=/\\d+(\\.\\d)? GB \\/ \\d+(\\.\\d)? GB/')).toBeVisible({ timeout: 15000 })
-  await expect(page.getByText('Anthropic API key')).toBeVisible()
-  await page.screenshot({ path: 'test-results/01-settings-ai.png' })
-  await page.locator('button[title="Close (Esc)"]').click()
-  await expect(page.getByText('Anthropic API key')).toBeHidden()
+test('boots, opens AI Providers when unconfigured, and every indicator agrees the AI is not connected', async () => {
+  await expect(page.getByText('System config')).toBeVisible()
+  await expect(page.getByText('AI Providers').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: /AI not connected/i })).toBeVisible()
+  await expect(page.getByText('AI provider not connected')).toBeVisible()
+  const st = await call('provider.status')
+  expect(st.state).toBe('unconfigured')
 })
 
-test('stores an API key without ever exposing it to the renderer', async () => {
-  await page.evaluate(() => (window as any).jarvis.call('secrets.set', 'anthropic', 'sk-ant-api03-TESTKEY-not-real-0000'))
-  const status = await page.evaluate(() => (window as any).jarvis.call('secrets.status'))
+test('sending without a provider shows ONE persistent banner, never repeated error bubbles', async () => {
+  const input = page.getByPlaceholder('Instruct JARVIS…')
+  for (const msg of ['Hello', 'Are you there?', 'Hello?']) {
+    await input.fill(msg)
+    await input.press('Enter')
+  }
+  await page.waitForTimeout(500)
+  await expect(page.getByText('AI provider not connected')).toHaveCount(1)
+  await expect(page.locator('text=/No Anthropic API key/')).toHaveCount(1)
+  expect((await call('memory.stats')).messages).toBe(0) // nothing persisted
+  await expect(input).toHaveValue('Hello?') // the unsent text is restored
+  await input.fill('')
+})
+
+test('a stored key never reaches the renderer; a rejected key turns the status to error (live API)', async () => {
+  await call('secrets.set', 'anthropic', 'sk-ant-api03-TESTKEY-not-real-0000')
+  const status = await call('secrets.status')
   expect(JSON.stringify(status)).not.toContain('TESTKEY')
   expect(status.find((s: any) => s.name === 'anthropic')).toMatchObject({ configured: true, hint: '0000' })
-  // the renderer has no route to the plaintext
-  const settings = await page.evaluate(() => (window as any).jarvis.call('settings.get'))
-  expect(JSON.stringify(settings)).not.toContain('TESTKEY')
-  await expect(page.evaluate(() => (window as any).jarvis.call('nonexistent.method'))).rejects.toThrow()
+  await expect(call('nonexistent.method')).rejects.toThrow()
+  await expect(page.getByRole('button', { name: /AI error/i })).toBeVisible({ timeout: 20000 })
+  const st = await call('provider.status')
+  expect(st.state).toBe('error')
+  expect(st.message).toMatch(/rejected/)
+  await call('secrets.clear', 'anthropic')
+  await expect(page.getByRole('button', { name: /AI not connected/i })).toBeVisible()
 })
 
-test('a rejected key produces a graceful, spoken-style error in the chat', async () => {
-  await page.evaluate(() => (window as any).jarvis.call('settings.update', { voice: { speakResponses: false } }))
-  const input = page.getByPlaceholder(/Instruct JARVIS/)
-  await input.fill('Hello JARVIS')
-  await input.press('Enter')
-  await expect(page.getByText(/API key was rejected/)).toBeVisible({ timeout: 30000 })
-  await page.screenshot({ path: 'test-results/02-bad-key.png' })
+test('modes switch layouts', async () => {
+  const modes = page.getByRole('navigation', { name: 'Operating mode' })
+  await modes.getByRole('button', { name: 'Command' }).click()
+  await expect(page.getByText('Command console')).toBeVisible()
+  await modes.getByRole('button', { name: 'Intel' }).click()
+  await expect(page.getByPlaceholder(/What should I research/)).toBeVisible()
+  await modes.getByRole('button', { name: 'Voice' }).click()
+  await expect(page.getByText('Intelligence centre')).toBeHidden()
+  await modes.getByRole('button', { name: 'Standby' }).click()
+  await expect(page.getByText('Intelligence centre')).toBeVisible()
+  await page.screenshot({ path: 'test-results/standby.png' })
 })
 
-test('tasks: add, complete and persist via the UI', async () => {
+test('tasks: add to a list, search, complete', async () => {
   await page.getByRole('button', { name: /^Tasks/ }).click()
-  await page.getByPlaceholder('New task…').fill('Recalibrate the repulsors')
-  await page.getByPlaceholder('New task…').press('Enter')
+  await page.getByPlaceholder(/New task/).fill('Recalibrate the repulsors')
+  await page.getByTitle('List / project').fill('Workshop')
+  await page.getByPlaceholder(/New task/).press('Enter')
   await expect(page.getByText('Recalibrate the repulsors')).toBeVisible()
+  await expect(page.locator('.hud-label-sm', { hasText: 'Workshop' })).toBeVisible()
+  await page.getByPlaceholder('Search tasks…').fill('repulsor')
+  await expect(page.getByText('Recalibrate the repulsors')).toBeVisible()
+  await page.getByPlaceholder('Search tasks…').fill('')
   await page.locator('button[title="Complete"]').first().click()
   await expect(page.getByText('Recalibrate the repulsors')).toBeHidden()
-  const done = await page.evaluate(() => (window as any).jarvis.call('tasks.list', 'done'))
-  expect(done[0].title).toBe('Recalibrate the repulsors')
+  const done = await call('tasks.list', 'done')
+  expect(done[0]).toMatchObject({ title: 'Recalibrate the repulsors', list: 'Workshop' })
 })
 
-test('memory: add, search, edit and delete from the memory panel', async () => {
+test('notes: create in a category, filter, preview', async () => {
+  await page.getByRole('button', { name: /^Notes/ }).click()
+  await page.getByTitle('New note').click()
+  await page.getByPlaceholder('Title').fill('Mark VII flight log')
+  await page.getByPlaceholder('Category').fill('Workshop')
+  await page.getByPlaceholder('Markdown…').fill('# Results\nIcing resolved at **45,000 ft**.')
+  await page.getByTitle('Save').click()
+  await expect(page.getByText('Mark VII flight log')).toBeVisible()
+  await page.getByText('Mark VII flight log').click()
+  await expect(page.getByText('45,000 ft')).toBeVisible()
+})
+
+test('memory: add with a category, filter, edit and delete', async () => {
   await page.getByRole('button', { name: /^Memory/ }).click()
-  const add = page.getByPlaceholder('Add a memory…')
+  const add = page.getByPlaceholder('Add a memory or preference…')
   await add.fill('User prefers flat whites')
   await add.press('Enter')
-  await add.fill('User is allergic to shellfish')
-  await add.press('Enter')
   await expect(page.getByText('User prefers flat whites')).toBeVisible()
-  await page.getByPlaceholder(/Search \d+ memories/).fill('coffee flat white')
-  await expect(page.getByText('User is allergic to shellfish')).toBeHidden()
+  await page.getByRole('button', { name: 'Preferences' }).click()
   await page.getByText('User prefers flat whites').hover()
   await page.locator('button[title="Edit"]').first().click()
   const edit = page.locator('input:focus')
-  await expect(edit).toHaveValue('User prefers flat whites')
   await edit.fill('User prefers cortados')
   await edit.press('Enter')
-  await page.getByPlaceholder(/Search \d+ memories/).fill('')
   await expect(page.getByText('User prefers cortados')).toBeVisible()
   await page.getByText('User prefers cortados').hover()
   await page.locator('button[title="Forget"]').first().click()
   await expect(page.getByText('User prefers cortados')).toBeHidden()
-  await page.screenshot({ path: 'test-results/03-memory.png' })
 })
 
-test('permissions screen lists every tool and always-ask tools cannot be set to allow', async () => {
-  await page.locator('button[title="Settings"]').click()
-  await page.getByRole('button', { name: 'Permissions' }).click()
+test('activity: audit trail records manual actions with filters', async () => {
+  await page.getByRole('button', { name: /^Activity/ }).click()
+  await expect(page.getByRole('button', { name: /^All \(/ })).toBeVisible()
+})
+
+test('briefing panel shows real sections and marks missing integrations unavailable', async () => {
+  await page.getByRole('button', { name: /^Briefing$/ }).click()
+  await expect(page.getByText('Daily briefing')).toBeVisible()
+  await expect(page.getByText(/Unavailable — No location set/)).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText(/Calendar access/).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Daily briefing')).toBeHidden()
+})
+
+test('settings: permissions grouped by capability; always-ask tools cannot be allowed', async () => {
+  await page.locator('button[title^="Settings"]').click()
+  const nav = page.locator('nav', { hasText: 'System config' })
+  await nav.getByRole('button', { name: 'System' }).click()
   const row = page.locator('tr', { hasText: 'shell_run' })
   await expect(row).toBeVisible()
-  const options = await row.locator('option').allTextContents()
-  expect(options).not.toContain('Allow')
-  await page.screenshot({ path: 'test-results/04-permissions.png' })
-  await page.locator('button[title="Close (Esc)"]').click()
-})
-
-test('main HUD screenshot', async () => {
-  await page.evaluate(() => (window as any).jarvis.call('secrets.clear', 'anthropic'))
-  await page.waitForTimeout(1500)
-  await page.screenshot({ path: 'test-results/05-hud.png' })
+  await expect(row.getByText('command mode')).toBeVisible()
+  expect(await row.locator('option').allTextContents()).not.toContain('Allow')
+  await nav.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: 'Mark armor' }).click()
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('mark')
+  await page.getByRole('button', { name: 'Arc lab' }).click()
+  await page.keyboard.press('Escape')
 })

@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+resources/models/*.onnx
+resources/models/*.bin
+resources/bin/
+.DS_Store
+*.log
+test-results/
+playwright-report/

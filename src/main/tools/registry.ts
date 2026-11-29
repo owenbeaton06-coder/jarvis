@@ -1,0 +1,201 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type { ApprovalRequest, MainEvent, PermissionMode, RiskTier, Settings } from '@shared/types'
+import type { ToolInfo } from '@shared/api'
+import type { Repos } from '../db'
+import type { SecretVault } from '../secrets'
+import type { NativeBridge } from '../integrations/native'
+import type { ToolSpec } from '../llm/provider'
+
+export interface ToolServices {
+  repos: Repos
+  vault: SecretVault
+  native: NativeBridge
+  settings: () => Settings
+  emit: (e: MainEvent) => void
+  openExternal: (url: string) => Promise<void>
+  pickFile: () => Promise<string | null>
+  trashItem: (path: string) => Promise<void>
+  /** Paths the user explicitly handed to JARVIS this session (picked or dropped). */
+  grantedPaths: Set<string>
+  homeDir: string
+}
+
+export interface ToolContext extends ToolServices {
+  conversationId: number
+  signal?: AbortSignal
+}
+
+export interface ToolOutput {
+  text: string
+  citations?: { title: string; url: string }[]
+  summary?: string // short human-readable result for the UI
+}
+
+export interface ApprovalNeed {
+  title: string
+  detail: string
+  danger?: boolean
+}
+
+export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
+  name: string
+  description: string
+  schema: S
+  risk: RiskTier
+  /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */
+  defaultMode?: PermissionMode
+  /** Describe the exact effect for the approval card. */
+  describe: (input: z.infer<S>, ctx: ToolContext) => ApprovalNeed
+  /** Input-dependent escalation: return true to force an approval prompt even when the mode is auto. */
+  escalate?: (input: z.infer<S>, ctx: ToolContext) => boolean
+  run: (input: z.infer<S>, ctx: ToolContext) => Promise<ToolOutput | string>
+}
+
+export const defineTool = <S extends z.ZodTypeAny>(t: Tool<S>): Tool<S> => t
+
+export function effectiveMode(tool: Tool, settings: Settings): PermissionMode {
+  const chosen = settings.permissions[tool.name]
+  const base: PermissionMode = chosen ?? (tool.risk === 'safe' ? 'auto' : tool.risk === 'confirm' ? (tool.defaultMode ?? 'auto') : 'ask')
+  // always-confirm tools can be denied but never silently auto-run.
+  if (tool.risk === 'always-confirm' && base === 'auto') return 'ask'
+  return base
+}
+
+export function toSpec(tool: Tool): ToolSpec {
+  const schema = z.toJSONSchema(tool.schema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>
+  delete schema.$schema
+  return { name: tool.name, description: tool.description, inputSchema: schema }
+}
+
+/** Pending approval prompts, resolved from the UI (click) or by voice ("yes"/"no"). */
+export class ApprovalBroker {
+  private pending = new Map<string, { resolve: (ok: boolean) => void; request: ApprovalRequest; timer: NodeJS.Timeout }>()
+  constructor(private emit: (e: MainEvent) => void) {}
+
+  request(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<boolean> {
+    const id = randomUUID()
+    const request: ApprovalRequest = { id, tool, title: need.title, detail: need.detail, danger: !!need.danger }
+    return new Promise((resolve) => {
+      const done = (ok: boolean) => {
+        const p = this.pending.get(id)
+        if (!p) return
+        clearTimeout(p.timer)
+        this.pending.delete(id)
+        this.emit({ type: 'approval-resolved', id })
+        resolve(ok)
+      }
+      const timer = setTimeout(() => done(false), 5 * 60 * 1000)
+      this.pending.set(id, { resolve: done, request, timer })
+      signal?.addEventListener('abort', () => done(false), { once: true })
+      this.emit({ type: 'approval-request', request })
+    })
+  }
+
+  respond(id: string, approved: boolean): void {
+    this.pending.get(id)?.resolve(approved)
+  }
+
+  /** Resolve the oldest pending approval (used for spoken yes/no). Returns false if none pending. */
+  respondOldest(approved: boolean): boolean {
+    const first = this.pending.keys().next()
+    if (first.done) return false
+    this.respond(first.value, approved)
+    return true
+  }
+
+  get hasPending(): boolean {
+    return this.pending.size > 0
+  }
+
+  list(): ApprovalRequest[] {
+    return [...this.pending.values()].map((p) => p.request)
+  }
+}
+
+export interface ExecResult {
+  content: string
+  isError: boolean
+  status: 'ok' | 'error' | 'denied'
+  output?: ToolOutput
+}
+
+export class ToolRegistry {
+  private tools = new Map<string, Tool>()
+  constructor(
+    private services: ToolServices,
+    readonly approvals: ApprovalBroker
+  ) {}
+
+  register(...tools: Tool[]): this {
+    for (const t of tools) this.tools.set(t.name, t)
+    return this
+  }
+
+  get(name: string): Tool | undefined {
+    return this.tools.get(name)
+  }
+
+  /** Specs for the model: denied tools are omitted entirely. Sorted for a stable cache prefix. */
+  specs(): ToolSpec[] {
+    const s = this.services.settings()
+    return [...this.tools.values()]
+      .filter((t) => effectiveMode(t, s) !== 'deny')
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(toSpec)
+  }
+
+  info(): ToolInfo[] {
+    const s = this.services.settings()
+    return [...this.tools.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((t) => ({ name: t.name, description: t.description.split('.')[0], risk: t.risk, mode: effectiveMode(t, s) }))
+  }
+
+  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal }): Promise<ExecResult> {
+    const { repos } = this.services
+    const tool = this.tools.get(name)
+    if (!tool) return { content: `Unknown tool "${name}".`, isError: true, status: 'error' }
+    const ctx: ToolContext = { ...this.services, ...ctxExtra }
+
+    const parsed = tool.schema.safeParse(rawInput)
+    if (!parsed.success) {
+      const msg = `Invalid input for ${name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`
+      repos.activity.log({ tool: name, args: rawInput, status: 'error', result: msg })
+      return { content: msg, isError: true, status: 'error' }
+    }
+    const input = parsed.data
+
+    const mode = effectiveMode(tool, this.services.settings())
+    if (mode === 'deny') {
+      repos.activity.log({ tool: name, args: input, status: 'denied', result: 'Disabled in Settings > Permissions' })
+      return { content: `The ${name} tool is disabled in JARVIS's permission settings.`, isError: false, status: 'denied' }
+    }
+
+    const entry = repos.activity.log({ tool: name, args: input, status: 'pending' })
+    this.services.emit({ type: 'data-changed', entity: 'activity' })
+    let approvedBy: 'auto' | 'user' = 'auto'
+    if (mode === 'ask' || tool.escalate?.(input, ctx)) {
+      const ok = await this.approvals.request(name, tool.describe(input, ctx), ctxExtra.signal)
+      if (!ok) {
+        repos.activity.finish(entry.id, 'denied', 'Declined by user', 'user')
+        this.services.emit({ type: 'data-changed', entity: 'activity' })
+        return { content: 'The user declined this action. Do not retry it unless they ask again.', isError: false, status: 'denied' }
+      }
+      approvedBy = 'user'
+    }
+
+    try {
+      const out = await tool.run(input, ctx)
+      const output: ToolOutput = typeof out === 'string' ? { text: out } : out
+      repos.activity.finish(entry.id, 'ok', output.summary ?? output.text.slice(0, 500), approvedBy)
+      this.services.emit({ type: 'data-changed', entity: 'activity' })
+      return { content: output.text, isError: false, status: 'ok', output }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      repos.activity.finish(entry.id, 'error', msg, approvedBy)
+      this.services.emit({ type: 'data-changed', entity: 'activity' })
+      return { content: `Error: ${msg}`, isError: true, status: 'error' }
+    }
+  }
+}

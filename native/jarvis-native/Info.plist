@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.jarvis.native</string>
+  <key>CFBundleName</key><string>jarvis-native</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>JARVIS reads and creates calendar events when you ask about or update your schedule.</string>
+  <key>NSCalendarsUsageDescription</key><string>JARVIS reads and creates calendar events when you ask about or update your schedule.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>JARVIS reads and creates reminders when you ask.</string>
+  <key>NSRemindersUsageDescription</key><string>JARVIS reads and creates reminders when you ask.</string>
+</dict>
+</plist>

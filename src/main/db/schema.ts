@@ -1,0 +1,78 @@
+// Drizzle schema. Column types are chosen to map cleanly onto PostgreSQL
+// (integer ids, ISO-8601 text timestamps, JSON stored as text).
+import { sqliteTable, integer, text, index } from 'drizzle-orm/sqlite-core'
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull()
+})
+
+export const secrets = sqliteTable('secrets', {
+  name: text('name').primaryKey(),
+  ciphertext: text('ciphertext').notNull(), // base64 of safeStorage-encrypted bytes
+  hint: text('hint'),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const conversations = sqliteTable('conversations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  summary: text('summary'), // rolling summary of turns older than the window
+  summarizedThrough: integer('summarized_through').notNull().default(0), // last message id folded into summary
+  extractedThrough: integer('extracted_through').notNull().default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    conversationId: integer('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+    text: text('text').notNull(), // plain text for display/search
+    content: text('content').notNull(), // provider-neutral JSON blocks (text, tool_use, tool_result)
+    meta: text('meta'), // JSON: tool views, citations
+    createdAt: text('created_at').notNull()
+  },
+  (t) => [index('messages_conv_idx').on(t.conversationId, t.id)]
+)
+
+export const memories = sqliteTable('memories', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  content: text('content').notNull(),
+  category: text('category').notNull().default('general'),
+  source: text('source', { enum: ['user', 'extracted', 'manual'] }).notNull(),
+  conversationId: integer('conversation_id'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const tasks = sqliteTable('tasks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  notes: text('notes'),
+  priority: text('priority', { enum: ['low', 'medium', 'high', 'critical'] }).notNull().default('medium'),
+  dueAt: text('due_at'),
+  completedAt: text('completed_at'),
+  createdAt: text('created_at').notNull()
+})
+
+export const notes = sqliteTable('notes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  tags: text('tags').notNull().default('[]'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+})
+
+export const activity = sqliteTable('activity_log', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  tool: text('tool').notNull(),
+  args: text('args').notNull(),
+  status: text('status', { enum: ['ok', 'error', 'denied', 'pending'] }).notNull(),
+  approvedBy: text('approved_by', { enum: ['auto', 'user'] }),
+  result: text('result'),
+  createdAt: text('created_at').notNull()
+})

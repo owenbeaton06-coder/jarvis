@@ -1,0 +1,71 @@
+import { and, asc, desc, eq, gt } from 'drizzle-orm'
+import type { ConversationSummary } from '@shared/types'
+import { conversations, messages } from '../schema'
+import { now, type Db } from '../client'
+
+export type StoredMessage = typeof messages.$inferSelect
+export type StoredConversation = typeof conversations.$inferSelect
+
+export class ConversationRepo {
+  constructor(private db: Db) {}
+
+  create(title = 'New session'): StoredConversation {
+    const ts = now()
+    return this.db.insert(conversations).values({ title, createdAt: ts, updatedAt: ts }).returning().get()
+  }
+
+  get(id: number): StoredConversation | null {
+    return this.db.select().from(conversations).where(eq(conversations.id, id)).get() ?? null
+  }
+
+  latest(): StoredConversation | null {
+    return this.db.select().from(conversations).orderBy(desc(conversations.updatedAt)).limit(1).get() ?? null
+  }
+
+  list(limit = 50): ConversationSummary[] {
+    return this.db
+      .select({ id: conversations.id, title: conversations.title, createdAt: conversations.createdAt, updatedAt: conversations.updatedAt })
+      .from(conversations)
+      .orderBy(desc(conversations.updatedAt))
+      .limit(limit)
+      .all()
+  }
+
+  update(id: number, patch: Partial<Pick<StoredConversation, 'title' | 'summary' | 'summarizedThrough' | 'extractedThrough'>>): void {
+    this.db.update(conversations).set({ ...patch, updatedAt: now() }).where(eq(conversations.id, id)).run()
+  }
+
+  delete(id: number): void {
+    this.db.delete(conversations).where(eq(conversations.id, id)).run()
+  }
+
+  addMessage(conversationId: number, m: { role: 'user' | 'assistant'; text: string; content: unknown; meta?: unknown }): StoredMessage {
+    const row = this.db
+      .insert(messages)
+      .values({
+        conversationId,
+        role: m.role,
+        text: m.text,
+        content: JSON.stringify(m.content),
+        meta: m.meta === undefined ? null : JSON.stringify(m.meta),
+        createdAt: now()
+      })
+      .returning()
+      .get()
+    this.db.update(conversations).set({ updatedAt: row.createdAt }).where(eq(conversations.id, conversationId)).run()
+    return row
+  }
+
+  messages(conversationId: number, afterId = 0): StoredMessage[] {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), gt(messages.id, afterId)))
+      .orderBy(asc(messages.id))
+      .all()
+  }
+
+  messageCount(): number {
+    return (this.db.$raw.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n
+  }
+}

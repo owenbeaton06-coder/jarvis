@@ -1,0 +1,121 @@
+import OpenAI from 'openai'
+import { ProviderError, type Block, type LLMProvider, type NeutralMessage, type RunParams, type StopReason, type TurnResult } from './provider'
+
+type ChatMsg = OpenAI.Chat.Completions.ChatCompletionMessageParam
+
+/** Any OpenAI-compatible Chat Completions endpoint: OpenAI, Ollama, OpenRouter, Gemini, LM Studio... */
+export class OpenAICompatProvider implements LLMProvider {
+  readonly id = 'openai-compatible'
+  private client: OpenAI
+
+  constructor(
+    apiKey: string | null,
+    baseURL: string,
+    readonly model: string
+  ) {
+    // Local servers such as Ollama ignore the key but the SDK requires a non-empty value.
+    this.client = new OpenAI({ apiKey: apiKey || 'not-needed', baseURL, maxRetries: 2 })
+  }
+
+  private toWire(system: string, messages: NeutralMessage[]): ChatMsg[] {
+    const out: ChatMsg[] = [{ role: 'system', content: system }]
+    for (const m of messages) {
+      if (m.role === 'assistant') {
+        const text = m.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('')
+        const calls = m.content.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
+        out.push({
+          role: 'assistant',
+          content: text || null,
+          ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } })) } : {})
+        })
+      } else {
+        const results = m.content.filter((b): b is Extract<Block, { type: 'tool_result' }> => b.type === 'tool_result')
+        for (const r of results) out.push({ role: 'tool', tool_call_id: r.toolUseId, content: r.isError ? `ERROR: ${r.content}` : r.content })
+        const text = m.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('\n')
+        if (text) out.push({ role: 'user', content: text })
+      }
+    }
+    return out
+  }
+
+  async run(p: RunParams): Promise<TurnResult> {
+    try {
+      const stream = await this.client.chat.completions.create(
+        {
+          model: this.model,
+          messages: this.toWire(p.system, p.messages),
+          tools: p.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
+          stream: true,
+          max_completion_tokens: p.maxTokens ?? 8000
+        },
+        { signal: p.signal }
+      )
+      let text = ''
+      let finish: string | null = null
+      let model = this.model
+      const calls = new Map<number, { id: string; name: string; args: string }>()
+      for await (const chunk of stream) {
+        model = chunk.model || model
+        const choice = chunk.choices[0]
+        if (!choice) continue
+        const d = choice.delta
+        if (d?.content) {
+          text += d.content
+          p.onText?.(d.content)
+        }
+        for (const tc of d?.tool_calls ?? []) {
+          const cur = calls.get(tc.index) ?? { id: '', name: '', args: '' }
+          if (tc.id) cur.id = tc.id
+          if (tc.function?.name) cur.name += tc.function.name
+          if (tc.function?.arguments) cur.args += tc.function.arguments
+          calls.set(tc.index, cur)
+        }
+        if (choice.finish_reason) finish = choice.finish_reason
+      }
+      const content: Block[] = []
+      if (text) content.push({ type: 'text', text })
+      for (const [i, c] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
+        let input: unknown = {}
+        try {
+          input = c.args ? JSON.parse(c.args) : {}
+        } catch {
+          input = { __invalid_json: c.args }
+        }
+        content.push({ type: 'tool_use', id: c.id || `call_${i}`, name: c.name, input })
+      }
+      const stopReason: StopReason = calls.size ? 'tool_use' : finish === 'length' ? 'max_tokens' : finish === 'content_filter' ? 'refusal' : 'end'
+      return { message: { role: 'assistant', content }, stopReason, model }
+    } catch (err) {
+      throw mapOpenAIError(err, p.signal)
+    }
+  }
+
+  async complete(p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
+    try {
+      const r = await this.client.chat.completions.create(
+        {
+          model: this.model,
+          messages: [
+            { role: 'system', content: p.system },
+            { role: 'user', content: p.prompt }
+          ],
+          max_completion_tokens: p.maxTokens ?? 4000
+        },
+        { signal: p.signal }
+      )
+      return r.choices[0]?.message?.content ?? ''
+    } catch (err) {
+      throw mapOpenAIError(err, p.signal)
+    }
+  }
+}
+
+function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderError {
+  if (signal?.aborted) return new ProviderError('Request cancelled.', 'unknown')
+  if (err instanceof OpenAI.AuthenticationError) return new ProviderError('The API key for the OpenAI-compatible provider was rejected.', 'auth')
+  if (err instanceof OpenAI.NotFoundError) return new ProviderError('The model or endpoint was not found. Check the base URL and model in Settings.', 'config')
+  if (err instanceof OpenAI.RateLimitError) return new ProviderError('The provider is rate-limiting requests.', 'rate_limit', true)
+  if (err instanceof OpenAI.APIConnectionError) return new ProviderError('I cannot reach the configured AI endpoint.', 'network', true)
+  if (err instanceof OpenAI.APIError) return new ProviderError(`Provider error ${err.status ?? ''}: ${err.message}`, 'unknown')
+  return new ProviderError(err instanceof Error ? err.message : String(err), 'unknown')
+}

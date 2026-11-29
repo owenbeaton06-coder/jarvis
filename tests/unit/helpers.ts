@@ -1,0 +1,43 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createRepos } from '../../src/main/db'
+import { SecretVault, type Cipher } from '../../src/main/secrets'
+import { ApprovalBroker, ToolRegistry } from '../../src/main/tools/registry'
+import { coreTools } from '../../src/main/tools/core'
+import { infoTools } from '../../src/main/tools/info'
+import { desktopTools } from '../../src/main/tools/desktop'
+import { NativeBridge } from '../../src/main/integrations/native'
+import type { MainEvent } from '../../src/shared/types'
+
+export const testCipher: Cipher = {
+  isAvailable: () => true,
+  encrypt: (s) => Buffer.from(s).reverse(),
+  decrypt: (b) => Buffer.from(b).reverse().toString()
+}
+
+export function harness() {
+  const dir = mkdtempSync(join(tmpdir(), 'jarvis-h-'))
+  const repos = createRepos(join(dir, 'h.db'))
+  const vault = new SecretVault(repos.db, testCipher)
+  const events: MainEvent[] = []
+  const emit = (e: MainEvent) => events.push(e)
+  const approvals = new ApprovalBroker(emit)
+  const opened: string[] = []
+  const registry = new ToolRegistry(
+    {
+      repos,
+      vault,
+      native: new NativeBridge(join(__dirname, '../../resources/bin/jarvis-native')),
+      settings: () => repos.settings.get(),
+      emit,
+      openExternal: async (u) => void opened.push(u),
+      pickFile: async () => null,
+      trashItem: async () => undefined,
+      grantedPaths: new Set(),
+      homeDir: dir
+    },
+    approvals
+  ).register(...coreTools, ...infoTools, ...desktopTools)
+  return { dir, repos, vault, events, emit, approvals, registry, opened }
+}

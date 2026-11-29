@@ -47,23 +47,27 @@ test('sending without a provider shows ONE persistent banner, never repeated err
   }
   await page.waitForTimeout(500)
   await expect(page.getByText('AI provider not connected')).toHaveCount(1)
-  await expect(page.locator('text=/No Anthropic API key/')).toHaveCount(1)
+  await expect(page.locator('text=/No GroqCloud API key/')).toHaveCount(1)
   expect((await call('memory.stats')).messages).toBe(0) // nothing persisted
   await expect(input).toHaveValue('Hello?') // the unsent text is restored
   await input.fill('')
 })
 
-test('a stored key never reaches the renderer; a rejected key turns the status to error (live API)', async () => {
-  await call('secrets.set', 'anthropic', 'sk-ant-api03-TESTKEY-not-real-0000')
+test('a stored key never reaches the renderer; a rejected Groq key turns the status to error (live API)', async () => {
+  await call('secrets.set', 'groq', 'gsk_TESTKEY_not_real_000000000000000000')
   const status = await call('secrets.status')
   expect(JSON.stringify(status)).not.toContain('TESTKEY')
-  expect(status.find((s: any) => s.name === 'anthropic')).toMatchObject({ configured: true, hint: '0000' })
+  expect(status.find((s: any) => s.name === 'groq')).toMatchObject({ configured: true, hint: '0000' })
   await expect(call('nonexistent.method')).rejects.toThrow()
   await expect(page.getByRole('button', { name: /AI error/i })).toBeVisible({ timeout: 20000 })
   const st = await call('provider.status')
   expect(st.state).toBe('error')
   expect(st.message).toMatch(/rejected/)
-  await call('secrets.clear', 'anthropic')
+  // Transcription is independent: a bad Groq key must not show Groq Whisper as connected.
+  const svc = await call('voice.testStt')
+  expect(svc.state).toBe('error')
+  expect(svc.fallback).toBe('On-device Whisper')
+  await call('secrets.clear', 'groq')
   await expect(page.getByRole('button', { name: /AI not connected/i })).toBeVisible()
 })
 
@@ -152,5 +156,23 @@ test('settings: permissions grouped by capability; always-ask tools cannot be al
   await page.getByRole('button', { name: 'Mark armor' }).click()
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('mark')
   await page.getByRole('button', { name: 'Arc lab' }).click()
+  await page.keyboard.press('Escape')
+})
+
+test('voice settings: Fish Audio panel searches the real voice library and stays honest about status', async () => {
+  await page.locator('button[title^="Settings"]').click()
+  const nav = page.locator('nav', { hasText: 'System config' })
+  await nav.getByRole('button', { name: 'Voice' }).click()
+  await expect(page.getByText('Fish Audio · unconfigured', { exact: false })).toBeVisible()
+  await expect(page.getByText(/Using macOS voice until this is fixed/).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use', exact: true }).first()).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Use', exact: true }).first().click()
+  const s = await call('settings.get')
+  expect(s.voice.fish.voiceId).toMatch(/^[0-9a-f]{32}$/)
+  await page.screenshot({ path: 'test-results/voice-settings.png' })
+  await nav.getByRole('button', { name: 'AI Providers' }).click()
+  await expect(page.getByText('GroqCloud', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Transcription · Groq Whisper/)).toBeVisible()
+  await page.screenshot({ path: 'test-results/providers.png' })
   await page.keyboard.press('Escape')
 })

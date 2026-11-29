@@ -38,6 +38,8 @@ export interface RunParams {
   tools: ToolSpec[]
   signal?: AbortSignal
   onText?: (delta: string) => void
+  /** Called before each automatic retry (rate limits, transient server errors). */
+  onRetry?: (info: { attempt: number; delayMs: number; reason: string }) => void
   maxTokens?: number
 }
 

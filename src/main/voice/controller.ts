@@ -61,7 +61,9 @@ export class VoiceController {
     private host: VoiceHost,
     private wake: WakeWordDetector | null,
     private vad: Vad,
-    private stt: SpeechToText
+    private stt: SpeechToText,
+    /** On-device transcriber used to verify the wake phrase (defaults to stt). */
+    private verifier: SpeechToText = stt
   ) {}
 
   start(): void {
@@ -199,7 +201,7 @@ export class VoiceController {
         this.stats.wakes++
         this.host.emit({ type: 'wake', score: r.score })
         const wakeAudio = this.recent(sec(2))
-        const verified = this.stt.transcribe(wakeAudio).then(heardWakeWord, () => true)
+        const verified = this.verifier.transcribe(wakeAudio).then(heardWakeWord, () => true)
         const wasBusy = this.mode === 'responding' || this.speaking
         this.bargeIn()
         if (wasBusy) this.host.cancelTurn()

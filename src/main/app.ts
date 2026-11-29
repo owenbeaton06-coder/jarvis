@@ -24,7 +24,9 @@ import { basename } from 'node:path'
 import { SpeechService } from './voice/speech'
 import { VoiceController, parseYesNo } from './voice/controller'
 import { WakeWordDetector } from './voice/wakeWord'
-import { LocalWhisper, OpenAITranscriber, Vad, type SpeechToText } from './voice/stt'
+import { LocalWhisper, Vad, type SpeechToText } from './voice/stt'
+import { VoiceServices } from './voice/services'
+import { FishAudioClient, isFishSampleUrl } from './voice/fish'
 import { listMacVoices } from './voice/tts'
 import { systemSnapshot } from './integrations/system'
 import { fetchWeather, geocode } from './integrations/weather'
@@ -52,6 +54,7 @@ export class JarvisApp {
   readonly registry: ToolRegistry
   readonly orchestrator: Orchestrator
   readonly speech: SpeechService
+  readonly voiceServices: VoiceServices
   readonly providers: ProviderManager
   readonly intel: IntelService
   readonly notifier: Notifier
@@ -91,7 +94,8 @@ export class JarvisApp {
       },
       approvals
     ).register(...ALL_TOOLS)
-    this.speech = new SpeechService(() => this.settings, this.vault, emit, this.log)
+    this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
+    this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
     this.orchestrator = new Orchestrator({
       repos: this.repos,
@@ -103,7 +107,11 @@ export class JarvisApp {
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleIdleExtraction(e.conversationId)
         if (e.type === 'chat-done' && e.message.text) this.notifier.reply(e.message.text)
       },
-      speech: (voice) => (voice || this.settings.voice.speakResponses || this.settings.mode === 'voice' ? this.speech.sink() : null),
+      speech: (voice) => {
+        const v = this.settings.voice
+        if (!v.autoSpeak) return null
+        return voice || v.speakResponses || this.settings.mode === 'voice' ? this.speech.sink() : null
+      },
       gate: () => this.providers.canSend(),
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log
@@ -205,24 +213,27 @@ export class JarvisApp {
     this.emit({ type: 'voice-status', status: this.voiceStatus })
   }
 
+  /** The on-device Whisper model (wake verification, and fallback for cloud transcription). */
   private async ensureStt(): Promise<SpeechToText> {
-    const v = this.settings.voice
-    const key = `${v.stt}:${v.whisperModel}`
+    const key = this.settings.voice.whisperModel
     if (this.stt && this.sttKey === key) return this.stt
-    await this.stt?.release().catch(() => undefined)
-    this.stt = null
-    if (v.stt === 'openai') {
-      const k = this.vault.get('openai')
-      if (!k) throw new Error('OpenAI speech recognition is selected but no OpenAI key is configured.')
-      this.stt = new OpenAITranscriber(k)
-    } else {
+    const loading = (async () => {
+      await this.stt?.release().catch(() => undefined)
+      this.stt = null
       this.setVoiceStatus({ stt: 'loading' })
-      this.stt = await LocalWhisper.create(this.paths.models, v.whisperModel)
-    }
-    this.sttKey = key
-    this.setVoiceStatus({ stt: 'ready' })
-    return this.stt
+      // Fall back to a smaller model if the chosen one isn't downloaded.
+      const order = [key, 'small.en', 'base.en'].filter((m, i, a) => a.indexOf(m) === i)
+      const model = order.find((m) => existsSync(LocalWhisper.modelPath(this.paths.models, m)))
+      if (!model) throw new Error('No Whisper model found. Run "npm run models".')
+      this.stt = await LocalWhisper.create(this.paths.models, model)
+      this.sttKey = key
+      this.setVoiceStatus({ stt: 'ready' })
+      return this.stt
+    })()
+    this.sttLoading = loading.finally(() => (this.sttLoading = null))
+    return loading
   }
+  private sttLoading: Promise<SpeechToText> | null = null
 
   private voiceStarting: Promise<void> | null = null
 
@@ -260,8 +271,9 @@ export class JarvisApp {
           this.setVoiceStatus({ wakeWord: 'error', error: 'Wake-word engine failed to load; push-to-talk still works.' })
         }
       }
-      // STT engine can change in Settings; route through a proxy that always uses the current one.
-      const sttProxy: SpeechToText = { id: 'proxy', transcribe: async (pcm, o) => (await this.ensureStt()).transcribe(pcm, o), release: async () => undefined }
+      // Commands go to the configured engine (Groq by default) with on-device fallback;
+      // wake-word verification always runs on-device (private, no network round trip).
+      const localProxy: SpeechToText = { id: 'local', transcribe: async (pcm, o) => (await (this.sttLoading ?? this.ensureStt())).transcribe(pcm, o), release: async () => undefined }
       void stt
       this.voice = new VoiceController(
         {
@@ -272,8 +284,9 @@ export class JarvisApp {
           },
           submit: (text) => {
             const r = this.orchestrator.send(text, { voice: true })
+            // With automatic speech off there is no playback to wait for: return to listening.
             void r.done.then(() => {
-              // turn produced no speech sink? (should not happen for voice) — keep state machine moving
+              if (!this.settings.voice.autoSpeak || r.blocked) this.voice?.turnEndedSilently()
             })
           },
           say: (text) => this.speech.say(text),
@@ -288,7 +301,8 @@ export class JarvisApp {
         },
         wake,
         vad,
-        sttProxy
+        this.voiceServices.transcriber(),
+        localProxy
       )
       this.voice.start()
       this.setVoiceStatus({ micOn: true, mode: 'standby', error: null })
@@ -372,7 +386,7 @@ export class JarvisApp {
       'settings.update': (patch) => {
         const before = this.settings
         const next = r.settings.update(patch)
-        if (before.provider !== next.provider || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
+        if (before.provider !== next.provider || before.groqModel !== next.groqModel || before.groqUtilityModel !== next.groqUtilityModel || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
           void this.providers.refresh()
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
         if (before.launchAtLogin !== next.launchAtLogin) this.applyLoginItem()
@@ -386,6 +400,8 @@ export class JarvisApp {
       'secrets.set': (name, value) => {
         const st = this.vault.set(name, value)
         void this.providers.refresh()
+        if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
+        if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
         return st
       },
       'secrets.clear': (name) => {
@@ -553,6 +569,21 @@ export class JarvisApp {
         this.voice?.playbackFinished()
       },
       'voice.speak': (text) => this.speech.say(text),
+      'voice.services': () => this.voiceServices.status(),
+      'voice.testTts': async () => {
+        const st = await this.voiceServices.verifyTts()
+        // Audible confirmation through the real pipeline (uses the fallback voice if the test failed).
+        this.speech.say(st.state === 'online' ? 'Voice systems online. All circuits are, I am pleased to report, behaving themselves.' : 'Voice test failed. I am using the on-device voice for now.')
+        return st
+      },
+      'voice.testStt': () => this.voiceServices.verifyStt(),
+      'voice.fishVoices': (q) => new FishAudioClient(this.vault.get('fishaudio')).voices(q),
+      'voice.previewSample': async (url, title) => {
+        if (!isFishSampleUrl(url)) throw new Error('Only Fish Audio sample URLs can be previewed.')
+        const res = await fetch(url, { signal: AbortSignal.timeout(20000) })
+        if (!res.ok) throw new Error(`Could not load the sample (${res.status}).`)
+        this.speech.playClip(Buffer.from(await res.arrayBuffer()), 'audio/mpeg', title)
+      },
       'voice.voices': async () => {
         const all = await listMacVoices()
         const seen = new Set<string>()

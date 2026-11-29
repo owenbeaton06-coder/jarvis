@@ -1,12 +1,12 @@
 // Contract shared by the main process, preload bridge and renderer.
 
-export type ProviderId = 'anthropic' | 'openai' | 'custom'
+export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs'
-export type TtsEngine = 'macsay' | 'openai' | 'elevenlabs'
-export type SttEngine = 'local' | 'openai'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio'
+export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
+export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
 export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking' | 'executing' | 'error'
 export type OperatingMode = 'standby' | 'voice' | 'intelligence' | 'command'
@@ -25,6 +25,8 @@ export interface Settings {
   anthropicModel: string
   utilityModel: string
   effort: Effort
+  groqModel: string
+  groqUtilityModel: string
   openaiModel: string
   customBaseUrl: string
   customModel: string
@@ -36,13 +38,16 @@ export interface Settings {
     openaiVoice: string
     elevenVoiceId: string
     rate: number // words per minute for macOS say; 175 is natural
+    autoSpeak: boolean // master switch: speak replies automatically
     speakResponses: boolean
     wakeWordEnabled: boolean
     wakeThreshold: number // 0..1
     continuous: boolean // keep listening for follow-ups without the wake word
     stt: SttEngine
     whisperModel: WhisperModel
+    groqSttModel: string
     micDeviceId: string // '' = system default
+    fish: { voiceId: string; voiceName: string; model: string; latency: 'low' | 'normal' | 'balanced'; speed: number; volume: number }
   }
   permissions: Record<string, PermissionMode>
   newsFeeds: string[]
@@ -67,6 +72,31 @@ export interface ProviderStatus {
   fix: 'settings' | 'retry' | null
   checkedAt: string | null
   latencyMs: number | null
+}
+
+/** Independent status for the voice (TTS) and transcription (STT) services. */
+export interface ServiceStatus {
+  engine: string // the configured engine id
+  label: string // human-readable engine name
+  state: ProviderState
+  message: string | null
+  /** When the configured engine can't be used, the engine actually in use (e.g. on-device). */
+  fallback: string | null
+  checkedAt: string | null
+  latencyMs: number | null
+  detail?: string // e.g. remaining API credit
+}
+
+export interface FishVoice {
+  id: string
+  title: string
+  description: string
+  languages: string[]
+  author: string | null
+  likes: number
+  uses: number
+  mine: boolean
+  sampleUrl: string | null
 }
 
 export interface SecretStatus {
@@ -296,3 +326,5 @@ export type MainEvent =
   | { type: 'activity-line'; text: string | null }
   | { type: 'show-briefing' }
   | { type: 'intel-progress'; reportId: number; text: string | null }
+  | { type: 'service-status'; tts: ServiceStatus; stt: ServiceStatus }
+  | { type: 'tts-generating'; active: boolean }

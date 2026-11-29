@@ -3,7 +3,7 @@
 import type { MainEvent, ProviderStatus, Settings } from '@shared/types'
 import type { SecretVault } from '../secrets'
 import { AnthropicProvider } from './anthropic'
-import { OpenAICompatProvider } from './openaiCompat'
+import { GROQ_BASE_URL, OpenAICompatProvider } from './openaiCompat'
 import { ProviderError, type LLMProvider } from './provider'
 
 export class ProviderManager {
@@ -21,16 +21,16 @@ export class ProviderManager {
   }
 
   private modelOf(s: Settings): string {
-    return s.provider === 'anthropic' ? s.anthropicModel : s.provider === 'openai' ? s.openaiModel : s.customModel
+    return s.provider === 'groq' ? s.groqModel : s.provider === 'anthropic' ? s.anthropicModel : s.provider === 'openai' ? s.openaiModel : s.customModel
   }
 
   private keyFor(s: Settings): string | null {
-    return this.vault.get(s.provider === 'anthropic' ? 'anthropic' : s.provider === 'openai' ? 'openai' : 'custom')
+    return this.vault.get(s.provider)
   }
 
   /** Why the provider cannot be built, or null if it can. */
   private missing(s: Settings): string | null {
-    const label = s.provider === 'anthropic' ? 'Anthropic' : s.provider === 'openai' ? 'OpenAI' : 'custom provider'
+    const label = { groq: 'GroqCloud', anthropic: 'Anthropic', openai: 'OpenAI', custom: 'custom provider' }[s.provider]
     if (s.provider !== 'custom' && !this.keyFor(s)) return `No ${label} API key is configured.`
     if (s.provider === 'custom' && !s.customBaseUrl) return 'The custom provider needs a base URL.'
     if (!this.modelOf(s)) return `Choose a ${label} model.`
@@ -42,6 +42,7 @@ export class ProviderManager {
     const why = this.missing(s)
     if (why) throw new ProviderError(`${why} Open Settings → AI Providers to connect one.`, 'config')
     const key = this.keyFor(s)
+    if (s.provider === 'groq') return new OpenAICompatProvider(key, GROQ_BASE_URL, s.groqModel, 'groq', s.groqUtilityModel)
     if (s.provider === 'anthropic') return new AnthropicProvider(key!, s.anthropicModel, s.utilityModel, effortFor(s))
     if (s.provider === 'openai') return new OpenAICompatProvider(key, 'https://api.openai.com/v1', s.openaiModel, 'openai')
     return new OpenAICompatProvider(key, s.customBaseUrl, s.customModel, 'custom')
@@ -61,7 +62,7 @@ export class ProviderManager {
   private syncConfig(): boolean {
     const s = this.settings()
     const key = this.keyFor(s)
-    const fp = [s.provider, this.modelOf(s), s.customBaseUrl, key ? key.slice(-6) + key.length : ''].join('|')
+    const fp = [s.provider, this.modelOf(s), s.customBaseUrl, s.groqUtilityModel, key ? key.slice(-6) + key.length : ''].join('|')
     if (fp === this.fingerprint) return false
     this.fingerprint = fp
     const why = this.missing(s)

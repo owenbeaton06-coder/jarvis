@@ -17,6 +17,7 @@ import type {
   Reminder,
   Report,
   SecretStatus,
+  ServiceStatus,
   Settings,
   SystemSnapshot,
   Task,
@@ -49,6 +50,9 @@ interface State {
   settings: Settings | null
   secrets: SecretStatus[]
   provider: ProviderStatus | null
+  services: { tts: ServiceStatus; stt: ServiceStatus } | null
+  ttsGenerating: boolean
+  playback: { playing: boolean; paused: boolean }
   assistant: AssistantState
   voice: VoiceStatus
   wakeFlash: number
@@ -99,6 +103,9 @@ export const useStore = create<State>(() => ({
   settings: null,
   secrets: [],
   provider: null,
+  services: null,
+  ttsGenerating: false,
+  playback: { playing: false, paused: false },
   assistant: 'idle',
   voice: { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null },
   wakeFlash: 0,
@@ -172,8 +179,8 @@ const HISTORY_LEN = 120 // 6 minutes at 3 s
 
 export const load = {
   async settings() {
-    const [settings, secrets, tools, provider] = await Promise.all([call('settings.get'), call('secrets.status'), call('tools.list'), call('provider.status')])
-    set({ settings, secrets, tools, provider })
+    const [settings, secrets, tools, provider, services] = await Promise.all([call('settings.get'), call('secrets.status'), call('tools.list'), call('provider.status'), call('voice.services')])
+    set({ settings, secrets, tools, provider, services })
   },
   async tasks() {
     const [tasks, doneTasks, taskLists] = await Promise.all([call('tasks.list', 'open'), call('tasks.list', 'done'), call('tasks.lists')])
@@ -273,6 +280,12 @@ export function handleEvent(e: MainEvent): void {
     case 'provider-status':
       set({ provider: e.status, ...(e.status.state === 'online' ? { blocked: null } : {}) })
       break
+    case 'service-status':
+      set({ services: { tts: e.tts, stt: e.stt } })
+      break
+    case 'tts-generating':
+      set({ ttsGenerating: e.active })
+      break
     case 'chat-blocked':
       set({ blocked: e.reason })
       flashError()
@@ -351,6 +364,7 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'tts-stop':
       stopPlayback()
+      set({ ttsGenerating: false })
       break
     case 'focus-input':
       set((s) => ({ inputFocusTick: s.inputFocusTick + 1 }))

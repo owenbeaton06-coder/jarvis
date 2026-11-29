@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Bot, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Plus, RefreshCw, Trash2, X, XCircle } from 'lucide-react'
-import type { Location, PermissionMode, ProviderId, SecretName, Settings as S, WhisperModel } from '@shared/types'
+import { Bot, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
+import type { FishVoice, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { listMicrophones } from '../audio/capture'
@@ -34,7 +34,7 @@ export function Settings() {
             </button>
           ))}
         </nav>
-        <div className="selectable relative min-w-0 flex-1 overflow-y-auto p-6 scroll-thin">
+        <div key={section} className="selectable relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-6 scroll-thin">
           <button className="absolute top-4 right-4 text-muted hover:text-accent" onClick={close} title="Close (Esc)">
             <X size={18} />
           </button>
@@ -65,12 +65,12 @@ function Sub(props: { children: ReactNode }) {
 }
 function Row(props: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mb-4 grid grid-cols-[200px_1fr] items-start gap-4">
+    <div className="mb-4 grid grid-cols-[200px_minmax(0,1fr)] items-start gap-4">
       <div className="pt-2">
         <div className="text-[14px] text-ink">{props.label}</div>
         {props.hint && <div className="mt-0.5 text-[12px] leading-snug text-muted">{props.hint}</div>}
       </div>
-      <div>{props.children}</div>
+      <div className="min-w-0">{props.children}</div>
     </div>
   )
 }
@@ -210,18 +210,47 @@ function ProviderStatusCard() {
   )
 }
 
+function ServiceCard({ title, st, onTest, testLabel = 'Test connection' }: { title: string; st: ServiceStatus | undefined; onTest: () => Promise<unknown>; testLabel?: string }) {
+  const [testing, setTesting] = useState(false)
+  if (!st) return null
+  const good = st.state === 'online'
+  const warn = st.state === 'testing' || st.state === 'untested'
+  return (
+    <div className={`mb-4 rounded-sm border p-3.5 ${good ? 'border-ok/40 bg-ok/5' : warn ? 'border-amber/40 bg-amber/5' : st.state === 'unconfigured' ? 'border-white/10 bg-white/[0.02]' : 'border-crimson/40 bg-crimson/5'}`}>
+      <div className="flex items-center gap-3">
+        {good ? <CheckCircle2 className="text-ok" size={20} /> : st.state === 'testing' ? <Loader2 className="animate-spin text-amber" size={20} /> : <XCircle className={warn ? 'text-amber' : st.state === 'unconfigured' ? 'text-faint' : 'text-crimson'} size={20} />}
+        <div className="min-w-0 flex-1">
+          <div className="font-display text-[11px] tracking-[0.18em] text-ink uppercase">
+            {title} · {st.label} · {good ? 'connected' : st.state === 'untested' ? 'not yet verified' : st.state}
+          </div>
+          <div className="text-[12.5px] text-muted">
+            {good ? `${st.latencyMs != null ? `${st.latencyMs} ms` : ''}${st.detail ? ` · ${st.detail}` : ''}${st.checkedAt ? ` · verified ${new Date(st.checkedAt).toLocaleTimeString()}` : ''}` : (st.message ?? 'Not yet tested.')}
+            {st.fallback && !good && <span className="text-amber"> Using {st.fallback} until this is fixed.</span>}
+          </div>
+        </div>
+        <button className="hud-btn primary shrink-0" disabled={testing || st.state === 'unconfigured'} onClick={async () => (setTesting(true), await onTest().catch((e) => toast(errText(e), 'error')), setTesting(false))}>
+          {testing ? 'Testing…' : testLabel}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function Providers({ s }: { s: S }) {
+  const services = useStore((st) => st.services)
   const PROVIDERS: { id: ProviderId; label: string; sub: string }[] = [
-    { id: 'anthropic', label: 'Anthropic Claude', sub: 'Recommended' },
+    { id: 'groq', label: 'GroqCloud', sub: 'Default · very fast' },
+    { id: 'anthropic', label: 'Anthropic Claude', sub: 'Deepest reasoning' },
     { id: 'openai', label: 'OpenAI', sub: 'GPT models' },
-    { id: 'custom', label: 'Custom', sub: 'Ollama, OpenRouter, LM Studio…' }
+    { id: 'custom', label: 'Custom', sub: 'Ollama, OpenRouter…' }
   ]
   return (
     <>
-      <H sub="JARVIS's reasoning engine. Keys are encrypted with the macOS Keychain and never leave the main process — the interface only ever sees “configured, ends in 1a2b”.">AI Providers</H>
+      <H sub="Intelligence, voice and transcription are independent — each has its own provider and its own verified status. Keys are encrypted with the macOS Keychain and never leave the main process.">AI Providers</H>
+      <h4 className="hud-label mb-3">Intelligence</h4>
       <ProviderStatusCard />
-      <Row label="Active provider">
-        <div className="grid grid-cols-3 gap-2">
+      <Row label="AI provider">
+        <div className="grid grid-cols-4 gap-2">
           {PROVIDERS.map((p) => (
             <button key={p.id} onClick={() => updateSettings({ provider: p.id })} className={`rounded-sm border p-3 text-left transition ${s.provider === p.id ? 'border-[rgba(var(--accent-rgb),0.7)] bg-accent-soft' : 'border-white/10 hover:border-white/25'}`}>
               <div className="text-[14px] text-ink">{p.label}</div>
@@ -230,6 +259,19 @@ function Providers({ s }: { s: S }) {
           ))}
         </div>
       </Row>
+      {s.provider === 'groq' && (
+        <>
+          <Row label="GroqCloud API key" hint="Required. Also powers fast speech recognition.">
+            <SecretField name="groq" placeholder="gsk_…" help={<>Create one at {ext('https://console.groq.com/keys', 'console.groq.com/keys')} (free tier available; rate limits apply — JARVIS retries automatically with backoff).</>} />
+          </Row>
+          <Row label="Model" hint="Must support tool calling. Click ↻ to list the models available to your key.">
+            <ModelPicker value={s.groqModel} onChange={(v) => updateSettings({ groqModel: v })} placeholder="openai/gpt-oss-120b" suggestions={['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']} />
+          </Row>
+          <Row label="Utility model" hint="Fast model for summaries and memory extraction.">
+            <ModelPicker value={s.groqUtilityModel} onChange={(v) => updateSettings({ groqUtilityModel: v })} placeholder="llama-3.1-8b-instant" suggestions={['llama-3.1-8b-instant', 'openai/gpt-oss-20b']} />
+          </Row>
+        </>
+      )}
       {s.provider === 'anthropic' && (
         <>
           <Row label="API key" hint="Required.">
@@ -269,6 +311,136 @@ function Providers({ s }: { s: S }) {
           </Row>
         </>
       )}
+
+      <Sub>Voice (speech synthesis)</Sub>
+      <ServiceCard title="Voice" st={services?.tts} onTest={() => call('voice.testTts')} testLabel="Test & speak" />
+      <Row label="Voice provider" hint="Configure voices, speed and Fish Audio in Settings → Voice.">
+        <Seg value={s.voice.tts} options={[{ id: 'fishaudio', label: 'Fish Audio' }, { id: 'macsay', label: 'macOS (on-device)' }, { id: 'openai', label: 'OpenAI' }, { id: 'elevenlabs', label: 'ElevenLabs' }]} onChange={(v) => updateSettings({ voice: { ...s.voice, tts: v } })} />
+      </Row>
+
+      <Sub>Transcription (speech recognition)</Sub>
+      <ServiceCard title="Transcription" st={services?.stt} onTest={() => call('voice.testStt')} />
+      <Row label="Transcription provider" hint="The wake word is always verified on-device; this engine transcribes your requests. Cloud engines fall back to on-device Whisper if unavailable.">
+        <Seg value={s.voice.stt} options={[{ id: 'groq', label: 'Groq Whisper' }, { id: 'local', label: 'On-device Whisper' }, { id: 'openai', label: 'OpenAI' }]} onChange={(v) => updateSettings({ voice: { ...s.voice, stt: v } })} />
+      </Row>
+      {s.voice.stt === 'groq' && (
+        <Row label="Groq speech model" hint="Uses your GroqCloud key above.">
+          <select className="hud-input w-80" value={s.voice.groqSttModel} onChange={(e) => updateSettings({ voice: { ...s.voice, groqSttModel: e.target.value } })}>
+            <option value="whisper-large-v3-turbo">whisper-large-v3-turbo (fast)</option>
+            <option value="whisper-large-v3">whisper-large-v3 (most accurate)</option>
+          </select>
+        </Row>
+      )}
+    </>
+  )
+}
+
+// ---------- Fish Audio ----------
+
+function FishSettings({ s }: { s: S }) {
+  const fish = s.voice.fish
+  const services = useStore((st) => st.services)
+  const hasKey = useStore((st) => st.secrets.find((x) => x.name === 'fishaudio')?.configured)
+  const [q, setQ] = useState('british narrator')
+  const [mine, setMine] = useState(false)
+  const [res, setRes] = useState<{ voices: FishVoice[]; hidden: number; total: number } | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [manual, setManual] = useState(fish.voiceId)
+  const setFish = (patch: Partial<S['voice']['fish']>) => updateSettings({ voice: { ...s.voice, fish: { ...fish, ...patch } } })
+  const search = async () => {
+    setLoading(true)
+    try {
+      setRes(await call('voice.fishVoices', { query: q.trim() || undefined, mine }))
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => void search(), [mine])
+  return (
+    <>
+      <Sub>Fish Audio</Sub>
+      <ServiceCard title="Voice" st={s.voice.tts === 'fishaudio' ? services?.tts : undefined} onTest={() => call('voice.testTts')} testLabel="Test & speak" />
+      {s.voice.tts !== 'fishaudio' && (
+        <div className="mb-4 flex items-center gap-3 text-[13px] text-muted">
+          Fish Audio is not the active voice.
+          <button className="hud-btn primary" onClick={() => updateSettings({ voice: { ...s.voice, tts: 'fishaudio' } })}>
+            Use Fish Audio
+          </button>
+        </div>
+      )}
+      <Row label="API key">
+        <SecretField name="fishaudio" placeholder="Fish Audio API key" help={<>Create one at {ext('https://fish.audio/app/api-keys/', 'fish.audio → API keys')}. Paid models need API credit; <b>s2.1-pro-free</b> works without it.</>} />
+      </Row>
+      <Row label="Model" hint="Fish Audio speech model.">
+        <select className="hud-input w-80" value={fish.model} onChange={(e) => setFish({ model: e.target.value })}>
+          <option value="s2.1-pro">s2.1-pro — best quality (default, needs credit)</option>
+          <option value="s2.1-pro-free">s2.1-pro-free — free developer tier</option>
+          <option value="s2-pro">s2-pro</option>
+          <option value="s1">s1</option>
+        </select>
+      </Row>
+      <Row label="Voice" hint="Pick an original voice with a composed, articulate delivery — e.g. search “british narrator”, “calm butler”, “documentary”. Voices imitating the film character or its actor are hidden and refused.">
+        <div className="mb-2 text-[13.5px] text-ink">
+          Selected: <b>{fish.voiceName || (fish.voiceId ? fish.voiceId : 'Fish Audio default voice')}</b>
+          {fish.voiceId && <code className="data ml-2 text-[11.5px] text-faint">{fish.voiceId}</code>}
+        </div>
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search size={13} className="absolute top-2.5 left-2.5 text-faint" />
+            <input className="hud-input w-full !pl-8" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="Search the voice library…" />
+          </div>
+          <button className="hud-btn" onClick={search} disabled={loading}>
+            {loading ? <Loader2 size={13} className="animate-spin" /> : 'Search'}
+          </button>
+          <button className={`hud-btn ${mine ? 'primary' : ''}`} onClick={() => setMine(!mine)} disabled={!hasKey} title={hasKey ? 'Voices in your Fish Audio account' : 'Add your key to list your own voices'}>
+            My voices
+          </button>
+        </div>
+        {res && (
+          <div className="mt-2 max-h-72 overflow-y-auto rounded-sm border border-white/10 scroll-thin">
+            {res.voices.length === 0 && <div className="p-3 text-[13px] text-muted">No voices found.</div>}
+            {res.voices.map((v) => (
+              <div key={v.id} className={`flex items-center gap-2 border-b border-white/5 px-3 py-2 ${v.id === fish.voiceId ? 'bg-accent-soft' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13.5px] text-ink">
+                    {v.title} <span className="text-[11px] text-faint">{v.languages.join(', ')}</span>
+                  </div>
+                  <div className="truncate text-[11.5px] text-muted">{v.description || (v.author ? `by ${v.author}` : '')} · {v.uses.toLocaleString()} uses</div>
+                </div>
+                {v.sampleUrl && (
+                  <button className="hud-btn !px-2 !py-1" title="Play the voice's sample (free)" onClick={() => call('voice.previewSample', v.sampleUrl!, v.title).catch((e) => toast(errText(e), 'error'))}>
+                    <Play size={12} />
+                  </button>
+                )}
+                <button className={`hud-btn !py-1 ${v.id === fish.voiceId ? 'primary' : ''}`} onClick={() => (setFish({ voiceId: v.id, voiceName: v.title }), setManual(v.id))}>
+                  {v.id === fish.voiceId ? 'Selected' : 'Use'}
+                </button>
+              </div>
+            ))}
+            {res.hidden > 0 && <div className="px-3 py-2 text-[11.5px] text-amber">{res.hidden} voice(s) hidden: they imitate a real actor or the film character.</div>}
+          </div>
+        )}
+        <div className="mt-2 flex gap-2">
+          <input className="hud-input data flex-1 text-[12.5px]" placeholder="…or paste a voice ID (reference_id)" value={manual} onChange={(e) => setManual(e.target.value)} />
+          <button className="hud-btn" disabled={manual.trim() === fish.voiceId} onClick={() => setFish({ voiceId: manual.trim(), voiceName: '' })}>
+            Set ID
+          </button>
+          <button className="hud-btn primary" disabled={!hasKey} onClick={() => call('voice.speak', 'Good evening. I trust the day has been productive, or at the very least, survivable.')} title="Synthesize a preview with the selected voice (uses credit)">
+            Preview with Fish
+          </button>
+        </div>
+      </Row>
+      <Row label="Speaking speed" hint="Fish Audio prosody speed (0.5–2.0).">
+        <div className="flex items-center gap-3 pt-1.5">
+          <input type="range" min={0.7} max={1.4} step={0.05} value={fish.speed} onChange={(e) => setFish({ speed: Number(e.target.value) })} className="w-64 accent-[var(--accent)]" />
+          <span className="data text-[13px]">{fish.speed.toFixed(2)}×</span>
+        </div>
+      </Row>
+      <Row label="Latency mode" hint="“Low” starts speaking sooner; “Balanced” sounds slightly better.">
+        <Seg value={fish.latency} options={[{ id: 'low', label: 'Low' }, { id: 'balanced', label: 'Balanced' }, { id: 'normal', label: 'Normal' }]} onChange={(v) => setFish({ latency: v })} />
+      </Row>
     </>
   )
 }
@@ -333,18 +505,23 @@ function Voice({ s }: { s: S }) {
       <Row label="Continuous conversation">
         <Toggle value={v.continuous} onChange={(x) => setV({ continuous: x })} label="After replying, keep listening for a follow-up without the wake word" />
       </Row>
-      <Row label="Speak typed replies">
-        <Toggle value={v.speakResponses} onChange={(x) => setV({ speakResponses: x })} label="Read replies aloud even when you type (spoken requests are always answered aloud)" />
+      <Row label="Automatic speech">
+        <Toggle value={v.autoSpeak} onChange={(x) => setV({ autoSpeak: x })} label="Speak JARVIS's replies aloud automatically" />
       </Row>
+      <Row label="Speak typed replies">
+        <Toggle value={v.speakResponses} onChange={(x) => setV({ speakResponses: x })} label="Also speak replies to typed messages (spoken requests are always answered aloud)" />
+      </Row>
+      <FishSettings s={s} />
       <Sub>Speech recognition</Sub>
       <Row label="Engine">
         <select className="hud-input w-80" value={v.stt} onChange={(e) => setV({ stt: e.target.value as S['voice']['stt'] })}>
+          <option value="groq" disabled={!has('groq')}>Groq Whisper (fast, cloud) {has('groq') ? '' : '(needs GroqCloud key)'}</option>
           <option value="local">On-device Whisper (private)</option>
           <option value="openai" disabled={!has('openai')}>OpenAI transcription {has('openai') ? '' : '(needs OpenAI key)'}</option>
         </select>
       </Row>
-      {v.stt === 'local' && (
-        <Row label="Accuracy" hint="Measured on this Mac (synthesized speech with background noise).">
+      {(
+        <Row label="On-device accuracy" hint={`Measured on this Mac (synthesized speech with background noise).${v.stt === 'local' ? '' : ' Used for wake-word verification and as the fallback.'}`}>
           <select className="hud-input w-80" value={v.whisperModel} onChange={(e) => setV({ whisperModel: e.target.value as WhisperModel })}>
             <option value="base.en">Fast — base.en (~0.1 s, 15% errors in noise)</option>
             <option value="small.en">Balanced — small.en (~0.3 s, 5% errors) · default</option>
@@ -356,13 +533,14 @@ function Voice({ s }: { s: S }) {
       <Sub>Speech synthesis</Sub>
       <Row label="Engine">
         <select className="hud-input w-80" value={v.tts} onChange={(e) => setV({ tts: e.target.value as S['voice']['tts'] })}>
+          <option value="fishaudio">Fish Audio (natural, cloud)</option>
           <option value="macsay">macOS voices (on-device)</option>
           <option value="openai" disabled={!has('openai')}>OpenAI voices {has('openai') ? '' : '(needs OpenAI key)'}</option>
           <option value="elevenlabs" disabled={!has('elevenlabs')}>ElevenLabs {has('elevenlabs') ? '' : '(needs ElevenLabs key)'}</option>
         </select>
       </Row>
-      {v.tts === 'macsay' && (
-        <Row label="Voice" hint={<>For a far more natural voice, download an <b>Enhanced</b> or <b>Premium</b> English voice in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, then pick it here.</>}>
+      {(v.tts === 'macsay' || v.tts === 'fishaudio') && (
+        <Row label={v.tts === 'macsay' ? 'Voice' : 'Fallback voice'} hint={<>{v.tts === 'fishaudio' ? 'Used when Fish Audio is unavailable. ' : ''}For a far more natural voice, download an <b>Enhanced</b> or <b>Premium</b> English voice in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, then pick it here.</>}>
           <div className="flex gap-2">
             <select className="hud-input w-80" value={v.macVoice} onChange={(e) => setV({ macVoice: e.target.value })}>
               {voices.map((x) => (
@@ -396,7 +574,7 @@ function Voice({ s }: { s: S }) {
         <SecretField name="elevenlabs" placeholder="ElevenLabs API key" help={<>Keys at {ext('https://elevenlabs.io/app/settings/api-keys', 'elevenlabs.io')}. Then paste a voice ID below.</>} />
         <input className="hud-input data mt-2 w-80 text-[13px]" placeholder="Voice ID" defaultValue={v.elevenVoiceId} onBlur={(e) => setV({ elevenVoiceId: e.target.value.trim() })} />
       </Row>
-      <Row label="Speaking speed" hint="Words per minute (macOS); scaled for OpenAI.">
+      <Row label="macOS speaking speed" hint="Words per minute (macOS voice); scaled for OpenAI.">
         <div className="flex items-center gap-3 pt-1.5">
           <input type="range" min={130} max={260} step={5} value={v.rate} onChange={(e) => setV({ rate: Number(e.target.value) })} className="w-64 accent-[var(--accent)]" />
           <span className="data text-[13px]">{v.rate} wpm</span>

@@ -181,6 +181,7 @@ export class Orchestrator {
           messages: [...history, ...turn],
           tools,
           signal: controller.signal,
+          onRetry: (r) => emit({ type: 'activity-line', text: r.delayMs ? `Provider ${r.reason} — retrying in ${(r.delayMs / 1000).toFixed(1)} s` : `Retrying (${r.reason})` }),
           onText: (delta) => {
             if (firstToken) {
               firstToken = false

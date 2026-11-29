@@ -164,3 +164,30 @@ export class SentenceSplitter {
     return rest ? [rest] : []
   }
 }
+
+/** Synthesize speech with macOS into 16 kHz mono int16 PCM (used for real transcription tests). */
+export function sayPcm16k(text: string, voice = 'Samantha'): Promise<Int16Array> {
+  const dir = mkdtempSync(join(tmpdir(), 'jarvis-say-'))
+  const file = join(dir, 'a.wav')
+  return new Promise((resolve, reject) =>
+    execFile('/usr/bin/say', ['-v', voice, '-o', file, '--file-format=WAVE', '--data-format=LEI16@16000', '--', text], { timeout: 20000 }, (err) => {
+      try {
+        if (err) return reject(err)
+        const buf = readFileSync(file)
+        let off = 12
+        while (off < buf.length) {
+          const id = buf.toString('ascii', off, off + 4)
+          const size = buf.readUInt32LE(off + 4)
+          if (id === 'data') {
+            const d = buf.subarray(off + 8, off + 8 + size)
+            return resolve(new Int16Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)))
+          }
+          off += 8 + size + (size % 2)
+        }
+        reject(new Error('no audio'))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  )
+}

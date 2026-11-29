@@ -17,6 +17,8 @@ import type {
   Report,
   ReportKind,
   ProviderStatus,
+  ServiceStatus,
+  FishVoice,
   Reminder,
   SecretName,
   SecretStatus,
@@ -105,6 +107,11 @@ export interface Rpc {
   'voice.voices': () => { name: string; locale: string; quality: string }[]
   'voice.playback': (state: 'started' | 'finished', gen: number) => void
   'voice.status': () => VoiceStatus
+  'voice.services': () => { tts: ServiceStatus; stt: ServiceStatus }
+  'voice.testTts': () => ServiceStatus
+  'voice.testStt': () => ServiceStatus
+  'voice.fishVoices': (q: { query?: string; mine?: boolean; language?: string; page?: number }) => { voices: FishVoice[]; hidden: number; total: number }
+  'voice.previewSample': (url: string, title: string) => void
   'voice.micPermission': () => 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
 
   'app.pickFolder': () => string | null
@@ -126,7 +133,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'activity.list', 'tools.list', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission',
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
 ]
 

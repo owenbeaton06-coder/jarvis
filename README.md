@@ -2,7 +2,7 @@
 
 *Just A Rather Very Intelligent System*: a personal AI operating system for macOS.
 
-JARVIS is a desktop app with a cinematic HUD. You talk to it with "Hey JARVIS", and it answers in a natural voice. It remembers what matters to you and does real work on your Mac:
+JARVIS is a desktop app with a cinematic HUD. **GroqCloud** powers its intelligence and **Fish Audio** its voice. You talk to it with "Hey JARVIS", and it answers in a natural voice. It remembers what matters to you and does real work on your Mac:
 
 - **Planning:** calendar, reminders, tasks and notes.
 - **Research:** web research and reports with citations, plus document and image analysis.
@@ -34,23 +34,44 @@ Then turn on **Settings → System → Launch at login**. **⌥Space** summons J
 
 ### Connect your credentials
 
-Until an AI provider is connected and verified, JARVIS shows one persistent banner in Comms and opens **Settings → AI Providers**. It does not repeat errors.
+JARVIS uses **GroqCloud** for intelligence and transcription, and **Fish Audio** for its voice. Each provider has its own status in **Settings → AI Providers**.
+
+A provider shows as **connected** only after a real request succeeds. Until then, the AI shows one persistent banner in Comms. The voice and transcription services fall back to on-device engines and say so in their status, rather than pretending to work.
 
 | What | Needed for | Where to get it | Where it goes |
 | --- | --- | --- | --- |
-| **Anthropic API key** (recommended), or an **OpenAI key**, or a **custom** OpenAI-compatible endpoint such as Ollama | All conversation and reasoning | [console.anthropic.com](https://console.anthropic.com/settings/keys) (add credit under Billing) · [platform.openai.com](https://platform.openai.com/api-keys) | Settings → AI Providers |
-| **Tavily API key** | Web, news and company research | [app.tavily.com](https://app.tavily.com) (free: 1,000 searches/month) | Settings → System → Integrations |
-| **Location** | Weather and local time | No key needed (Open-Meteo) | Settings → System |
-| **Calendar & Reminders access** | Schedule, events, "remind me…" | macOS prompt | Agenda panel → **Grant calendar access** |
-| **Microphone access** | Voice | macOS prompt | Shown the first time the mic turns on, or via Settings → Voice |
-| ElevenLabs or OpenAI key (optional) | Cloud voices | elevenlabs.io / platform.openai.com | Settings → Voice |
+| **GroqCloud API key** (default brain) | Conversation, reasoning, tool use, and fast cloud transcription (Groq Whisper) | [console.groq.com/keys](https://console.groq.com/keys). There is a free tier with rate limits; JARVIS retries automatically with exponential backoff. | Settings → AI Providers |
+| **Fish Audio API key** (default voice) | Natural speech | [fish.audio → API keys](https://fish.audio/app/api-keys/). Paid models need API credit; `s2.1-pro-free` works without it. | Settings → Voice |
+| Fish Audio voice | How JARVIS sounds | Search the library in Settings → Voice. Try "british narrator", "calm butler" or "documentary", or paste a voice ID. Each voice's sample plays for free. | Settings → Voice |
+| Anthropic or OpenAI key, or a custom endpoint (optional) | Alternative brains | console.anthropic.com · platform.openai.com · Ollama, OpenRouter, LM Studio | Settings → AI Providers |
+| **Tavily API key** | Web, news and company research | [app.tavily.com](https://app.tavily.com) | Settings → System |
+| Location · Calendar & Reminders · Microphone | Weather · schedule · voice | — / macOS prompts | Settings → System · Agenda panel · first use |
 
-How keys and connection status are handled:
+**Voice and likeness.** JARVIS is designed to *sound like* a composed, articulate assistant. It does not clone or imitate any actor. Voices whose names or descriptions imitate the film character or its actor are hidden from search and refused if pasted in. Pick an original voice you have the right to use.
+
+How keys are handled:
 
 - **Storage:** keys are encrypted with Electron `safeStorage`, which is backed by the macOS Keychain.
-- **Isolation:** keys never reach the interface, logs, the AI model, or child processes.
-- **Verification:** after you save a key, JARVIS checks it with a real API call (credentials plus model access).
-- **Status:** the AI status chip turns **online** only after that call succeeds. **Test connection** also generates a short reply to prove the model works end to end.
+- **Isolation:** keys stay in the main process. They never reach the interface, logs, the model, or child processes.
+
+### The voice pipeline
+
+```
+"Hey JARVIS"  →  wake word (on-device openWakeWord, verified by on-device Whisper)
+              →  microphone capture until you pause (Silero voice activity detection)
+              →  transcription: Groq Whisper (whisper-large-v3-turbo); on-device Whisper if Groq is unavailable
+              →  GroqCloud (openai/gpt-oss-120b) streams the reply, calling tools as needed
+              →  Fish Audio synthesizes each sentence as it is written (macOS voice if Fish is unavailable)
+              →  playback with the core's waveform driven by the real audio  →  listening again (follow-up) or standby
+```
+
+How the pipeline behaves:
+
+- **Swappable stages:** recognition, intelligence and speech are independent modules, and each can be changed in Settings.
+- **Pipelined speech:** sentence 1 plays while sentence 2 is generating.
+- **Generating state:** while Fish is generating, the core shows a softer pre-speech animation, and the status line reads "Generating voice…".
+- **Playback controls:** a bar appears with pause, resume, skip sentence, stop and volume.
+- **Interrupting:** say "Hey JARVIS", click the core, or press Esc.
 
 ---
 
@@ -205,11 +226,25 @@ Most misses were "Hey, Jarvis" said with a pause. Verification now uses small.en
 | large-v3-turbo ("Maximum") | 2.8% | 4.9% | 1.6–1.8 s |
 
 
+### GroqCloud and Fish Audio (provider + voice upgrade)
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| GroqCloud as default AI provider through its OpenAI-compatible API, streaming, history, memory, model picker | ✅ / 🔑 | Unit test: a real Groq request with a bad key is rejected and the status shows `error`, never online. A successful conversation needs your key: run `npm run test:live`. |
+| Rate-limit handling with exponential backoff | ✅ | Unit test against a local OpenAI-compatible server returning 429 with `Retry-After` twice: JARVIS waits, reports "retrying in N s" on the activity line, then streams the reply. Malformed tool calls from Groq get one automatic retry. |
+| Groq speech recognition with on-device fallback | ✅ / 🔑 | Unit test: with a rejected Groq key, transcription falls back to on-device Whisper, still transcribes correctly, and the status shows `error` with that fallback. |
+| Fish Audio TTS: key, voice browser, voice ID, previews, speed, latency, model | ✅ / 🔑 | Unit test: a real bad-key request is rejected. The real public voice library is searched (end-to-end test selects a voice). Sample previews play through the normal audio path. Synthesis with a valid key: `npm run test:live`. |
+| Speaking animation while generating, and waveform synced to real audio | ✅ | Generating events are tested. The waveform reads the actual playback analyser. |
+| Interruptible speech and playback controls | ✅ | Barge-in is covered by the voice-flow tests. Pause, resume, skip, stop and volume use the Web Audio graph. |
+| Provider failure and recovery | ✅ | A Fish failure falls back to real macOS audio (unit test decodes the clips). A Groq STT failure falls back to on-device Whisper. Statuses recover to `online` after a successful call. |
+| Independent connection status for AI, voice and transcription | ✅ | Settings → AI Providers shows three status cards, each with its own test. The top bar has AI and Fish chips. |
+| Full live pipeline (wake → Groq STT → Groq reply → Fish speech → barge-in) | 🔑 | `GROQ_API_KEY=… FISH_API_KEY=… npm run test:live` runs it end to end, checking that the reply contains "Paris" and that real Fish MP3 audio is produced. Not run yet: no keys were available. |
+
 ### Not yet verified, and how to check
 
-1. **A live conversation.**
-   - Add an Anthropic key and click **Test connection**.
-   - Then run `ANTHROPIC_API_KEY=… npm run test:live`. It runs real tool use and recalls a memory across sessions.
+1. **Groq and Fish Audio.**
+   - Add both keys, then click **Test connection** and **Test & speak** in Settings → AI Providers.
+   - Then run `GROQ_API_KEY=… FISH_API_KEY=… npm run test:live`. It runs the whole voice pipeline with real services.
 2. **Research.** Add a Tavily key, then run Intel → Company → "Anthropic".
 3. **Calendar and Reminders.** Grant access, then say "Create a reminder for tomorrow at nine to test JARVIS" and check the Reminders app.
 4. **Your real voice in your room.** If JARVIS wakes too easily, raise Wake sensitivity. If it misses you, lower it. For the best accuracy, choose **Maximum** in Voice → Accuracy.

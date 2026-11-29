@@ -17,6 +17,7 @@ describe('provider manager (single source of truth)', () => {
 
   it('never reports online until a real request succeeds; a bad key becomes an error (live Anthropic call)', async () => {
     const h = harness()
+    h.repos.settings.update({ provider: 'anthropic' })
     const pm = new ProviderManager(() => h.repos.settings.get(), h.vault, () => undefined)
     h.vault.set('anthropic', 'sk-ant-api03-invalid-key-for-testing-000000')
     expect(pm.status().state).toBe('untested')

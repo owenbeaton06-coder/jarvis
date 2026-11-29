@@ -5,28 +5,33 @@ import type { Db } from '../client'
 
 export const DEFAULT_SETTINGS: Settings = {
   userName: '',
-  provider: 'anthropic',
+  provider: 'groq',
   anthropicModel: 'claude-opus-5-5',
   utilityModel: 'claude-haiku-5-5',
   effort: 'low',
+  groqModel: 'openai/gpt-oss-120b',
+  groqUtilityModel: 'llama-3.1-8b-instant',
   openaiModel: '',
   customBaseUrl: 'http://localhost:11434/v1',
   customModel: '',
   mode: 'standby',
   location: null,
   voice: {
-    tts: 'macsay',
+    tts: 'fishaudio',
     macVoice: 'Daniel',
     openaiVoice: 'onyx',
     elevenVoiceId: '',
     rate: 185,
+    autoSpeak: true,
     speakResponses: true,
     wakeWordEnabled: true,
     wakeThreshold: 0.5,
     continuous: true,
-    stt: 'local',
+    stt: 'groq',
     whisperModel: 'small.en',
-    micDeviceId: ''
+    groqSttModel: 'whisper-large-v3-turbo',
+    micDeviceId: '',
+    fish: { voiceId: '', voiceName: '', model: 's2.1-pro', latency: 'balanced', speed: 1, volume: 0 }
   },
   permissions: {},
   newsFeeds: [

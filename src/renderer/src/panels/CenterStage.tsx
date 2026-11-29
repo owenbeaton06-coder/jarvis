@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Activity, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
 import { Core } from '../hud/Core'
+import { PlaybackBar } from '../components/PlaybackBar'
 import { load, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import type { ReportKind } from '@shared/types'
@@ -17,6 +18,7 @@ export function CenterStage({ compact = false }: { compact?: boolean }) {
   const activity = useStore((s) => s.activity)
   const settings = useStore((s) => s.settings)
   const blocked = useStore((s) => s.blocked)
+  const generating = useStore((s) => s.ttsGenerating)
   const mode = settings?.mode ?? 'standby'
 
   const memPct = system ? (system.memUsed / system.memTotal) * 100 : null
@@ -91,6 +93,7 @@ export function CenterStage({ compact = false }: { compact?: boolean }) {
           mem={memPct}
           battery={system?.battery?.percent ?? null}
           micOn={voice.micOn}
+          generating={generating}
           wakeFlash={wakeFlash}
           intensity={settings?.appearance.intensity ?? 'medium'}
           reduceMotion={!!settings?.appearance.reduceMotion}
@@ -102,7 +105,8 @@ export function CenterStage({ compact = false }: { compact?: boolean }) {
           {STATE_TEXT[assistant]}
         </motion.div>
         <div className="h-[2px] w-56">{(assistant === 'processing' || assistant === 'executing') && <div className="activity-bar" />}</div>
-        <div className="max-w-[80%] truncate text-center text-[12.5px] tracking-wide text-muted">{sub}</div>
+        <div className="max-w-[80%] truncate text-center text-[12.5px] tracking-wide text-muted">{generating && assistant !== 'speaking' ? 'Generating voice…' : sub}</div>
+        <PlaybackBar />
         {!compact && (
           <div className={`h-6 max-w-[85%] truncate text-center ${mode === 'voice' ? 'text-[17px]' : 'text-[14px]'} text-ink/90`}>
             <AnimatePresence mode="wait">

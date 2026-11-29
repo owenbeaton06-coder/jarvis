@@ -49,15 +49,17 @@ export class LocalWhisper implements SpeechToText {
   }
 }
 
+/** OpenAI-compatible transcription: OpenAI itself, or GroqCloud's Whisper (much faster). */
 export class OpenAITranscriber implements SpeechToText {
-  readonly id = 'openai'
+  readonly id: string
   private client: OpenAI
-  constructor(apiKey: string, private model = 'gpt-4o-mini-transcribe') {
-    this.client = new OpenAI({ apiKey })
+  constructor(apiKey: string, private model = 'gpt-4o-mini-transcribe', baseURL?: string, id = 'openai') {
+    this.id = id
+    this.client = new OpenAI({ apiKey, baseURL, maxRetries: 2, timeout: 30000 })
   }
   async transcribe(pcm: Int16Array, opts: { prompt?: string } = {}): Promise<string> {
     const file = await toFile(encodeWav(pcm, 16000), 'speech.wav', { type: 'audio/wav' })
-    const r = await this.client.audio.transcriptions.create({ file, model: this.model, language: 'en', ...(opts.prompt ? { prompt: opts.prompt } : {}) })
+    const r = await this.client.audio.transcriptions.create({ file, model: this.model, language: 'en', temperature: 0, ...(opts.prompt ? { prompt: opts.prompt } : {}) })
     return cleanTranscript(r.text)
   }
   async release(): Promise<void> {}
@@ -124,3 +126,5 @@ export class Vad {
     await this.ctx.release()
   }
 }
+
+export const groqTranscriber = (apiKey: string, model = 'whisper-large-v3-turbo') => new OpenAITranscriber(apiKey, model, 'https://api.groq.com/openai/v1', 'groq')

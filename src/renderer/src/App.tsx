@@ -14,7 +14,7 @@ import { Settings } from './settings/Settings'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
 import { startCapture, stopCapture } from './audio/capture'
-import { setCaptionListener } from './audio/player'
+import { onPlaybackChange, setCaptionListener } from './audio/player'
 
 export function App() {
   const ready = useStore((s) => s.ready)
@@ -28,6 +28,7 @@ export function App() {
   useEffect(() => {
     const off = window.jarvis.on(handleEvent)
     setCaptionListener((t) => useStore.setState({ caption: t }))
+    onPlaybackChange((playback) => useStore.setState({ playback }))
     void (async () => {
       try {
         await load.settings()

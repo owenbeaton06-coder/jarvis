@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
+import { AudioLines, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, setMode, useStore } from '../state/store'
-import { providerChip } from '../lib/status'
+import { providerChip, serviceChip } from '../lib/status'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'off' | 'busy'
 const TONE: Record<Tone, string> = { ok: 'var(--accent)', warn: 'var(--color-amber)', bad: 'var(--color-crimson)', off: 'var(--color-faint)', busy: 'var(--color-amber)' }
@@ -40,6 +40,8 @@ export function TopBar() {
     return () => clearInterval(t)
   }, [])
   const ai = providerChip(provider)
+  const services = useStore((s) => s.services)
+  const tts = serviceChip(services?.tts, services?.tts.engine === 'fishaudio' ? 'Fish' : 'Voice')
   const b = system?.battery
   const BatIcon = !b ? Plug : b.charging ? BatteryCharging : b.percent > 70 ? BatteryFull : b.percent > 30 ? BatteryMedium : BatteryLow
   const online = system?.network.online
@@ -62,6 +64,7 @@ export function TopBar() {
 
       <div className="flex items-center gap-1.5">
         <Chip icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
+        <Chip icon={<AudioLines size={12} />} label={tts.label} tone={tts.tone} title={tts.title} onClick={() => openSettings('voice')} />
         <Chip icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />} label={voice.micOn ? 'Mic' : 'Mic off'} tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'} title={voice.error ?? (voice.micOn ? 'Microphone live (processed on this Mac)' : 'Microphone off')} onClick={() => openSettings('voice')} />
         <Chip icon={<Radio size={12} />} label="Wake" tone={wakeOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'} title={wakeOn ? 'Listening for “Hey JARVIS” on-device' : 'Wake word inactive'} onClick={() => openSettings('voice')} />
         <Chip icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net' : online ? 'Net' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} title={system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : (system?.network.iface ?? '')} />

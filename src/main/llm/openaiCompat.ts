@@ -3,7 +3,35 @@ import { ProviderError, type Block, type LLMProvider, type NeutralMessage, type 
 
 type ChatMsg = OpenAI.Chat.Completions.ChatCompletionMessageParam
 
-/** OpenAI itself, or any OpenAI-compatible Chat Completions endpoint (Ollama, OpenRouter, Gemini, LM Studio...). */
+export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1'
+
+/** Exponential backoff with jitter; honours Retry-After. Only transient failures are retried. */
+export async function withBackoff<T>(
+  fn: () => Promise<T>,
+  opts: { signal?: AbortSignal; maxAttempts?: number; baseMs?: number; capMs?: number; onRetry?: (i: { attempt: number; delayMs: number; reason: string }) => void } = {}
+): Promise<T> {
+  const max = opts.maxAttempts ?? 5
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      if (opts.signal?.aborted || attempt >= max) throw err
+      const transient = err instanceof OpenAI.RateLimitError || err instanceof OpenAI.InternalServerError || (err instanceof OpenAI.APIConnectionError && !(err instanceof OpenAI.APIUserAbortError)) || (err instanceof OpenAI.APIError && (err.status === 503 || err.status === 502 || err.status === 498))
+      if (!transient) throw err
+      const ra = err instanceof OpenAI.APIError ? err.headers?.get?.('retry-after') : null
+      const raMs = ra ? (Number.isFinite(Number(ra)) ? Number(ra) * 1000 : Math.max(0, Date.parse(ra) - Date.now())) : null
+      const backoff = Math.min(opts.capMs ?? 20000, (opts.baseMs ?? 1000) * 2 ** (attempt - 1)) * (0.8 + Math.random() * 0.4)
+      const delayMs = Math.round(Math.min(opts.capMs ?? 20000, raMs ?? backoff))
+      opts.onRetry?.({ attempt, delayMs, reason: err instanceof OpenAI.RateLimitError ? 'rate limited' : 'temporary server error' })
+      await new Promise<void>((res, rej) => {
+        const t = setTimeout(res, delayMs)
+        opts.signal?.addEventListener('abort', () => (clearTimeout(t), rej(err)), { once: true })
+      })
+    }
+  }
+}
+
+/** OpenAI itself, GroqCloud, or any OpenAI-compatible Chat Completions endpoint (Ollama, OpenRouter, LM Studio...). */
 export class OpenAICompatProvider implements LLMProvider {
   private client: OpenAI
 
@@ -11,10 +39,11 @@ export class OpenAICompatProvider implements LLMProvider {
     apiKey: string | null,
     baseURL: string,
     readonly model: string,
-    readonly id: 'openai' | 'custom' = 'custom'
+    readonly id: 'groq' | 'openai' | 'custom' = 'custom',
+    private utilityModel?: string
   ) {
-    // Local servers such as Ollama ignore the key but the SDK requires a non-empty value.
-    this.client = new OpenAI({ apiKey: apiKey || 'not-needed', baseURL, maxRetries: 2 })
+    // Retries are handled by withBackoff (visible to the user); local servers ignore the key.
+    this.client = new OpenAI({ apiKey: apiKey || 'not-needed', baseURL, maxRetries: 0, timeout: 120_000 })
   }
 
   private toWire(system: string, messages: NeutralMessage[]): ChatMsg[] {
@@ -44,16 +73,25 @@ export class OpenAICompatProvider implements LLMProvider {
 
   async run(p: RunParams): Promise<TurnResult> {
     try {
-      const stream = await this.client.chat.completions.create(
-        {
-          model: this.model,
-          messages: this.toWire(p.system, p.messages),
-          tools: p.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
-          stream: true,
-          max_completion_tokens: p.maxTokens ?? 8000
-        },
-        { signal: p.signal }
-      )
+      const body = {
+        model: this.model,
+        messages: this.toWire(p.system, p.messages),
+        tools: p.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
+        stream: true as const,
+        max_completion_tokens: p.maxTokens ?? 8000
+      }
+      let toolRetry = false
+      const open = () =>
+        withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry }).catch(async (err) => {
+          // Groq rejects a turn whose generated tool call doesn't match the schema; one fresh attempt usually succeeds.
+          if (!toolRetry && err instanceof OpenAI.BadRequestError && /tool_use_failed|failed to call a function/i.test(err.message)) {
+            toolRetry = true
+            p.onRetry?.({ attempt: 1, delayMs: 0, reason: 'malformed tool call' })
+            return withBackoff(() => this.client.chat.completions.create(body, { signal: p.signal }), { signal: p.signal, onRetry: p.onRetry })
+          }
+          throw err
+        })
+      const stream = await open()
       let text = ''
       let finish: string | null = null
       let model = this.model
@@ -96,7 +134,7 @@ export class OpenAICompatProvider implements LLMProvider {
 
   async ping(signal?: AbortSignal): Promise<void> {
     try {
-      if (this.id === 'openai') {
+      if (this.id === 'openai' || this.id === 'groq') {
         await this.client.models.retrieve(this.model, { signal, maxRetries: 0, timeout: 15000 })
         return
       }
@@ -112,6 +150,7 @@ export class OpenAICompatProvider implements LLMProvider {
     try {
       const out: string[] = []
       for await (const m of this.client.models.list({ timeout: 15000, maxRetries: 0 })) out.push(m.id)
+      if (this.id === 'groq') return out.filter((id) => !/whisper|tts|guard|distil|playai|orpheus|prompt-guard/i.test(id)).sort()
       return this.id === 'openai' ? out.filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding/.test(id)).sort().reverse() : out.sort()
     } catch (err) {
       throw mapOpenAIError(err)
@@ -120,9 +159,9 @@ export class OpenAICompatProvider implements LLMProvider {
 
   async complete(p: { system: string; prompt: string; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
     try {
-      const r = await this.client.chat.completions.create(
+      const r = await withBackoff(() => this.client.chat.completions.create(
         {
-          model: this.model,
+          model: this.utilityModel || this.model,
           messages: [
             { role: 'system', content: p.system },
             { role: 'user', content: p.prompt }
@@ -130,7 +169,7 @@ export class OpenAICompatProvider implements LLMProvider {
           max_completion_tokens: p.maxTokens ?? 4000
         },
         { signal: p.signal }
-      )
+      ), { signal: p.signal })
       return r.choices[0]?.message?.content ?? ''
     } catch (err) {
       throw mapOpenAIError(err, p.signal)
@@ -144,7 +183,7 @@ export function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderErro
   if (err instanceof OpenAI.AuthenticationError) return new ProviderError('The API key was rejected by the provider. Check it in Settings.', 'auth')
   if (err instanceof OpenAI.PermissionDeniedError) return new ProviderError('This API key does not have access to the selected model.', 'auth')
   if (err instanceof OpenAI.NotFoundError) return new ProviderError('The model or endpoint was not found. Check the base URL and model in Settings.', 'config')
-  if (err instanceof OpenAI.RateLimitError) return new ProviderError('The provider is rate-limiting requests.', 'rate_limit', true)
+  if (err instanceof OpenAI.RateLimitError) return new ProviderError('The AI provider is rate-limiting requests (still limited after several retries). Wait a minute or choose a smaller model.', 'rate_limit', true)
   if (err instanceof OpenAI.APIConnectionError) return new ProviderError('I cannot reach the AI service. Check the network or the base URL.', 'network', true)
   if (err instanceof OpenAI.APIError && err.status === 429) return new ProviderError('The provider is rate-limiting requests or the account is out of credit.', 'rate_limit', true)
   if (err instanceof OpenAI.APIError) return new ProviderError(`Provider error ${err.status ?? ''}: ${err.message}`, 'unknown')

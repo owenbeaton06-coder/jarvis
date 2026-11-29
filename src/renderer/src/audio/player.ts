@@ -4,6 +4,13 @@ import { levels } from './levels'
 
 let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
+let gain: GainNode | null = null
+let paused = false
+let volume = 1
+type Listener = (s: { playing: boolean; paused: boolean }) => void
+const listeners = new Set<Listener>()
+const notify = () => listeners.forEach((l) => l({ playing: !!current || pending.size > 0, paused }))
+export const onPlaybackChange = (l: Listener) => (listeners.add(l), () => listeners.delete(l))
 let current: AudioBufferSourceNode | null = null
 let gen = -1
 let expected: number | null = null // total clip count once known
@@ -21,7 +28,11 @@ function ensure(): AudioContext {
     ctx = new AudioContext()
     analyser = ctx.createAnalyser()
     analyser.fftSize = 1024
-    analyser.connect(ctx.destination)
+    gain = ctx.createGain()
+    gain.gain.value = volume
+    // source → analyser (waveform reflects the real audio) → gain (user volume) → speakers
+    analyser.connect(gain)
+    gain.connect(ctx.destination)
     const data = new Float32Array(analyser.fftSize)
     const wave = new Float32Array(128)
     const tick = () => {
@@ -56,12 +67,16 @@ function reset(newGen: number): void {
   nextSeq = 0
   started = false
   pending.clear()
+  if (paused && ctx) void ctx.resume()
+  paused = false
+  notify()
 }
 
 function finish(): void {
   const g = gen
   started = false
   onCaption?.('')
+  notify()
   void call('voice.playback', 'finished', g)
 }
 
@@ -93,7 +108,40 @@ function pump(): void {
     pump()
   }
   src.start()
+  notify()
 }
+
+// ---------- user playback controls ----------
+
+export function pausePlayback(): void {
+  if (!ctx || paused || !current) return
+  paused = true
+  void ctx.suspend()
+  notify()
+}
+
+export function resumePlayback(): void {
+  if (!ctx || !paused) return
+  paused = false
+  void ctx.resume()
+  notify()
+}
+
+/** Skip the current sentence. */
+export function skipSentence(): void {
+  if (paused) resumePlayback()
+  try {
+    current?.stop() // onended advances the queue
+  } catch {
+    /* already stopped */
+  }
+}
+
+export function setVolume(v: number): void {
+  volume = Math.max(0, Math.min(1, v))
+  if (gain) gain.gain.value = volume
+}
+export const getVolume = () => volume
 
 export async function enqueueClip(g: number, seq: number, audio: Uint8Array, mime: string, text: string): Promise<void> {
   if (g < gen) return

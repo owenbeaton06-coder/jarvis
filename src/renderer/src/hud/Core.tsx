@@ -12,6 +12,8 @@ interface Props {
   mem: number | null
   battery: number | null
   micOn: boolean
+  /** Speech is being generated (e.g. Fish Audio) but not yet playing. */
+  generating?: boolean
   wakeFlash: number
   intensity: AnimationIntensity
   reduceMotion: boolean
@@ -106,8 +108,9 @@ export function Core(p: Props) {
       a.exec = lerp(a.exec, st === 'executing' ? 1 : 0, k)
       a.err = lerp(a.err, st === 'error' ? 1 : 0, 1 - Math.pow(0.002, dt))
       a.listen = lerp(a.listen, st === 'listening' ? 1 : 0, k)
-      a.speak = lerp(a.speak, st === 'speaking' ? 1 : 0, k)
-      const live = st === 'speaking' ? levels.tts : st === 'listening' ? levels.mic : P.micOn ? levels.mic * 0.3 : 0
+      a.speak = lerp(a.speak, st === 'speaking' ? 1 : P.generating ? 0.55 : 0, k)
+      // While speech is being generated, a soft synthetic shimmer (clearly lower than real playback).
+      const live = st === 'speaking' ? levels.tts : P.generating && st !== 'listening' ? 0.12 + Math.sin(now / 140) * 0.05 : st === 'listening' ? levels.mic : P.micOn ? levels.mic * 0.3 : 0
       a.audio = lerp(a.audio, live, 1 - Math.pow(0.0004, dt))
       a.flash = Math.max(0, 1 - (Date.now() - P.wakeFlash) / 900)
       a.cpu = lerp(a.cpu, (P.cpu ?? 0) / 100, k * 0.4)

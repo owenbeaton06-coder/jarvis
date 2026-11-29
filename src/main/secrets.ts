@@ -20,10 +20,12 @@ export const SECRET_ENV: Record<SecretName, string> = {
   custom: 'JARVIS_CUSTOM_API_KEY',
   tavily: 'TAVILY_API_KEY',
   fishaudio: 'FISH_API_KEY',
-  elevenlabs: 'ELEVENLABS_API_KEY'
+  elevenlabs: 'ELEVENLABS_API_KEY',
+  google_client_secret: 'GOOGLE_CLIENT_SECRET',
+  google_oauth: 'JARVIS_GOOGLE_OAUTH' // tokens: never expected in the environment
 }
 
-export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs']
+export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs', 'google_client_secret', 'google_oauth']
 
 export class SecretVault {
   private cache = new Map<SecretName, string>()

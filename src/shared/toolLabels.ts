@@ -40,6 +40,15 @@ export const TOOL_LABEL: Record<string, string> = {
   shell_run: 'Executing command',
   run_script: 'Running script',
   media_control: 'Controlling media',
-  system_volume: 'Adjusting volume'
+  system_volume: 'Adjusting volume',
+  gmail_overview: 'Checking your inbox',
+  gmail_search: 'Searching your email',
+  gmail_read: 'Reading email',
+  gmail_thread: 'Reading conversation',
+  gmail_list_drafts: 'Reviewing drafts',
+  gmail_create_draft: 'Drafting email',
+  gmail_update_draft: 'Revising draft',
+  gmail_delete_draft: 'Discarding draft',
+  gmail_send_draft: 'Sending email'
 }
 export const toolLabel = (name: string) => TOOL_LABEL[name] ?? name.replace(/_/g, ' ')

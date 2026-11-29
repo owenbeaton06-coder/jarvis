@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { autoExtract: true, retentionDays: 0 },
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
   scripts: [],
+  google: { clientId: '' },
   micOnLaunch: true,
   launchAtLogin: false,
   hotkey: 'Alt+Space'

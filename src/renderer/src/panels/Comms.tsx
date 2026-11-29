@@ -202,8 +202,9 @@ export function Comms() {
     setFiles([])
     const ok = await send(t, { attachments })
     if (!ok) {
-      setText(t)
-      setFiles(files)
+      // Give the unsent text back — unless the user has already typed something new.
+      setText((cur) => (cur ? cur : t))
+      setFiles((cur) => (cur.length ? cur : files))
     }
   }
 

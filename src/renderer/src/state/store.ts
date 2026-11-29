@@ -19,6 +19,8 @@ import type {
   SecretStatus,
   ServiceStatus,
   Settings,
+  GoogleStatus,
+  MailOverview,
   SystemSnapshot,
   Task,
   VoiceStatus,
@@ -88,6 +90,11 @@ interface State {
   reminders: Reminder[]
   integrations: IntegrationStatus | null
   briefing: Briefing | null
+  google: GoogleStatus | null
+  mailOverview: MailOverview | null
+  mailOpen: boolean
+  mailFocus: { messageId?: string; threadId?: string } | null
+  mailTick: number
   briefingOpen: boolean
   briefingLoading: boolean
   settingsOpen: boolean
@@ -141,6 +148,11 @@ export const useStore = create<State>(() => ({
   reminders: [],
   integrations: null,
   briefing: null,
+  google: null,
+  mailOverview: null,
+  mailOpen: false,
+  mailFocus: null,
+  mailTick: 0,
   briefingOpen: false,
   briefingLoading: false,
   settingsOpen: false,
@@ -244,6 +256,17 @@ export const load = {
     if (integrations.reminders === 'granted') set({ reminders: await call('reminders.list').catch(() => []) })
     else set({ reminders: [] })
   },
+  async google() {
+    const google = await call('google.status')
+    set({ google })
+    if (google.connected) {
+      try {
+        set({ mailOverview: await call('mail.overview') })
+      } catch {
+        /* surfaced in the mail panel */
+      }
+    } else set({ mailOverview: null })
+  },
   async briefing() {
     set({ briefingLoading: true, briefingOpen: true })
     try {
@@ -345,10 +368,22 @@ export function handleEvent(e: MainEvent): void {
       else if (e.entity === 'activity') void load.activity()
       else if (e.entity === 'reports') void load.reports()
       else if (e.entity === 'conversations') void load.conversations()
+      else if (e.entity === 'mail') {
+        set((st) => ({ mailTick: st.mailTick + 1 }))
+        void call('mail.overview').then((mailOverview) => set({ mailOverview })).catch(() => undefined)
+      }
       else if (e.entity === 'calendar' || e.entity === 'reminders') void load.calendar()
       break
     case 'intel-progress':
       set({ intelProgress: e.text ? { reportId: e.reportId, text: e.text } : null })
+      break
+    case 'google-status':
+      set({ google: e.status })
+      if (e.status.connected) void call('mail.overview').then((mailOverview) => set({ mailOverview })).catch(() => undefined)
+      else set({ mailOverview: null })
+      break
+    case 'show-mail':
+      set({ mailOpen: true, mailFocus: { messageId: e.messageId, threadId: e.threadId } })
       break
     case 'show-briefing':
       void load.briefing()

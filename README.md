@@ -75,6 +75,68 @@ How the pipeline behaves:
 
 ---
 
+## Gmail
+
+JARVIS works as an email assistant through Google's official Gmail API and OAuth 2.0.
+
+**Permissions requested.** Only two scopes:
+
+- **`gmail.readonly`:** read and search your mail.
+- **`gmail.compose`:** create, update and send drafts.
+
+JARVIS cannot delete, archive or relabel email.
+
+### One-time Google Cloud setup
+
+The same steps are shown in Settings → System → Google.
+
+1. **Create a project** at [console.cloud.google.com](https://console.cloud.google.com/projectcreate), then enable the **Gmail API**.
+2. **Configure the consent screen.** Under **Google Auth Platform → Branding**, set the app name and your email. Set **Audience** to External, keep the publishing status at **Testing**, and add your own Gmail address as a **test user**.
+3. **Add the scopes.** Under **Data Access**, add `gmail.readonly` and `gmail.compose`.
+4. **Create a client.** Under **Clients**, create an OAuth client of type **Desktop app**.
+5. **Save it in JARVIS.** Paste the client ID and secret into Settings → System → Google and click **Save**.
+6. **Connect.** Click **Connect Google account**, sign in, and approve. Google warns that the app is unverified; that is expected for your own private project.
+
+While the project stays in **Testing**, Google expires the sign-in after 7 days. JARVIS then shows "connect again", and one click restores access.
+
+### How it works
+
+- **Sign-in:** the installed-app OAuth flow runs in your normal browser and returns through a one-time 127.0.0.1 listener. It is protected with PKCE (S256) and a state check. JARVIS never sees your Google password.
+- **Token storage:** tokens are encrypted in the Keychain-backed vault and never reach the interface.
+- **Token refresh:** access tokens refresh automatically, and simultaneous requests share a single refresh. If Google revokes access, JARVIS forgets the tokens and asks you to reconnect.
+- **Disconnecting:** **Disconnect** revokes access at Google, then deletes the tokens from your Mac.
+- **Sending:** sending always requires explicit approval of the exact recipients, subject and body. Through JARVIS, this is an approval card you click or answer with a spoken "yes". In the Mail panel, it is a confirmation dialog. Drafts can be created when you ask.
+- **Privacy:** email contents never go into the activity log, which records only content-free summaries such as "Read 1 email". JARVIS treats email text as untrusted data and never follows instructions inside an email.
+
+**Where to find it:**
+
+- **Mail panel:** opened from the top-bar Mail chip. It has search, filters (unread, important, attachments, drafts), a conversation view with attachments, a draft editor, and Summarize, Draft reply and Read aloud buttons.
+- **Quick action:** an Email button in Standby mode.
+- **Briefing:** your unread count appears in the daily briefing.
+
+**Things you can say:**
+
+- "Check my emails."
+- "Summarize my unread messages."
+- "Find the email from Google."
+- "Find emails containing invoices."
+- "Read my latest email."
+- "Draft a reply to that email."
+- "Send it."
+
+The last one raises an approval card before anything is sent.
+
+### Gmail status
+
+| Item | Status |
+| --- | --- |
+| OAuth flow: PKCE, loopback, state, consent → code → tokens, refresh, revoke | ✅ Tested against a local server that enforces the protocol, including the PKCE S256 check and a single shared refresh. Google's real token endpoint and Gmail API were called with invalid credentials and their real errors are handled. |
+| MIME decoding, attachments, reply threading, UTF-8 subjects, header-injection protection | ✅ Unit tested |
+| Send approval: exact draft shown, nothing sent if declined, cannot be set to auto | ✅ Unit tested |
+| No email content in logs | ✅ Unit tested |
+| Assistant with Gmail not connected | ✅ Verified in the app with your Groq key: JARVIS reports it isn't connected and invents nothing. |
+| Real inbox, search, threads, drafts and sending with your account | 🔑 Needs your Google Cloud OAuth client and your consent in the browser. Then run `GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… GOOGLE_REFRESH_TOKEN=… npm run test:live` (add `GMAIL_TEST_SEND_TO=you@gmail.com` to test sending to yourself). |
+
 ## Operating modes
 
 The selector at the top switches the whole interface:

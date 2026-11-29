@@ -21,6 +21,8 @@ import { IntelService } from './intel'
 import { Notifier } from './notifier'
 import { buildBriefing } from './briefing'
 import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
+import { GoogleAuth } from './integrations/google/oauth'
+import { GmailClient } from './integrations/google/gmail'
 import type { DiagnosticsResult } from '@shared/api'
 import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -59,6 +61,7 @@ export class JarvisApp {
   readonly speech: SpeechService
   readonly voiceServices: VoiceServices
   readonly providers: ProviderManager
+  readonly google: GoogleAuth
   readonly intel: IntelService
   readonly notifier: Notifier
   private voice: VoiceController | null = null
@@ -93,10 +96,12 @@ export class JarvisApp {
         pickFile: () => this.pickFile(),
         trashItem: (p) => shell.trashItem(p),
         grantedPaths: this.grantedPaths,
-        homeDir: homedir()
+        homeDir: homedir(),
+        gmail: () => this.gmail()
       },
       approvals
     ).register(...ALL_TOOLS)
+    this.google = new GoogleAuth(this.vault, () => this.settings.google.clientId, (url) => shell.openExternal(url), (status) => this.emit({ type: 'google-status', status }))
     this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
@@ -290,6 +295,11 @@ export class JarvisApp {
   emit(e: MainEvent): void {
     const w = this.window
     if (w && !w.isDestroyed()) w.webContents.send('event', e)
+  }
+
+  gmail(): GmailClient {
+    if (!this.google.getStatus().connected) throw new Error('Gmail is not connected. Connect your Google account in Settings → System → Google, then try again.')
+    return new GmailClient((force) => this.google.accessToken(force))
   }
 
   provider(): LLMProvider {
@@ -652,7 +662,53 @@ export class JarvisApp {
         this.saveDiagnostics(next)
         return next
       },
-      'briefing.get': () => buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length }),
+      'briefing.get': async () => {
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length })
+        if (this.google.getStatus().connected) {
+          const o = await this.gmail().overview().catch(() => null)
+          if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
+        }
+        return b
+      },
+      'google.status': () => this.google.refreshStatus(),
+      'google.setClient': (clientId, clientSecret) => {
+        r.settings.update({ google: { clientId: clientId.trim() } })
+        if (clientSecret.trim()) this.vault.set('google_client_secret', clientSecret.trim())
+        return this.google.refreshStatus()
+      },
+      'google.connect': () => this.google.connect(),
+      'google.disconnect': () => this.google.disconnect(),
+      'mail.overview': () => this.gmail().overview(),
+      'mail.search': (q, max, pageToken) => this.gmail().search(q, max ?? 25, pageToken),
+      'mail.message': (id) => this.gmail().message(id),
+      'mail.thread': (id) => this.gmail().thread(id),
+      'mail.drafts': () => this.gmail().drafts(30),
+      'mail.createDraft': async (d) => {
+        const g = this.gmail()
+        const replyTo = d.replyToId ? await g.message(d.replyToId) : undefined
+        const out = await g.createDraft({ to: d.to, cc: d.cc, subject: d.subject, body: d.body, replyTo })
+        r.activity.log({ tool: 'gmail_create_draft', args: { source: 'interface', reply: !!replyTo }, status: 'ok', approvedBy: 'user', result: 'Draft created (not sent)' })
+        changed('mail')
+        return out
+      },
+      'mail.updateDraft': async (id, d) => {
+        const out = await this.gmail().updateDraft(id, d)
+        changed('mail')
+        return out
+      },
+      'mail.deleteDraft': async (id) => {
+        await this.gmail().deleteDraft(id)
+        r.activity.log({ tool: 'gmail_delete_draft', args: { source: 'interface' }, status: 'ok', approvedBy: 'user', result: 'Draft discarded' })
+        changed('mail')
+      },
+      /** Sending from the interface: the renderer shows a confirmation dialog with the full draft first. */
+      'mail.sendDraft': async (id) => {
+        const res = await this.gmail().sendDraft(id)
+        r.activity.log({ tool: 'gmail_send_draft', args: { source: 'interface' }, status: 'ok', approvedBy: 'user', result: 'Email sent (confirmed in interface)' })
+        changed('mail')
+        changed('activity')
+        return res
+      },
       'intel.run': async (input) => {
         const attachments = input.kind === 'document' && input.path ? await this.resolveAttachments([{ kind: 'document', name: basename(input.path), path: input.path }]) : undefined
         if (input.kind === 'document' && !attachments) throw new Error('Choose a document to analyze.')

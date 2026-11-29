@@ -209,3 +209,33 @@ test.describe('upgrade migration', () => {
     })
   }
 })
+
+test.describe('gmail', () => {
+  test('mail panel and Google settings are honest about connection state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jarvis-gmail-'))
+    const a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+    const p = await a.firstWindow()
+    await p.setViewportSize({ width: 1520, height: 940 })
+    await p.waitForSelector('text=J.A.R.V.I.S.')
+    if (await p.getByText('System config').isVisible()) await p.keyboard.press('Escape')
+    // Not configured: chip + panel say so, nothing is fabricated.
+    await p.locator('button[title*="Gmail"], button[title*="Google"]').first().click()
+    await expect(p.getByText('Connect Gmail')).toBeVisible()
+    await p.getByRole('button', { name: 'Open Google settings' }).click()
+    await expect(p.getByText(/Gmail · unconfigured/)).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Connect Google account' })).toBeDisabled()
+    // Saving a client makes it connectable; the secret never comes back to the UI.
+    await p.getByPlaceholder('1234567890-abc.apps.googleusercontent.com').fill('test-client.apps.googleusercontent.com')
+    await p.getByPlaceholder('GOCSPX-…').fill('GOCSPX-secret-value-123')
+    await p.locator('button', { hasText: 'Save' }).last().click()
+    await expect(p.getByText(/Gmail · disconnected/)).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Connect Google account' })).toBeEnabled()
+    const st = await p.evaluate(() => (window as any).jarvis.call('google.status'))
+    expect(JSON.stringify(st)).not.toContain('GOCSPX-secret-value-123')
+    await p.screenshot({ path: 'test-results/google-settings.png' })
+    // The AI tools report "not connected" rather than inventing mail.
+    const tools = await p.evaluate(() => (window as any).jarvis.call('tools.list'))
+    expect(tools.find((t: any) => t.name === 'gmail_send_draft')).toMatchObject({ risk: 'always-confirm', mode: 'ask' })
+    await a.close()
+  })
+})

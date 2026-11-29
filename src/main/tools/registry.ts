@@ -5,6 +5,7 @@ import type { ToolInfo } from '@shared/api'
 import type { Repos } from '../db'
 import type { SecretVault } from '../secrets'
 import type { NativeBridge } from '../integrations/native'
+import type { GmailClient } from '../integrations/google/gmail'
 import type { ToolSpec } from '../llm/provider'
 
 export interface ToolServices {
@@ -16,6 +17,8 @@ export interface ToolServices {
   openExternal: (url: string) => Promise<void>
   pickFile: () => Promise<string | null>
   trashItem: (path: string) => Promise<void>
+  /** Gmail client (throws a clear error when Google isn't connected). */
+  gmail?: () => GmailClient
   /** Paths the user explicitly handed to JARVIS this session (picked or dropped). */
   grantedPaths: Set<string>
   homeDir: string
@@ -46,11 +49,13 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email'
+  /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
+  logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */
   defaultMode?: PermissionMode
-  /** Describe the exact effect for the approval card. */
-  describe: (input: z.infer<S>, ctx: ToolContext) => ApprovalNeed
+  /** Describe the exact effect for the approval card (may load data, e.g. the draft to be sent). */
+  describe: (input: z.infer<S>, ctx: ToolContext) => ApprovalNeed | Promise<ApprovalNeed>
   /** Input-dependent escalation: return true to force an approval prompt even when the mode is auto. */
   escalate?: (input: z.infer<S>, ctx: ToolContext) => boolean
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<ToolOutput | string>
@@ -177,22 +182,31 @@ export class ToolRegistry {
     const parsed = tool.schema.safeParse(rawInput, { reportInput: true })
     if (!parsed.success) {
       const msg = `Invalid arguments for ${name} — ${parsed.error.issues.map(describeIssue).join('; ')}. Correct the arguments and call ${name} again.`
-      repos.activity.log({ tool: name, args: rawInput, status: 'error', result: msg })
+      repos.activity.log({ tool: name, args: tool.logArgs ? { invalid: true } : rawInput, status: 'error', result: msg })
       return { content: msg, isError: true, status: 'error' }
     }
     const input = parsed.data
 
+    const logged = tool.logArgs ? tool.logArgs(input) : input
     const mode = effectiveMode(tool, this.services.settings())
     if (mode === 'deny') {
-      repos.activity.log({ tool: name, args: input, status: 'denied', result: 'Disabled in Settings > Permissions' })
+      repos.activity.log({ tool: name, args: logged, status: 'denied', result: 'Disabled in Settings > Permissions' })
       return { content: `The ${name} tool is disabled in JARVIS's permission settings.`, isError: false, status: 'denied' }
     }
 
-    const entry = repos.activity.log({ tool: name, args: input, status: 'pending' })
+    const entry = repos.activity.log({ tool: name, args: logged, status: 'pending' })
     this.services.emit({ type: 'data-changed', entity: 'activity' })
     let approvedBy: 'auto' | 'user' = 'auto'
     if (mode === 'ask' || tool.escalate?.(input, ctx)) {
-      const ok = await this.approvals.request(name, tool.describe(input, ctx), ctxExtra.signal)
+      let need: ApprovalNeed
+      try {
+        need = await tool.describe(input, ctx)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        repos.activity.finish(entry.id, 'error', msg)
+        return { content: `Error: ${msg}`, isError: true, status: 'error' }
+      }
+      const ok = await this.approvals.request(name, need, ctxExtra.signal)
       if (!ok) {
         repos.activity.finish(entry.id, 'denied', 'Declined by user', 'user')
         this.services.emit({ type: 'data-changed', entity: 'activity' })
@@ -205,7 +219,8 @@ export class ToolRegistry {
       ctxExtra.onStart?.(tool)
       const out = await tool.run(input, ctx)
       const output: ToolOutput = typeof out === 'string' ? { text: out } : out
-      repos.activity.finish(entry.id, 'ok', output.summary ?? output.text.slice(0, 500), approvedBy)
+      // Tools with private output (e.g. email) must provide a content-free summary; never log their text.
+      repos.activity.finish(entry.id, 'ok', output.summary ?? (tool.logArgs ? 'completed' : output.text.slice(0, 500)), approvedBy)
       this.services.emit({ type: 'data-changed', entity: 'activity' })
       return { content: output.text, isError: false, status: 'ok', output }
     } catch (err) {

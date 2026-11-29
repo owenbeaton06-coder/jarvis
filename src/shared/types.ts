@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -58,6 +58,7 @@ export interface Settings {
   memory: { autoExtract: boolean; retentionDays: number } // 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
   scripts: { name: string; command: string; cwd: string; description: string }[]
+  google: { clientId: string }
   micOnLaunch: boolean
   launchAtLogin: boolean
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
@@ -97,6 +98,72 @@ export interface FishVoice {
   uses: number
   mine: boolean
   sampleUrl: string | null
+}
+
+export interface GoogleStatus {
+  clientConfigured: boolean
+  connected: boolean
+  email: string | null
+  scopes: string[]
+  /** Access token expiry (it is refreshed automatically). */
+  accessExpiresAt: string | null
+  state: 'unconfigured' | 'disconnected' | 'connecting' | 'connected' | 'error'
+  message: string | null
+}
+
+export interface MailAttachment {
+  filename: string
+  mimeType: string
+  size: number
+}
+
+export interface MailHeader {
+  id: string
+  threadId: string
+  from: string
+  fromEmail: string
+  to: string
+  subject: string
+  date: string // ISO
+  snippet: string
+  unread: boolean
+  important: boolean
+  starred: boolean
+  hasAttachments: boolean
+  labels: string[]
+}
+
+export interface MailMessage extends MailHeader {
+  cc: string
+  body: string // plain text (HTML converted)
+  attachments: MailAttachment[]
+  messageIdHeader: string | null
+  references: string | null
+}
+
+export interface MailThread {
+  id: string
+  subject: string
+  messages: MailMessage[]
+}
+
+export interface MailDraft {
+  id: string
+  messageId: string
+  threadId: string | null
+  to: string
+  cc: string
+  subject: string
+  body: string
+  updatedAt: string | null
+}
+
+export interface MailOverview {
+  email: string
+  unreadInbox: number
+  totalInbox: number
+  importantUnread: number
+  drafts: number
 }
 
 export interface SecretStatus {
@@ -309,7 +376,9 @@ export type MainEvent =
   | { type: 'chat-error'; conversationId: number; messageId: string; error: string }
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' }
+  | { type: 'google-status'; status: GoogleStatus }
+  | { type: 'show-mail'; messageId?: string; threadId?: string }
   | { type: 'voice-level'; level: number }
   | { type: 'tts-level'; level: number }
   | { type: 'voice-transcript'; text: string; final: boolean }

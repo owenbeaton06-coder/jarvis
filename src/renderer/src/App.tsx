@@ -10,6 +10,7 @@ import { IntelCentre } from './panels/IntelCentre'
 import { CommandConsole } from './panels/CommandConsole'
 import { Comms } from './panels/Comms'
 import { BriefingPanel } from './panels/BriefingPanel'
+import { MailPanel } from './panels/MailPanel'
 import { Settings } from './settings/Settings'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
@@ -38,12 +39,12 @@ export function App() {
       useStore.setState({ ready: true })
       const st = useStore.getState()
       if (st.provider?.state === 'unconfigured') openSettings('providers')
-      const loaders = { chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
+      const loaders = { google: load.google, chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
       await Promise.all(Object.entries(loaders).map(([name, f]) => f().catch((e) => toast(`${name} failed to load: ${errText(e)}`, 'warn'))))
       useStore.setState({ voice: await call('voice.status') })
       if (useStore.getState().settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))
     })()
-    const timers = [setInterval(load.system, 3000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
+    const timers = [setInterval(load.google, 5 * 60 * 1000), setInterval(load.system, 3000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
     return () => {
       off()
       timers.forEach(clearInterval)
@@ -90,6 +91,7 @@ export function App() {
         const st = useStore.getState()
         if (st.settingsOpen) useStore.setState({ settingsOpen: false })
         else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
+        else if (st.mailOpen) useStore.setState({ mailOpen: false })
         else void call('chat.cancel')
       }
     }
@@ -181,6 +183,7 @@ export function App() {
         </div>
       )}
       <BriefingPanel />
+      <MailPanel />
       <Settings />
       <Toasts />
     </div>

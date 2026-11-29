@@ -683,6 +683,8 @@ function System({ s }: { s: S }) {
         <textarea className="hud-input data h-24 w-full text-[12.5px]" value={feeds} onChange={(e) => setFeeds(e.target.value)} onBlur={() => updateSettings({ newsFeeds: feeds.split('\n').map((x) => x.trim()).filter(Boolean) })} />
       </Row>
 
+      <GoogleSection s={s} />
+
       <Sub>Desktop access</Sub>
       <Row label="Development environment" hint={'Used by “Open my development environment”.'}>
         <div className="flex gap-2">
@@ -786,6 +788,90 @@ function System({ s }: { s: S }) {
       <Row label="Launch at login" hint="Applies to the installed app.">
         <Toggle value={s.launchAtLogin} onChange={(x) => updateSettings({ launchAtLogin: x })} />
       </Row>
+    </>
+  )
+}
+
+// ---------- Google / Gmail ----------
+
+function GoogleSection({ s }: { s: S }) {
+  const google = useStore((st) => st.google)
+  const secretStored = useStore((st) => st.secrets.find((x) => x.name === 'google_client_secret')?.configured)
+  const [clientId, setClientId] = useState(s.google.clientId)
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    const st = await call('google.setClient', clientId, secret)
+    setSecret('')
+    useStore.setState({ google: st })
+    await load.settings()
+    toast('Google OAuth client saved (secret encrypted).')
+  }
+  const connect = async () => {
+    setBusy(true)
+    try {
+      const st = await call('google.connect')
+      useStore.setState({ google: st })
+      toast(st.message ?? `Connected ${st.email ?? 'Gmail'}.`)
+      void load.google()
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Sub>Google · Gmail</Sub>
+      <div className={`mb-4 rounded-sm border p-3.5 ${google?.connected ? 'border-ok/40 bg-ok/5' : google?.state === 'error' ? 'border-crimson/40 bg-crimson/5' : 'border-white/10'}`}>
+        <div className="flex items-center gap-3">
+          {google?.connected ? <CheckCircle2 size={20} className="text-ok" /> : google?.state === 'connecting' ? <Loader2 size={20} className="animate-spin text-amber" /> : <XCircle size={20} className={google?.state === 'error' ? 'text-crimson' : 'text-faint'} />}
+          <div className="min-w-0 flex-1">
+            <div className="font-display text-[11px] tracking-[0.18em] text-ink uppercase">Gmail · {google?.connected ? `connected as ${google.email ?? 'your account'}` : (google?.state ?? '…')}</div>
+            <div className="text-[12.5px] text-muted">
+              {google?.message ?? (google?.connected ? `Permissions: ${google.scopes.map((x) => x.split('/').pop()).join(', ')} · access token refreshes automatically` : '')}
+            </div>
+          </div>
+          {google?.connected ? (
+            <button
+              className="hud-btn danger"
+              onClick={async () => {
+                if (!confirm('Disconnect Gmail and revoke JARVIS’s access at Google?')) return
+                useStore.setState({ google: await call('google.disconnect'), mailOverview: null })
+              }}
+            >
+              Disconnect
+            </button>
+          ) : (
+            <button className="hud-btn primary" disabled={!google?.clientConfigured || busy} onClick={connect}>
+              {busy ? 'Waiting for browser…' : 'Connect Google account'}
+            </button>
+          )}
+        </div>
+      </div>
+      <Row label="OAuth client ID" hint="From your own Google Cloud project (see setup below).">
+        <input className="hud-input data w-full text-[12.5px]" placeholder="1234567890-abc.apps.googleusercontent.com" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      </Row>
+      <Row label="OAuth client secret" hint="Stored encrypted in the Keychain-backed vault.">
+        <div className="flex gap-2">
+          <input type="password" autoComplete="off" className="hud-input data flex-1 text-[12.5px]" placeholder={secretStored ? '•••• stored — paste to replace' : 'GOCSPX-…'} value={secret} onChange={(e) => setSecret(e.target.value)} />
+          <button className="hud-btn primary" disabled={!clientId.trim() || (!secret.trim() && !secretStored)} onClick={save}>
+            Save
+          </button>
+        </div>
+      </Row>
+      <details className="mb-4 rounded-sm border border-white/10 p-3 text-[12.5px] leading-relaxed text-muted">
+        <summary className="cursor-pointer text-ink">One-time Google Cloud setup (about 5 minutes)</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>Open {ext('https://console.cloud.google.com/projectcreate', 'console.cloud.google.com')} and create a project (e.g. “JARVIS”).</li>
+          <li>Enable the {ext('https://console.cloud.google.com/apis/library/gmail.googleapis.com', 'Gmail API')} for that project.</li>
+          <li>Under <b>Google Auth Platform → Branding</b>, set an app name and your email. Audience: <b>External</b>, publishing status <b>Testing</b>, and add your own Gmail address as a <b>test user</b>.</li>
+          <li>Under <b>Data Access</b>, add the scopes <code className="data">gmail.readonly</code> and <code className="data">gmail.compose</code>.</li>
+          <li>Under <b>Clients</b>, create an OAuth client of type <b>Desktop app</b>. Copy its client ID and secret into the fields above and click Save.</li>
+          <li>Click <b>Connect Google account</b>, sign in, and approve. Google will warn that the app is unverified — that's expected for your own private project.</li>
+        </ol>
+        <p className="mt-2">Note: while the project's publishing status is “Testing”, Google expires the sign-in after 7 days; JARVIS will then show “connect again”. Gmail scopes are “restricted”, so moving the project to production may require Google's verification — for a private assistant, staying in Testing and reconnecting weekly is the simplest option.</p>
+      </details>
     </>
   )
 }

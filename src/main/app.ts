@@ -132,9 +132,29 @@ export class JarvisApp {
       show: () => this.window?.show(),
       windowVisible: () => !!this.window && this.window.isVisible() && this.window.isFocused()
     })
+    this.migrateToGroqFish()
     this.repos.reports.failStale()
     const pruned = this.repos.conversations.prune(this.settings.memory.retentionDays)
     if (pruned) this.log(`retention: removed ${pruned} old conversation(s)`)
+  }
+
+  /**
+   * One-time move to the GroqCloud + Fish Audio defaults. Only defaults the user never acted on
+   * are changed: a provider whose key was never saved, the old macOS-voice and on-device STT defaults.
+   */
+  private migrateToGroqFish(): void {
+    const db = this.repos.db.$raw
+    if (db.prepare("SELECT 1 FROM settings WHERE key = 'migration.groq-fish'").get()) return
+    const s = this.settings
+    const patch: Partial<Settings> = {}
+    const hasKey = (n: 'anthropic' | 'openai' | 'custom') => !!this.vault.status().find((x) => x.name === n)?.configured
+    if ((s.provider === 'anthropic' && !hasKey('anthropic')) || (s.provider === 'openai' && !hasKey('openai'))) patch.provider = 'groq'
+    const voice = { ...s.voice }
+    if (voice.tts === 'macsay') voice.tts = 'fishaudio'
+    if (voice.stt === 'local') voice.stt = 'groq'
+    if (voice.tts !== s.voice.tts || voice.stt !== s.voice.stt) patch.voice = voice
+    if (Object.keys(patch).length) this.repos.settings.update(patch)
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migration.groq-fish', ?)").run(new Date().toISOString())
   }
 
   get settings(): Settings {

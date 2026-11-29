@@ -176,3 +176,36 @@ test('voice settings: Fish Audio panel searches the real voice library and stays
   await page.screenshot({ path: 'test-results/providers.png' })
   await page.keyboard.press('Escape')
 })
+
+test.describe('upgrade migration', () => {
+  for (const withKey of [false, true]) {
+    test(`old defaults move to Groq + Fish ${withKey ? 'but a configured Anthropic provider is kept' : 'when no key was ever saved'}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'jarvis-mig-'))
+      // First run: create an old-style profile (Anthropic + macOS voice + on-device STT).
+      let a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+      let p = await a.firstWindow()
+      await p.waitForSelector('text=J.A.R.V.I.S.')
+      await p.evaluate(async (k) => {
+        const j = (window as any).jarvis
+        const s = await j.call('settings.get')
+        await j.call('settings.update', { provider: 'anthropic', voice: { ...s.voice, tts: 'macsay', stt: 'local' } })
+        if (k) await j.call('secrets.set', 'anthropic', 'sk-ant-api03-user-configured-key-0000')
+      }, withKey)
+      // Remove the marker so the next launch behaves like the first launch of the upgraded app.
+      await p.evaluate(() => (window as any).jarvis.call('settings.get'))
+      await a.close()
+      const Database = (await import('better-sqlite3')).default
+      const db = new Database(join(dir, 'jarvis.db'))
+      db.prepare("DELETE FROM settings WHERE key = 'migration.groq-fish'").run()
+      db.close()
+      a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1' } })
+      p = await a.firstWindow()
+      await p.waitForSelector('text=J.A.R.V.I.S.')
+      const s = await p.evaluate(() => (window as any).jarvis.call('settings.get'))
+      expect(s.provider).toBe(withKey ? 'anthropic' : 'groq')
+      expect(s.voice.tts).toBe('fishaudio')
+      expect(s.voice.stt).toBe('groq')
+      await a.close()
+    })
+  }
+})

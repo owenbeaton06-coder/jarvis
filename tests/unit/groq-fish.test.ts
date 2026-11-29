@@ -135,3 +135,4 @@ describe('voice services: honest status + fallback', () => {
     expect(vs.status().stt).toMatchObject({ state: 'error', fallback: 'On-device Whisper' })
   })
 })
+

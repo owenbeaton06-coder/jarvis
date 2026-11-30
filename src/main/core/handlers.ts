@@ -11,6 +11,7 @@ import type { MemoryService } from '../memory/service'
 import type { ToolRegistry } from '../tools/registry'
 import { fetchWeather, geocode } from '../integrations/weather'
 import { fetchHeadlines } from '../integrations/news'
+import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
 
 export type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
 
@@ -133,6 +134,23 @@ export function coreHandlers(c: Core) {
       return ok
     },
 
+    'timeline.list': (q) => timeline(r, q ?? {}),
+    'chat.bookmark': (id, on) => {
+      r.conversations.setBookmark(id, on)
+      changed('conversations')
+    },
+    'profile.get': () => profileView(r, c.settings()),
+    'profile.reset': (categories) => {
+      const n = resetProfile(r, categories)
+      changed('memories')
+      return n
+    },
+    'graph.get': () => knowledgeGraph(r),
+    'projects.overview': (id) => {
+      const p = r.projects.get(id)
+      if (!p) throw new Error('That project no longer exists.')
+      return projectOverview(r, p)
+    },
     'projects.list': (all) => r.projects.list(!!all),
     'projects.add': (p) => {
       const x = r.projects.add(p)

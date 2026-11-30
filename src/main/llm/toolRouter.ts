@@ -27,7 +27,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],
   ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|wifi|wi-fi|network|uptime|slow)\b/i],
   ['desktop', /\b(open|launch|start|quit|close|app|application|play|pause|skip|music|spotify|song|cursor|vs ?code|xcode|terminal|shell|command|run|script|install|dev environment|browser|safari|chrome)\b/i],
-  ['files', /\b(file|files|folder|folders|document|documents|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename)\b/i]
+  ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]
 
 /** Groups for this request: always memory, plus what the text, mode and recent tool use suggest. */

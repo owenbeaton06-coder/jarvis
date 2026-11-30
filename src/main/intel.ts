@@ -7,6 +7,17 @@ import { Orchestrator, type Attachments } from './llm/orchestrator'
 import type { LLMProvider } from './llm/provider'
 import type { ToolRegistry } from './tools/registry'
 
+/** Research Mode's standard of evidence, appended to every web-based report. */
+const RIGOR = `
+
+Finish the report with these three sections, in this order:
+## Confidence
+What is well established (several independent, reliable sources agree) versus uncertain, single-source, preliminary or disputed. Never present an uncertain claim as fact.
+## Where sources disagree
+Each material contradiction between sources: what each says, with citations, and which is more credible and why. If they broadly agree, say so in one line.
+## Source reliability
+A table of every cited source: [n], source, type (primary/official, established publication, expert/industry, blog/forum/user-generated, unknown) and reliability (High/Medium/Low) with a short reason. Prefer primary and established sources; flag anything from a low-reliability source.`
+
 const PROMPTS: Record<ReportKind, (q: string) => string> = {
   web: (q) => `Research the following thoroughly and write a well-structured report with a bottom line up front, sections, and numbered citations [n] for every factual claim:\n\n${q}`,
   news: (q) => `Find the most important recent news (prefer the last 7 days; use web_search with topic "news") about:\n\n${q}\n\nWrite a dated news digest: the headline developments first, then context and what to watch next. Cite every item [n].`,
@@ -58,7 +69,7 @@ export class IntelService {
     const report = this.d.repos.reports.create({ title, kind: input.kind, query: input.query, conversationId })
     this.current = report.id
     this.d.emit({ type: 'data-changed', entity: 'reports' })
-    const { done } = this.orch.send(PROMPTS[input.kind](input.query), { conversationId, attachments: input.attachments })
+    const { done } = this.orch.send(PROMPTS[input.kind](input.query) + (input.kind === 'document' ? '' : RIGOR), { conversationId, attachments: input.attachments })
     const job = done
       .then(() => {
         const last = this.orch.history(conversationId).at(-1)

@@ -101,7 +101,7 @@ The central-intelligence requirement is met by design: every surface (chat, rese
 | --- | --- | --- |
 | **1: Foundation** | Audit, shared backend, website infrastructure, accounts, sync, memory, Gmail and Calendar reliability | Done except deployment and live Google verification. Both need the user's accounts. |
 | **2: Commercial platform** | Marketing site, demo, download centre, account and billing portal, subscriptions, metering, entitlements | Built and tested locally (see below). Live Stripe, notarization and hosting need the user's accounts. |
-| **3: Core intelligence** | Timeline, AI profile, scheduled briefing, Research Mode upgrades, Second Brain, Project Intelligence, knowledge graph | Next |
+| **3: Core intelligence** | Timeline, AI profile, scheduled briefing, Research Mode upgrades, Second Brain, Project Intelligence, knowledge graph | Built and tested (see below) |
 | 4: Visual and desktop | Vision (snapshot, live, spatial), screen awareness, floating companion, system monitor upgrades | |
 | 5: Automation | Workflow builder, computer automation runner, Agent Mode, multi-agent, proactive notifications | |
 | 6: Advanced | Financial intelligence, Digital World, personalization, integrations, performance | |
@@ -172,3 +172,38 @@ The server tests include plans, metering, enforcement, Stripe webhooks, checkout
 - Live demo answers. They were tested with a stand-in for the model API.
 - Notarization, which needs an Apple Developer ID. The current DMG is ad-hoc signed, and the download page says so.
 - Hosting, Supabase and the real domain.
+
+## Phase 3 report (2026-11-30)
+
+**Built:**
+
+- **Shared intelligence layer** (`src/main/core/intelligence.ts`): one module behind the timeline, profile, knowledge graph and project overviews. It runs on both the Mac and the website, and the assistant's tools use it too. Connections come only from evidence: an assignment, the conversation where something was learned or produced, or a literal mention of a project's name.
+- **Workspaces:** opened from the top bar on both platforms, and laid out for phones.
+  - **Timeline:** conversations, decisions and goals, saved information, completed tasks, projects, research and notes, plus deadlines ahead. Search reaches inside past conversations. Filters by date, kind, project and bookmark. Bookmarks sync. Every item opens where it lives.
+  - **Projects:** progress, deadline, editable milestones, overdue work, likely blockers, missing information, upcoming items, and related decisions, conversations, notes and research. "Ask JARVIS" buttons answer what's next, summarize progress, and say what's left, using the new `project_overview` tool.
+  - **Profile:** identity and style settings. What JARVIS learned, by category, each item showing where it came from and editable or deletable. Most-used tools, measured from the activity log. Recent topics. Reset one category or everything.
+  - **Knowledge graph:** an interactive force layout with search, type filters, a details panel and Open actions.
+  - **Second Brain** (Mac): an index of authorized folders covering PDF, Word, RTF, Pages, Markdown, text and code. It splits documents into passages, searches them by meaning on the Mac and by keyword, and finds duplicates. It refreshes every 30 minutes and never modifies files. The `library_search` tool, with scope `everything`, also searches notes, memories, projects, tasks, conversations and research.
+- **Briefing:**
+  - A schedule: a time, a notification and an optional spoken version, delivered once a day on each Mac.
+  - A projects section.
+  - Follow-up questions from the panel.
+- **Research Mode:**
+  - Every web report ends with Confidence (established versus uncertain), Where sources disagree, and Source reliability.
+  - PDF export: printed by the Mac in an isolated, script-free window, or the browser print dialog on the website.
+  - Follow-up questions about a report.
+
+**Tests:**
+
+| Suite | Result |
+| --- | --- |
+| Unit and server tests | 201 passed |
+| End-to-end tests | 26 passed |
+
+They include the timeline, profile, the graph's evidence-only rule, project overview, Second Brain indexing and search on real files (including folder scoping, duplicates, removal and files left unmodified), sync of bookmarks and milestones, and a workspaces end-to-end test in the real app. Migration 5 was rehearsed on a copy of the user's real database.
+
+**Not verified live:**
+
+- The scheduled briefing has not fired at its real time. The logic is in place but not unit-tested.
+- PDF export has no automated test, because the save dialog is native.
+- The quality of the reliability sections depends on the model. They are produced by the prompt, with no separate checker.

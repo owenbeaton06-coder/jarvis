@@ -86,6 +86,11 @@ export class MemoryService {
     return this.embedder
   }
 
+  /** The shared on-device embedding model (also used by the Second Brain document index). */
+  embeddingModel(): Promise<Embedder | null> {
+    return this.model()
+  }
+
   async semanticAvailable(): Promise<boolean> {
     return !!(await this.model())
   }

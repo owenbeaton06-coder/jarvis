@@ -24,11 +24,16 @@ export class ConversationRepo {
 
   list(limit = 50): ConversationSummary[] {
     return this.db
-      .select({ id: conversations.id, title: conversations.title, createdAt: conversations.createdAt, updatedAt: conversations.updatedAt })
+      .select({ id: conversations.id, title: conversations.title, createdAt: conversations.createdAt, updatedAt: conversations.updatedAt, bookmarked: conversations.bookmarked })
       .from(conversations)
       .orderBy(desc(conversations.updatedAt))
       .limit(limit)
       .all()
+  }
+
+  /** Bookmarking is not an edit: it leaves updatedAt (and so the conversation's place in lists) alone. */
+  setBookmark(id: number, on: boolean): void {
+    this.db.update(conversations).set({ bookmarked: on }).where(eq(conversations.id, id)).run()
   }
 
   update(id: number, patch: Partial<Pick<StoredConversation, 'title' | 'summary' | 'summarizedThrough' | 'extractedThrough'>>): void {

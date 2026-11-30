@@ -21,7 +21,8 @@ export const conversations = sqliteTable('conversations', {
   summarizedThrough: integer('summarized_through').notNull().default(0), // last message id folded into summary
   extractedThrough: integer('extracted_through').notNull().default(0),
   createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull()
+  updatedAt: text('updated_at').notNull(),
+  bookmarked: integer('bookmarked', { mode: 'boolean' }).notNull().default(false)
 })
 
 export const messages = sqliteTable(
@@ -121,7 +122,9 @@ export const projects = sqliteTable('projects', {
   status: text('status', { enum: ['active', 'paused', 'done', 'archived'] }).notNull().default('active'),
   color: text('color').notNull().default('cyan'),
   createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull()
+  updatedAt: text('updated_at').notNull(),
+  dueAt: text('due_at'),
+  milestones: text('milestones').notNull().default('[]')
 })
 
 export const notifications = sqliteTable('notifications', {
@@ -132,4 +135,26 @@ export const notifications = sqliteTable('notifications', {
   level: text('level', { enum: ['info', 'warn', 'error'] }).notNull().default('info'),
   readAt: text('read_at'),
   createdAt: text('created_at').notNull()
+})
+
+export const docFiles = sqliteTable('doc_files', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  path: text('path').notNull().unique(),
+  folder: text('folder').notNull(),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  size: integer('size').notNull(),
+  mtime: text('mtime').notNull(),
+  sha256: text('sha256').notNull(),
+  chars: integer('chars').notNull().default(0),
+  error: text('error'),
+  indexedAt: text('indexed_at').notNull()
+})
+
+export const docChunks = sqliteTable('doc_chunks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  fileId: integer('file_id').notNull(),
+  ord: integer('ord').notNull(),
+  text: text('text').notNull(),
+  embedding: blob('embedding', { mode: 'buffer' })
 })

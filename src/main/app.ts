@@ -19,7 +19,7 @@ import type { OutgoingAttachment } from '@shared/types'
 import { readDocument } from './tools/desktop'
 import { IntelService } from './intel'
 import { Notifier } from './notifier'
-import { buildBriefing } from './briefing'
+import { buildBriefing, spokenBriefing } from './briefing'
 import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
@@ -37,6 +37,7 @@ import { listMacVoices } from './voice/tts'
 import { systemSnapshot } from './integrations/system'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
+import { LibraryService } from './library'
 import type { SyncEntity } from '@shared/sync'
 
 
@@ -75,6 +76,7 @@ export class JarvisApp {
   readonly notifier: Notifier
   readonly memory: MemoryService
   readonly account: AccountService
+  readonly library: LibraryService
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -94,6 +96,7 @@ export class JarvisApp {
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)
     this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log })
+    this.library = new LibraryService({ repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -109,7 +112,8 @@ export class JarvisApp {
         homeDir: homedir(),
         gmail: () => this.gmail(),
         calendar: () => this.calendar(),
-        memory: this.memory
+        memory: this.memory,
+        library: this.library
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -181,6 +185,38 @@ export class JarvisApp {
     // Embed memories saved before semantic search existed (background; never blocks startup).
     setTimeout(() => void this.memory.index(), 4000)
     setTimeout(() => this.account.start(), 1500)
+    // Second Brain: keep the index current (only folders you authorized; only while signed in).
+    const indexLibrary = () => !this.locked && this.library.folders().length && void this.library.reindex().catch((e) => this.log('library index failed', e))
+    setTimeout(indexLibrary, 30_000)
+    this.libraryTimer = setInterval(indexLibrary, 30 * 60_000)
+    this.briefingTimer = setInterval(() => void this.morningBriefing().catch((e) => this.log('scheduled briefing failed', e)), 60_000)
+  }
+
+  private briefingTimer: NodeJS.Timeout | null = null
+  private libraryTimer: NodeJS.Timeout | null = null
+
+  /**
+   * The scheduled morning briefing: once a day, at or after the chosen time, while signed in.
+   * Delivery is recorded per Mac (not synced), so each of your Macs announces it at most once a day.
+   */
+  async morningBriefing(force = false): Promise<boolean> {
+    const s = this.settings
+    if (this.locked || (!force && !s.briefing.enabled)) return false
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const db = this.repos.db.$raw
+    const last = (db.prepare("SELECT value FROM settings WHERE key = 'briefing.lastDelivered'").get() as { value: string } | undefined)?.value
+    if (!force && (hhmm < s.briefing.time || last === today)) return false
+    // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
+    if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
+    db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar() })
+    const spoken = spokenBriefing(b, s.profile.units, s.userName)
+    if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
+    this.emit({ type: 'show-briefing' })
+    if (s.briefing.voice) this.speech.say(spoken)
+    return true
   }
 
   /** JARVIS on the Mac requires a signed-in account (set JARVIS_TEST_NO_LOGIN=1 only for automated tests). */
@@ -445,6 +481,8 @@ export class JarvisApp {
 
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (this.briefingTimer) clearInterval(this.briefingTimer)
+    if (this.libraryTimer) clearInterval(this.libraryTimer)
     this.account.stop()
     this.notifier.stop()
     if (this.lastConversation) {
@@ -897,7 +935,43 @@ export class JarvisApp {
         const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
         return res.canceled ? null : (res.filePaths[0] ?? null)
       },
+      'library.status': () => this.library.status(),
+      'library.reindex': () => this.library.reindex(),
+      'library.search': (q) => this.library.search(q, 20),
+      'library.duplicates': () => this.library.duplicates(),
+      // Only files in the index (which only covers authorized folders) can be opened from here.
+      'library.open': async (id) => {
+        const f = this.library.file(id)
+        if (!f) throw new Error('That file is no longer in the index.')
+        const err = await shell.openPath(f.path)
+        if (err) throw new Error(err)
+      },
+      'library.reveal': (id) => {
+        const f = this.library.file(id)
+        if (!f) throw new Error('That file is no longer in the index.')
+        shell.showItemInFolder(f.path)
+      },
       'app.pickFile': () => this.pickFile(),
+      'app.exportPdf': async (html, suggestedName) => {
+        if (typeof html !== 'string' || html.length > 5_000_000) throw new Error('That document is too large to export.')
+        const w = this.window
+        const opts: Electron.SaveDialogOptions = { title: 'Export as PDF', defaultPath: join(homedir(), 'Downloads', basename(suggestedName).replace(/\.pdf$/i, '') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] }
+        const target = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
+        if (target.canceled || !target.filePath) return null
+        // A hidden, script-free window renders the document; nothing in it can run or reach the network.
+        const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, offscreen: true, partition: 'pdf-export' } })
+        try {
+          // Its own in-memory session, so blocking the network here never affects JARVIS itself.
+          printer.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_d, cb) => cb({ cancel: true }))
+          await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+          const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+          writeFileSync(target.filePath, pdf)
+          r.activity.log({ tool: 'export_pdf', args: { name: basename(target.filePath) }, status: 'ok', approvedBy: 'user', result: `Saved ${basename(target.filePath)}` })
+          return target.filePath
+        } finally {
+          printer.destroy()
+        }
+      },
       'app.openExternal': async (url) => {
         const u = new URL(url)
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())

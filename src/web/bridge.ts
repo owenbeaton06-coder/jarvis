@@ -67,6 +67,7 @@ export function webBridge(account: WebAccount): JarvisBridge {
       if (u.protocol === 'https:' || u.protocol === 'http:') window.open(u.toString(), '_blank', 'noopener,noreferrer')
     },
     'app.pickFile': () => Promise.reject(new Error('Choosing files from disk is available in the JARVIS Mac app.')),
+    'app.exportPdf': () => Promise.reject(new Error('Use the browser’s print dialog to save a PDF.')),
     'app.pickFolder': () => Promise.reject(new Error('Choosing folders is available in the JARVIS Mac app.')),
     'app.grantPath': () => Promise.reject(new Error('Local files are available in the JARVIS Mac app.'))
   }

@@ -66,6 +66,8 @@ export interface Settings {
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
   /** Override for the JARVIS account server ('' = the built-in one). Per device, never synced. */
   account: { serverUrl: string }
+  /** The morning briefing: when it is prepared and how it reaches you. */
+  briefing: { enabled: boolean; time: string; notify: boolean; voice: boolean }
 }
 
 export type ProviderState = 'unconfigured' | 'untested' | 'testing' | 'online' | 'error' | 'offline'
@@ -222,7 +224,17 @@ export interface Project {
   createdAt: string
   updatedAt: string
   openTasks: number
+  doneTasks: number
+  overdueTasks: number
   notes: number
+  dueAt: string | null
+  milestones: Milestone[]
+}
+
+export interface Milestone {
+  title: string
+  dueAt: string | null
+  done: boolean
 }
 
 /** A stored notification (shown in the notification list on every signed-in device). */
@@ -345,6 +357,8 @@ export interface Briefing {
   reminders: BriefingSection<Reminder[]>
   news: BriefingSection<NewsItem[]>
   notifications: BriefingSection<{ level: 'info' | 'warn' | 'critical'; text: string }[]>
+  /** Active projects that need attention: overdue work or a deadline in the next 14 days. */
+  projects?: BriefingSection<{ id: number; name: string; open: number; overdue: number; next: { title: string; dueAt: string } | null }[]>
 }
 
 export interface ActivityEntry {
@@ -362,6 +376,7 @@ export interface ConversationSummary {
   title: string
   createdAt: string
   updatedAt: string
+  bookmarked?: boolean
 }
 
 export interface ToolCallView {
@@ -515,6 +530,104 @@ export type MainEvent =
   | { type: 'chat-blocked'; reason: string }
   | { type: 'activity-line'; text: string | null }
   | { type: 'show-briefing' }
+  | { type: 'library-progress'; done: number; total: number }
   | { type: 'intel-progress'; reportId: number; text: string | null }
   | { type: 'service-status'; tts: ServiceStatus; stt: ServiceStatus }
   | { type: 'tts-generating'; active: boolean }
+
+// ---------------- core intelligence (timeline, profile, knowledge graph, projects) ----------------
+
+export type TimelineKind = 'conversation' | 'decision' | 'saved' | 'task-done' | 'deadline' | 'project' | 'research' | 'note'
+export interface TimelineItem {
+  key: string
+  kind: TimelineKind
+  title: string
+  detail: string | null
+  at: string
+  /** What opening the item does. */
+  ref: { type: 'conversation' | 'memory' | 'task' | 'project' | 'report' | 'note'; id: number }
+  projectId: number | null
+  bookmarked?: boolean
+  /** Where a search matched inside a conversation's messages. */
+  snippet?: string
+}
+export interface TimelineQuery {
+  q?: string
+  from?: string | null
+  to?: string | null
+  kinds?: TimelineKind[]
+  projectId?: number | null
+  bookmarkedOnly?: boolean
+}
+
+export interface ProfileView {
+  name: string
+  profile: Settings['profile']
+  /** Learned and saved memories by category, with their evidence (source and when). */
+  learned: { category: MemoryCategory; label: string; items: Memory[] }[]
+  /** Measured from the activity log (last 90 days), not guessed. */
+  toolsUsed: { tool: string; count: number }[]
+  /** Recent conversation topics (from conversation summaries). */
+  recentTopics: { title: string; at: string; conversationId: number }[]
+}
+
+export type GraphNodeType = 'project' | 'task' | 'note' | 'conversation' | 'memory' | 'person' | 'research'
+export interface GraphNode {
+  id: string
+  type: GraphNodeType
+  label: string
+  detail: string | null
+  ref: { type: 'conversation' | 'memory' | 'task' | 'project' | 'report' | 'note'; id: number }
+}
+export interface GraphEdge {
+  source: string
+  target: string
+  /** belongs: assigned to the project · learned-in: saved during that conversation · from: produced in that conversation · mentions: names the project explicitly */
+  kind: 'belongs' | 'learned-in' | 'from' | 'mentions'
+}
+
+export interface ProjectOverview {
+  project: Project
+  progress: { done: number; open: number; percent: number | null }
+  open: Task[]
+  recentlyDone: Task[]
+  overdue: Task[]
+  upcoming: { title: string; dueAt: string; kind: 'task' | 'milestone' | 'project' }[]
+  blockers: { title: string; reason: string }[]
+  missing: string[]
+  notes: { id: number; title: string }[]
+  decisions: { id: number; content: string; createdAt: string }[]
+  conversations: { id: number; title: string; at: string }[]
+  research: { id: number; title: string }[]
+}
+
+// ---------------- Second Brain (document index; Mac only) ----------------
+export interface LibraryStatus {
+  folders: string[]
+  files: number
+  unreadable: number
+  passages: number
+  embedded: number
+  duplicates: number
+  indexing: boolean
+  lastRun: string | null
+  lastError: string | null
+}
+export interface LibraryFile {
+  id: number
+  path: string
+  name: string
+  kind: string
+  size: number
+  mtime: string
+  folder: string
+}
+export interface LibraryHit {
+  fileId: number
+  path: string
+  name: string
+  kind: string
+  folder: string
+  score: number
+  passage: string
+}

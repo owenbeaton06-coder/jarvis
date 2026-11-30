@@ -33,6 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
@@ -110,6 +111,9 @@ interface State {
   inputFocusTick: number
   draft: string
   account: AccountStatus | null
+  workspace: WorkspaceId | null
+  workspaceProject: number | null
+  libraryProgress: { done: number; total: number } | null
   projects: Project[]
   notifications: JarvisNotification[]
 }
@@ -173,6 +177,9 @@ export const useStore = create<State>(() => ({
   inputFocusTick: 0,
   draft: '',
   account: null,
+  workspace: null,
+  workspaceProject: null,
+  libraryProgress: null,
   projects: [],
   notifications: []
 }))
@@ -185,6 +192,10 @@ export function toast(text: string, level: Toast['level'] = 'info'): void {
   const id = ++toastId
   set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, level, text }] }))
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === 'error' ? 9000 : 5000)
+}
+
+export function openWorkspace(w: WorkspaceId, projectId?: number): void {
+  set({ workspace: w, ...(projectId !== undefined ? { workspaceProject: projectId } : {}) })
 }
 
 export function openSettings(section: SettingsSection = 'providers'): void {
@@ -386,6 +397,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
+      break
+    case 'library-progress':
+      set({ libraryProgress: e.done >= e.total ? null : { done: e.done, total: e.total } })
       break
     case 'account-status':
       set({ account: e.status })

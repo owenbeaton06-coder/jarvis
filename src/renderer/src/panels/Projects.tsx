@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Check, ChevronDown, FolderKanban, Plus, Trash2 } from 'lucide-react'
 import type { Project, ProjectStatus } from '@shared/types'
 import { Empty } from '../components/Panel'
-import { load, toast, useStore } from '../state/store'
+import { load, openWorkspace, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 
 const STATUS: { id: ProjectStatus; label: string; tone: string }[] = [
@@ -88,8 +88,11 @@ function ProjectRow({ p, open, toggle }: { p: Project; open: boolean; toggle: ()
                 {x.label}
               </button>
             ))}
+            <button className="ml-auto text-[11.5px] text-accent hover:underline" onClick={() => openWorkspace('projects', p.id)}>
+              Full overview →
+            </button>
             <button
-              className="ml-auto text-muted hover:text-crimson"
+              className="text-muted hover:text-crimson"
               title="Delete project (its tasks and notes are kept)"
               onClick={() => confirm(`Delete “${p.name}”? Its tasks and notes are kept, just unassigned.`) && act(async () => (await call('projects.delete', p.id), await load.projects()))}
             >

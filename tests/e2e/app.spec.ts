@@ -205,6 +205,52 @@ test('voice settings: Fish Audio panel searches the real voice library and stays
   await page.keyboard.press('Escape')
 })
 
+test('workspaces: timeline with bookmarks, project intelligence, profile, knowledge graph and Second Brain', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const proj = (await call('projects.add', { name: 'Tickr', description: 'Stock app', dueAt: '2099-02-01' })) as { id: number }
+  await call('tasks.add', { title: 'Design onboarding', projectId: proj.id })
+  await call('notes.add', { title: 'Tickr research', body: 'competitors', projectId: proj.id })
+  const conv = (await call('chat.new')) as { conversationId: number }
+  await call('chat.renameConversation', conv.conversationId, 'Tickr strategy')
+  await call('chat.bookmark', conv.conversationId, true)
+  // A folder the user authorized, for the Second Brain.
+  const dir = mkdtempSync(join(tmpdir(), 'brain-e2e-'))
+  writeFileSync(join(dir, 'tickr-plan.md'), 'The Tickr launch plan: beta in February, public launch in April.')
+  await call('settings.update', { allowedFolders: [dir] })
+  expect(((await call('library.reindex')) as { files: number }).files).toBe(1)
+
+  await page.getByRole('button', { name: 'Workspaces' }).click()
+  await expect(page.getByRole('navigation', { name: 'Workspaces' })).toBeVisible()
+  await expect(page.getByText('Tickr strategy').first()).toBeVisible()
+  await page.getByRole('button', { name: /Bookmarked/ }).click()
+  await expect(page.getByText('Tickr strategy').first()).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Projects' }).click()
+  await expect(page.getByText('Project intelligence')).toBeVisible()
+  await expect(page.getByText('Design onboarding')).toBeVisible()
+  await page.getByPlaceholder('Add a milestone…').fill('Beta')
+  await page.getByPlaceholder('Add a milestone…').press('Enter')
+  await expect.poll(async () => ((await call('projects.list')) as { milestones: { title: string }[] }[])[0].milestones.map((m) => m.title)).toEqual(['Beta'])
+
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Profile' }).click()
+  await expect(page.getByText('What JARVIS calls you')).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Knowledge graph' }).click()
+  await expect(page.locator('canvas').last()).toBeVisible()
+  const graph = (await call('graph.get')) as { edges: { kind: string }[] }
+  expect(graph.edges.some((e) => e.kind === 'belongs')).toBe(true)
+
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Second Brain' }).click()
+  await page.getByPlaceholder(/Search your documents/).fill('when is the public launch?')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByText('tickr-plan.md', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('navigation', { name: 'Workspaces' })).toHaveCount(0)
+  // The assistant's own tool reaches the same index.
+  const tool = (await call('tools.list')) as { name: string }[]
+  expect(tool.map((t) => t.name)).toEqual(expect.arrayContaining(['library_search', 'project_overview']))
+})
+
 test.describe('upgrade migration', () => {
   for (const withKey of [false, true]) {
     test(`old defaults move to Groq + Fish ${withKey ? 'but a configured Anthropic provider is kept' : 'when no key was ever saved'}`, async () => {

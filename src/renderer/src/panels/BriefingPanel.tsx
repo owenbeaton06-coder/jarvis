@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion'
-import { AlertTriangle, Bell, CalendarDays, CheckSquare, CloudSun, Loader2, Newspaper, RefreshCw, X } from 'lucide-react'
+import { AlertTriangle, Bell, CalendarDays, CheckSquare, CloudSun, FolderKanban, Loader2, Newspaper, RefreshCw, X } from 'lucide-react'
+import { useState } from 'react'
 import type { BriefingSection } from '@shared/types'
-import { load, openSettings, useStore } from '../state/store'
+import { load, openSettings, send, updateSettings, useStore } from '../state/store'
 import { fmtTime, relDue } from '../lib/format'
 
 function Section<T>(props: { icon: React.ReactNode; title: string; s: BriefingSection<T>; render: (d: T) => React.ReactNode; empty: string; fix?: () => void }) {
@@ -144,6 +145,29 @@ export function BriefingPanel() {
                 </div>
               )}
             />
+            {b.projects && (
+              <div className="col-span-2">
+                <Section
+                  icon={<FolderKanban size={15} />}
+                  title="Projects needing attention"
+                  s={b.projects}
+                  empty="No project has overdue work or a deadline in the next two weeks."
+                  render={(ps) => (
+                    <div className="space-y-1">
+                      {ps.map((p) => (
+                        <div key={p.id} className="flex gap-3 text-[13px]">
+                          <span className="w-40 shrink-0 truncate text-ink">{p.name}</span>
+                          <span className="text-muted">
+                            {p.open} open{p.overdue ? <span className="text-amber"> · {p.overdue} overdue</span> : null}
+                            {p.next ? ` · next: ${p.next.title} (${new Date(p.next.dueAt).toLocaleDateString([], { month: 'short', day: 'numeric' })})` : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                />
+              </div>
+            )}
             <div className="col-span-2">
               <Section
                 icon={<Newspaper size={15} />}
@@ -164,7 +188,48 @@ export function BriefingPanel() {
             </div>
           </div>
         )}
+        {b && <FollowUpAndSchedule close={close} />}
       </motion.div>
+    </div>
+  )
+}
+
+/** Ask about the briefing in Comms, and choose when it arrives each morning. */
+function FollowUpAndSchedule({ close }: { close: () => void }) {
+  const s = useStore((x) => x.settings)
+  const [q, setQ] = useState('')
+  if (!s) return null
+  const sch = s.briefing
+  const web = window.jarvis.platform === 'web'
+  const patch = (p: Partial<typeof sch>) => void updateSettings({ briefing: { ...sch, ...p } })
+  return (
+    <div className="hud-panel mt-3 flex flex-wrap items-center gap-3 p-3">
+      <form
+        className="flex min-w-[280px] flex-1 gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!q.trim()) return
+          void send(`About my briefing: ${q.trim()}`)
+          setQ('')
+          close()
+        }}
+      >
+        <input className="hud-input flex-1 !py-1.5" placeholder="Ask a follow-up (e.g. “move my 3pm”, “more on the second headline”)…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="hud-btn primary">Ask</button>
+      </form>
+      <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={sch.enabled} onChange={(e) => patch({ enabled: e.target.checked })} /> Every morning at
+        </label>
+        <input type="time" className="hud-input !w-auto !py-1" value={sch.time} onChange={(e) => e.target.value && patch({ time: e.target.value })} />
+        <label className="flex items-center gap-1.5" title={web ? 'Delivered by the Mac app' : undefined}>
+          <input type="checkbox" checked={sch.notify} onChange={(e) => patch({ notify: e.target.checked })} /> notify
+        </label>
+        <label className="flex items-center gap-1.5" title={web ? 'Spoken by the Mac app' : undefined}>
+          <input type="checkbox" checked={sch.voice} onChange={(e) => patch({ voice: e.target.checked })} /> read aloud
+        </label>
+        {web && <span className="text-[12px] text-faint">Delivered on your Mac.</span>}
+      </div>
     </div>
   )
 }

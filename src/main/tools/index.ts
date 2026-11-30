@@ -9,7 +9,7 @@ import { emailTools } from './email'
 type Category = NonNullable<Tool['category']>
 const CATEGORY: Record<string, Category> = {
   memory_save: 'memory', memory_search: 'memory', memory_update: 'memory', memory_forget: 'memory',
-  tasks_list: 'productivity', tasks_add: 'productivity', tasks_update: 'productivity', tasks_complete: 'productivity', tasks_delete: 'productivity',
+  tasks_list: 'productivity', project_overview: 'productivity', tasks_add: 'productivity', tasks_update: 'productivity', tasks_complete: 'productivity', tasks_delete: 'productivity',
   notes_create: 'productivity', notes_search: 'productivity', notes_get: 'productivity', notes_update: 'productivity', notes_delete: 'productivity',
   gmail_priority: 'email', web_search: 'information', web_read: 'information', news_headlines: 'information', weather_get: 'information', daily_briefing: 'information',
   calendar_list: 'calendar', calendar_create: 'calendar', calendar_update: 'calendar', calendar_conflicts: 'calendar', reminders_list: 'calendar', reminders_create: 'calendar', reminders_complete: 'calendar',

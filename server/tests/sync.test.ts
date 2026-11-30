@@ -69,6 +69,18 @@ describe('sync between two devices through the hub', () => {
     expect(web.engine.pending()).toBe(0)
   })
 
+  it('carries bookmarks, project deadlines and milestones across', async () => {
+    const mac = device()
+    const web = device()
+    const c = mac.repos.conversations.create('Important call')
+    mac.repos.conversations.setBookmark(c.id, true)
+    mac.repos.projects.add({ name: 'Tickr', dueAt: '2027-03-01', milestones: [{ title: 'Beta', dueAt: '2027-01-15', done: false }] })
+    await mac.engine.sync()
+    await web.engine.sync()
+    expect(web.repos.conversations.list()[0]).toMatchObject({ title: 'Important call', bookmarked: true })
+    expect(web.repos.projects.list()[0]).toMatchObject({ dueAt: '2027-03-01', milestones: [{ title: 'Beta', dueAt: '2027-01-15', done: false }] })
+  })
+
   it('continues a conversation started on the other device', async () => {
     const mac = device()
     const web = device()

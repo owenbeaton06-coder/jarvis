@@ -18,11 +18,12 @@ export interface LocalDef {
 }
 
 export const LOCAL_DEFS: LocalDef[] = [
-  { entity: 'project', table: 'projects', columns: { name: 'name', description: 'description', status: 'status', color: 'color', createdAt: 'created_at', updatedAt: 'updated_at' } },
+  { entity: 'project', table: 'projects', columns: { name: 'name', description: 'description', status: 'status', color: 'color', createdAt: 'created_at', updatedAt: 'updated_at', dueAt: 'due_at', milestones: 'milestones' } },
   {
     entity: 'conversation',
     table: 'conversations',
-    columns: { title: 'title', summary: 'summary', summarizedThrough: 'summarized_through', extractedThrough: 'extracted_through', createdAt: 'created_at', updatedAt: 'updated_at' },
+    columns: { title: 'title', summary: 'summary', summarizedThrough: 'summarized_through', extractedThrough: 'extracted_through', createdAt: 'created_at', updatedAt: 'updated_at', bookmarked: 'bookmarked' },
+    bools: ['bookmarked'],
     pointerNone: { summarizedThrough: 0, extractedThrough: 0 }
   },
   { entity: 'message', table: 'messages', columns: { conversationId: 'conversation_id', role: 'role', text: 'text', content: 'content', meta: 'meta', createdAt: 'created_at' }, required: ['conversationId'] },

@@ -28,6 +28,8 @@ export interface ToolServices {
   homeDir: string
   /** Hybrid long-term memory. */
   memory: MemoryService
+  /** Second Brain document index (Mac only). */
+  library?: import('../library').LibraryService
 }
 
 export interface ToolContext extends ToolServices {

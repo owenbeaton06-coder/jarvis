@@ -27,7 +27,7 @@ import { DEFAULT_PLANS, type Entitlements } from './plans'
 /** Tools that act only on the user's own synced data or the public web. */
 export const WEB_TOOLS = new Set([
   'memory_save', 'memory_search', 'memory_update', 'memory_forget',
-  'tasks_list', 'tasks_add', 'tasks_update', 'tasks_complete', 'tasks_delete',
+  'tasks_list', 'tasks_add', 'tasks_update', 'tasks_complete', 'tasks_delete', 'project_overview', 'library_search',
   'notes_create', 'notes_search', 'notes_get', 'notes_update', 'notes_delete',
   'web_search', 'web_read', 'news_headlines', 'weather_get', 'daily_briefing'
 ])
@@ -355,6 +355,6 @@ export function sharedPatch(patch: Partial<Settings>): Partial<Settings> {
 function macOnlyLabel(method: string): string {
   const area = method.split('.')[0]
   return (
-    { voice: 'Voice', system: 'System status', calendar: 'The calendar', reminders: 'Reminders', mail: 'Gmail', google: 'Google', app: 'That', integrations: 'macOS integration', diagnostics: 'Diagnostics' }[area] ?? 'That'
+    { library: 'The Second Brain document index', voice: 'Voice', system: 'System status', calendar: 'The calendar', reminders: 'Reminders', mail: 'Gmail', google: 'Google', app: 'That', integrations: 'macOS integration', diagnostics: 'Diagnostics' }[area] ?? 'That'
   )
 }

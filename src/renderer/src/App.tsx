@@ -12,6 +12,7 @@ import { Comms } from './panels/Comms'
 import { BriefingPanel } from './panels/BriefingPanel'
 import { MailPanel } from './panels/MailPanel'
 import { Settings } from './settings/Settings'
+import { Workspaces } from './workspaces/Workspaces'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
 import { startCapture, stopCapture } from './audio/capture'
@@ -90,7 +91,8 @@ export function App() {
       }
       if (e.key === 'Escape') {
         const st = useStore.getState()
-        if (st.settingsOpen) useStore.setState({ settingsOpen: false })
+        if (st.workspace) useStore.setState({ workspace: null })
+        else if (st.settingsOpen) useStore.setState({ settingsOpen: false })
         else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
         else if (st.mailOpen) useStore.setState({ mailOpen: false })
         else void call('chat.cancel')
@@ -185,6 +187,7 @@ export function App() {
       )}
       <BriefingPanel />
       <MailPanel />
+      <Workspaces />
       <Settings />
       <Toasts />
     </div>

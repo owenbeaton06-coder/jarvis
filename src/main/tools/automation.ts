@@ -27,6 +27,43 @@ const KIND: Record<string, string> = {
 
 export const automationTools: Tool[] = [
   defineTool({
+    name: 'library_search',
+    description:
+      'Search the user\'s Second Brain: the documents in their authorized folders (PDF, Word, text, code, notes files), by meaning and keywords. scope "everything" also searches notes, memories, projects, tasks, past conversations and research — use it for "find everything about X". Returns passages with file paths; read a file with file_read for more. Cite file names.',
+    schema: z.object({ query: z.string().min(1), scope: z.enum(['documents', 'everything']).default('documents'), limit: z.number().int().min(1).max(15).default(8) }),
+    risk: 'safe',
+    category: 'files',
+    describe: (i) => ({ title: 'Search Second Brain', detail: `${i.query}${i.scope === 'everything' ? ' (everything)' : ''}` }),
+    run: async (i, ctx) => {
+      const lib = ctx.library
+      const parts: string[] = []
+      if (lib) {
+        const st = lib.status()
+        if (!st.folders.length) parts.push('DOCUMENTS: no folders are authorized yet (Settings → System → Desktop access, or the Library workspace).')
+        else {
+          const hits = await lib.search(i.query, i.limit)
+          parts.push(hits.length ? `DOCUMENTS (${st.files} indexed):\n${hits.map((h, n) => `[${n + 1}] ${h.name} — ${h.path}\n${h.passage}`).join('\n\n')}` : `DOCUMENTS: nothing relevant in ${st.files} indexed files.`)
+        }
+      } else parts.push('DOCUMENTS: the document index is only available in the JARVIS Mac app.')
+      if (i.scope === 'everything') {
+        const r = ctx.repos
+        const q = i.query.toLowerCase()
+        const notes = r.notes.search(i.query, 8)
+        const mem = (await ctx.memory.recall(i.query, { limit: 8, episodes: 4, touch: false }))
+        const projects = r.projects.list(true).filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q) || q.includes(p.name.toLowerCase()))
+        const tasks = r.tasks.search(i.query, 10)
+        const reports = r.reports.list(200).filter((x) => x.status === 'done' && `${x.title} ${x.query}`.toLowerCase().includes(q)).slice(0, 5)
+        if (projects.length) parts.push(`PROJECTS:\n${projects.map((p) => `- ${p.name} (${p.status}; ${p.openTasks} open tasks)${p.description ? `: ${p.description}` : ''}`).join('\n')}`)
+        if (tasks.length) parts.push(`TASKS:\n${tasks.map((t) => `- ${t.title}${t.completedAt ? ' (done)' : t.dueAt ? ` (due ${t.dueAt})` : ''}`).join('\n')}`)
+        if (notes.length) parts.push(`NOTES:\n${notes.map((n) => `- ${n.title}: ${n.body.slice(0, 200)}`).join('\n')}`)
+        if (mem.memories.length) parts.push(`MEMORIES:\n${mem.memories.map((m) => `- ${m.content}`).join('\n')}`)
+        if (mem.episodes?.length) parts.push(`PAST CONVERSATIONS:\n${mem.episodes.map((e) => `- ${e.title}: ${e.summary.slice(0, 200)}`).join('\n')}`)
+        if (reports.length) parts.push(`RESEARCH:\n${reports.map((x) => `- ${x.title}`).join('\n')}`)
+      }
+      return { text: parts.join('\n\n'), summary: `Second Brain: “${i.query}”` }
+    }
+  }),
+  defineTool({
     name: 'file_search',
     description:
       'Search the user\'s files with Spotlight by name and content (e.g. "the Q3 budget spreadsheet"). Searches inside allowed folders without asking; searching the whole home folder asks first. Returns paths, newest first.',

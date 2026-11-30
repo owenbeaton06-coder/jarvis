@@ -36,6 +36,17 @@ import type {
   Task,
   VoiceStatus,
   Weather,
+  TimelineItem,
+  TimelineQuery,
+  ProfileView,
+  GraphNode,
+  GraphEdge,
+  ProjectOverview,
+  MemoryCategory,
+  Milestone,
+  LibraryStatus,
+  LibraryHit,
+  LibraryFile,
   AccountStatus,
   AccountDetails,
   BillingStatus,
@@ -171,9 +182,21 @@ export interface Rpc {
   'billing.checkout': (plan: 'plus' | 'pro' | 'ultra') => { url: string }
   'billing.portal': () => { url: string }
 
+  'timeline.list': (q?: TimelineQuery) => { items: TimelineItem[]; upcoming: TimelineItem[] }
+  'chat.bookmark': (conversationId: number, on: boolean) => void
+  'profile.get': () => ProfileView
+  'profile.reset': (categories: MemoryCategory[]) => number
+  'graph.get': () => { nodes: GraphNode[]; edges: GraphEdge[] }
+  'projects.overview': (id: number) => ProjectOverview
+  'library.status': () => LibraryStatus
+  'library.reindex': () => LibraryStatus
+  'library.search': (q: string) => LibraryHit[]
+  'library.duplicates': () => LibraryFile[][]
+  'library.open': (fileId: number) => void
+  'library.reveal': (fileId: number) => void
   'projects.list': (includeArchived?: boolean) => Project[]
-  'projects.add': (p: { name: string; description?: string; status?: ProjectStatus; color?: string }) => Project
-  'projects.update': (id: number, patch: { name?: string; description?: string; status?: ProjectStatus; color?: string }) => Project | null
+  'projects.add': (p: { name: string; description?: string; status?: ProjectStatus; color?: string; dueAt?: string | null; milestones?: Milestone[] }) => Project
+  'projects.update': (id: number, patch: { name?: string; description?: string; status?: ProjectStatus; color?: string; dueAt?: string | null; milestones?: Milestone[] }) => Project | null
   'projects.delete': (id: number) => boolean
   'notifications.list': () => JarvisNotification[]
   'notifications.markRead': (id?: number | null) => void
@@ -209,6 +232,8 @@ export interface Rpc {
 
   'app.pickFolder': () => string | null
   'app.pickFile': () => string | null
+  /** Print the given standalone HTML to a PDF and save it where the user chooses; returns the path (null if cancelled). */
+  'app.exportPdf': (html: string, suggestedName: string) => string | null
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
   'app.grantPath': (path: string) => string
@@ -225,11 +250,13 @@ export const RPC_METHODS: RpcMethod[] = [
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount', 'billing.status', 'billing.checkout', 'billing.portal',
+  'timeline.list', 'chat.bookmark', 'profile.get', 'profile.reset', 'graph.get', 'projects.overview',
+  'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
-  'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
+  'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
 ]
 
 export interface JarvisBridge {

@@ -1,5 +1,6 @@
 // Memory, tasks and notes: JARVIS's own data, stored in SQLite.
 import { z } from 'zod'
+import { overviewText, projectOverview } from '../core/intelligence'
 import { defineTool, type Tool } from './registry'
 import type { Task } from '@shared/types'
 
@@ -116,6 +117,19 @@ export const coreTools: Tool[] = [
       return t.length
         ? t.slice(0, 50).map((x) => fmtTask(x) + (x.projectId ? ` · project ${pname(x.projectId)}` : '')).join('\n') + projectLine
         : `No matching tasks. Lists in use: ${ctx.repos.tasks.lists().join(', ') || 'Inbox'}.${projectLine}`
+    }
+  }),
+  defineTool({
+    name: 'project_overview',
+    description:
+      "Everything known about one project: progress, open and recently completed tasks, overdue items, milestones and deadlines, likely blockers, missing information, related decisions from memory, related conversations, notes and research. Use it to answer \"what's left\", \"summarize our progress\" or \"what should I work on next\" — then reason from the data (say so if something is unknown).",
+    schema: z.object({ project: z.string().min(1).describe('project name (case-insensitive)') }),
+    risk: 'safe',
+    describe: (i) => ({ title: 'Project overview', detail: i.project }),
+    run: async (i, ctx) => {
+      const p = ctx.repos.projects.byName(i.project) ?? ctx.repos.projects.list(true).find((x) => x.name.toLowerCase().includes(i.project.toLowerCase()))
+      if (!p) return `No project called “${i.project}”. Projects: ${ctx.repos.projects.list(true).map((x) => x.name).join(', ') || 'none yet'}.`
+      return { text: overviewText(projectOverview(ctx.repos, p)), summary: `Overview of ${p.name}` }
     }
   }),
   defineTool({

@@ -2,14 +2,15 @@
 // wake word, system monitor, macOS calendar, command mode) are not shown. Wide screens get the
 // HUD layout; phones get one panel at a time with a tab bar.
 import { useEffect, useState } from 'react'
-import { BookOpen, Brain, Cloud, CloudOff, CircleDot, LayoutGrid, MessageSquare, Newspaper, Settings as Gear } from 'lucide-react'
+import { BookOpen, Brain, Cloud, CloudOff, CircleDot, LayoutDashboard, LayoutGrid, MessageSquare, Newspaper, Settings as Gear } from 'lucide-react'
 import { Toasts } from './components/Toasts'
 import { ClockWeather } from './panels/ClockWeather'
 import { IntelCentre } from './panels/IntelCentre'
 import { Comms } from './panels/Comms'
 import { BriefingPanel } from './panels/BriefingPanel'
 import { Settings } from './settings/Settings'
-import { handleEvent, load, openSettings, toast, useStore } from './state/store'
+import { Workspaces } from './workspaces/Workspaces'
+import { handleEvent, load, openSettings, openWorkspace, toast, useStore } from './state/store'
 import { errText } from './lib/rpc'
 import { providerChip } from './lib/status'
 import { WebCore } from './panels/WebCore'
@@ -55,7 +56,8 @@ export function WebApp() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         const st = useStore.getState()
-        if (st.settingsOpen) useStore.setState({ settingsOpen: false })
+        if (st.workspace) useStore.setState({ workspace: null })
+        else if (st.settingsOpen) useStore.setState({ settingsOpen: false })
         else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
       }
     }
@@ -97,6 +99,7 @@ export function WebApp() {
         ))}
       </nav>
       <BriefingPanel />
+      <Workspaces />
       <Settings />
       <Toasts />
     </div>
@@ -144,6 +147,9 @@ function WebTopBar() {
         <button onClick={() => openSettings('account')} title={connected ? `Connected · ${account?.email}` : 'Reconnecting…'} className="flex h-7 items-center gap-1.5 rounded-sm border px-2 font-display text-[9px] tracking-[0.16em] uppercase" style={{ color: connected ? 'var(--accent)' : 'var(--color-amber)', borderColor: connected ? 'rgba(var(--accent-rgb),0.38)' : 'rgba(255,181,71,0.4)' }}>
           {connected ? <Cloud size={12} /> : <CloudOff size={12} />}
           <span className="hidden max-w-[180px] truncate sm:inline">{account?.name || account?.email || 'Account'}</span>
+        </button>
+        <button onClick={() => openWorkspace('timeline')} className="rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Workspaces: timeline, projects, profile, knowledge graph" aria-label="Workspaces">
+          <LayoutDashboard size={16} />
         </button>
         <button onClick={() => openSettings('account')} className="rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Settings">
           <Gear size={16} />

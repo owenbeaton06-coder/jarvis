@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, ChevronDown, Download, ExternalLink, FileText, Loader2, NotebookPen, Pencil, Play, Plus, Save, Search, Square, Trash2, X } from 'lucide-react'
 import type { DeckTab } from '../state/store'
 import type { Episode, Memory, Note, Priority, Report, ReportKind, Task } from '@shared/types'
 import { Empty, Panel } from '../components/Panel'
-import { load, toast, useStore } from '../state/store'
+import { load, send, toast, useStore } from '../state/store'
+import { exportReportPdf } from '../lib/exportPdf'
 import { call, errText } from '../lib/rpc'
 import { fmtDay, fmtTime, relDue } from '../lib/format'
 import { Projects } from './Projects'
@@ -539,6 +540,8 @@ function Intel() {
   const [query, setQuery] = useState('')
   const [doc, setDoc] = useState<string | null>(null)
   const [open, setOpen] = useState<Report | null>(null)
+  const [followUp, setFollowUp] = useState('')
+  const reportBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (requested) {
       setKind(requested)
@@ -582,6 +585,19 @@ function Intel() {
               <button className="hud-btn" onClick={() => (navigator.clipboard.writeText(open.body), toast('Copied.'))}>
                 Copy
               </button>
+              <button
+                className="hud-btn"
+                onClick={async () => {
+                  try {
+                    const path = await exportReportPdf(open, reportBody.current)
+                    if (path) toast(`Saved ${path.split('/').pop()}`)
+                  } catch (e) {
+                    toast(errText(e), 'error')
+                  }
+                }}
+              >
+                <Download size={12} className="mr-1 inline" /> PDF
+              </button>
             </>
           )}
         </Toolbar>
@@ -598,7 +614,7 @@ function Intel() {
           {open.status === 'error' && <div className="banner critical rounded-sm px-3 py-2 text-[13px]">{open.error}</div>}
           {open.status === 'done' && (
             <>
-              <div className="md text-[14px] leading-relaxed">
+              <div ref={reportBody} className="md text-[14px] leading-relaxed">
                 <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>
                   {open.body.replace(/\[(\d{1,2})\](?!\()/g, (m, n) => (open.citations[Number(n) - 1] ? `[[${n}]](${open.citations[Number(n) - 1].url})` : m))}
                 </ReactMarkdown>
@@ -615,6 +631,21 @@ function Intel() {
                   ))}
                 </div>
               )}
+              <form
+                className="mt-4 flex gap-1.5 border-t border-white/5 pt-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const q = followUp.trim()
+                  if (!q) return
+                  // Follow-ups go to the main conversation with the report as context.
+                  void send(`About my research report “${open.title}”:\n\n${open.body.slice(0, 6000)}\n\nFollow-up question: ${q}`)
+                  setFollowUp('')
+                  toast('Asked in Comms.')
+                }}
+              >
+                <input className="hud-input flex-1 !py-1.5" placeholder="Ask a follow-up about this report…" value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
+                <button className="hud-btn primary">Ask</button>
+              </form>
             </>
           )}
         </div>

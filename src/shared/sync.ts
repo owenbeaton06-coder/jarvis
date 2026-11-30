@@ -27,7 +27,7 @@ export const APPLY_ORDER: SyncEntity[] = ['setting', 'project', 'conversation', 
  * wake word, hotkey, launch at login, folders, scripts and tool permissions (a web session must
  * never be able to loosen what the Mac may run without asking), and local endpoints.
  */
-export const SHARED_SETTINGS = ['userName', 'provider', 'anthropicModel', 'utilityModel', 'effort', 'groqModel', 'groqUtilityModel', 'openaiModel', 'location', 'newsFeeds', 'appearance', 'notifications', 'memory', 'profile'] as const
+export const SHARED_SETTINGS = ['userName', 'provider', 'anthropicModel', 'utilityModel', 'effort', 'groqModel', 'groqUtilityModel', 'openaiModel', 'location', 'newsFeeds', 'appearance', 'notifications', 'memory', 'profile', 'briefing'] as const
 export const SHARED_VOICE = ['tts', 'macVoice', 'openaiVoice', 'elevenVoiceId', 'rate', 'autoSpeak', 'speakResponses', 'continuous', 'stt', 'groqSttModel', 'fish'] as const
 
 /** Keys that follow the account. OAuth tokens and the Google client secret stay on the device that created them. */
@@ -41,8 +41,9 @@ const ptr = z.string().max(80).nullable()
 
 /** Validation for every record coming off the wire (server on push, devices on pull). */
 export const RECORD_SCHEMAS: Record<SyncEntity, z.ZodType<Record<string, unknown>>> = {
-  project: z.object({ name: str(200), description: str(20_000), status: z.enum(['active', 'paused', 'done', 'archived']), color: str(20), createdAt: ts, updatedAt: ts }),
-  conversation: z.object({ title: str(300), summary: opt(60_000), summarizedThrough: ptr, extractedThrough: ptr, createdAt: ts, updatedAt: ts }),
+  // Fields added later are optional so records from older app versions still validate.
+  project: z.object({ name: str(200), description: str(20_000), status: z.enum(['active', 'paused', 'done', 'archived']), color: str(20), createdAt: ts, updatedAt: ts, dueAt: z.string().max(40).nullable().optional(), milestones: str(20_000).optional() }),
+  conversation: z.object({ title: str(300), summary: opt(60_000), summarizedThrough: ptr, extractedThrough: ptr, createdAt: ts, updatedAt: ts, bookmarked: z.boolean().optional() }),
   message: z.object({ conversationId: z.string().max(80), role: z.enum(['user', 'assistant']), text: str(400_000), content: str(1_500_000), meta: opt(200_000), createdAt: ts }),
   memory: z.object({ content: str(4000), category: str(40), source: z.enum(['user', 'extracted', 'manual']), conversationId: ptr, status: z.enum(['active', 'pending']), importance: z.number().int().min(1).max(3), sensitive: z.boolean(), expiresAt: z.string().max(40).nullable(), createdAt: ts, updatedAt: ts }),
   episode: z.object({ conversationId: z.string().max(80), title: str(300), summary: str(20_000), startedAt: ts, updatedAt: ts }),

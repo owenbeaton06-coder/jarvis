@@ -18,8 +18,10 @@ export function LoginGate({ children }: { children: ReactNode }) {
   if (!account) return <div className="backdrop h-full" />
   if (!locked) return <>{children}</>
   return (
-    <div className="backdrop drag flex h-full items-center justify-center overflow-y-auto p-6">
-      <div className="hud-panel no-drag selectable w-full max-w-[520px] p-7">
+    <div className="backdrop relative flex h-full items-center justify-center overflow-y-auto p-6">
+      {/* Only this strip moves the window: a drag region swallows real mouse clicks on macOS. */}
+      <div className="drag fixed inset-x-0 top-0 h-10" />
+      <div className="hud-panel selectable w-full max-w-[520px] p-7">
         <h1 className="mb-1 text-center font-display text-[20px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
         <p className="mb-6 text-center text-[13.5px] text-muted">Sign in to your JARVIS account to continue.</p>
         {account.signedIn && account.accountChoice ? (

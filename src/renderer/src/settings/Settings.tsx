@@ -7,6 +7,7 @@ import { call, errText } from '../lib/rpc'
 import { listMicrophones } from '../audio/capture'
 import { providerChip } from '../lib/status'
 import { DiagnosticsSection } from './Diagnostics'
+import { MacAccessCard } from '../components/MacAccessCard'
 import { AccountSection, isWeb } from './Account'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
@@ -623,14 +624,6 @@ function System({ s }: { s: S }) {
       toast(errText(e), 'error')
     }
   }
-  const request = async () => {
-    try {
-      useStore.setState({ integrations: await call('integrations.requestCalendarAccess') })
-      void load.calendar()
-    } catch (e) {
-      toast(errText(e), 'error')
-    }
-  }
   const n = s.notifications
   return (
     <>
@@ -640,26 +633,10 @@ function System({ s }: { s: S }) {
       <Row label="Web research" hint="Tavily powers search, research, news and page reading.">
         <SecretField name="tavily" placeholder="tvly-…" help={<>Free tier (1,000 searches/month) at {ext('https://app.tavily.com', 'app.tavily.com')}.</>} />
       </Row>
-      <Row label="Calendar & Reminders" hint="macOS Calendar — any iCloud, Google or Exchange account added in System Settings → Internet Accounts is included.">
-        <div className="text-[14px]">
-          Calendar <b className={integ?.calendar === 'granted' ? 'text-ok' : 'text-amber'}>{integ?.calendar ?? '…'}</b> · Reminders <b className={integ?.reminders === 'granted' ? 'text-ok' : 'text-amber'}>{integ?.reminders ?? '…'}</b>
-        </div>
-        <div className="mt-2 flex gap-2">
-          {(integ?.calendar === 'unknown' || integ?.reminders === 'unknown') && (
-            <button className="hud-btn primary" onClick={request}>
-              Request access
-            </button>
-          )}
-          {(integ?.calendar === 'denied' || integ?.reminders === 'denied') && (
-            <>
-              <button className="hud-btn" onClick={() => call('app.openPrivacy', 'calendars')}>
-                Calendar privacy settings
-              </button>
-              <button className="hud-btn" onClick={() => call('app.openPrivacy', 'reminders')}>
-                Reminders privacy settings
-              </button>
-            </>
-          )}
+      <Row label="Apple Calendar & Reminders" hint="Native macOS Calendar and Reminders (any iCloud, Google or Exchange account added in System Settings → Internet Accounts). Separate from the Google Calendar connection below.">
+        <div className="grid gap-2 xl:grid-cols-2">
+          <MacAccessCard which="calendar" />
+          <MacAccessCard which="reminders" />
         </div>
       </Row>
       <Row label="Location" hint="For weather and local time (Open-Meteo, no key).">

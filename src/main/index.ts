@@ -127,6 +127,18 @@ app.on('second-instance', (_e, argv) => {
     void jarvis?.askToFile((ask || askExtract)!, { extract: !!askExtract }).then((f) => console.log(`[jarvis] ask result written to ${f}`))
     return
   }
+  // `--calendar-access` / `--calendar-check`: ask the running JARVIS (launched normally, so macOS
+  // attributes the request to JARVIS) to request or verify Apple Calendar access; result in calendar-access.json.
+  if (argv.includes('--calendar-selftest')) {
+    const j = jarvis
+    if (j) void j.calendarSelfTest().then((r) => j.writeResult('calendar-selftest.json', r))
+    return
+  }
+  if (argv.includes('--calendar-access') || argv.includes('--calendar-check')) {
+    const j = jarvis
+    if (j) void (argv.includes('--calendar-access') ? j.requestMacAccess() : j.integrationStatus()).then((r) => j.writeResult('calendar-access.json', r))
+    return
+  }
   if (argv.includes('--diagnose')) {
     void jarvis?.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
     return

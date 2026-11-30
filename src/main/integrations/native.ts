@@ -11,7 +11,7 @@ export interface EventPatch {
   notes?: string
 }
 
-type Access = 'granted' | 'denied' | 'unknown' | 'write-only'
+type Access = 'granted' | 'denied' | 'restricted' | 'unknown' | 'write-only'
 
 export class NativeBridge {
   constructor(
@@ -44,8 +44,13 @@ export class NativeBridge {
   access(): Promise<{ calendar: Access; reminders: Access }> {
     return this.call('access')
   }
-  requestAccess(): Promise<{ calendar: Access; reminders: Access }> {
-    return this.call('request-access', {}, 180000)
+  /** Shows macOS's own permission prompt (only if macOS has not decided yet) and waits for the answer. */
+  requestAccess(which?: 'calendar' | 'reminders'): Promise<{ calendar: Access; reminders: Access; prompted: string[]; errors: Record<string, string> }> {
+    return this.call('request-access', which ? { which } : {}, 180000)
+  }
+  /** Reads calendars and the next 7 days of events: proof that access works, not just that it is recorded. */
+  verify(): Promise<{ calendar: Access; reminders: Access; calendars?: number; writableCalendars?: number; events7d?: number; defaultCalendar?: string | null; reminderLists?: number }> {
+    return this.call('verify', {}, 30000)
   }
   calendars(): Promise<{ eventCalendars: { title: string; source: string }[]; defaultEventCalendar: string; reminderLists: { title: string }[] }> {
     return this.call('calendars')
@@ -58,6 +63,9 @@ export class NativeBridge {
   }
   async updateEvent(id: string, patch: EventPatch): Promise<CalendarEvent> {
     return (await this.call<{ event: CalendarEvent }>('update-event', { id, ...patch })).event
+  }
+  async deleteEvent(id: string): Promise<void> {
+    await this.call('delete-event', { id })
   }
   async reminders(includeCompleted = false): Promise<Reminder[]> {
     return (await this.call<{ reminders: Reminder[] }>('reminders', { includeCompleted })).reminders

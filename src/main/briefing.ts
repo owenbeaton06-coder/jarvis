@@ -26,7 +26,14 @@ export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; 
     if (deps.offMac) throw new Error(deps.offMac)
     if (!native.available) throw new Error('The macOS helper is not installed.')
     const st = calendarAccess?.[which]
-    if (st !== 'granted') throw new Error(st === 'denied' ? `${which === 'calendar' ? 'Calendar' : 'Reminders'} access is denied in System Settings → Privacy & Security.` : `${which === 'calendar' ? 'Calendar' : 'Reminders'} access hasn't been granted yet (Agenda panel → Grant access).`)
+    const name = which === 'calendar' ? 'Apple Calendar' : 'Apple Reminders'
+    if (st !== 'granted')
+      throw new Error(
+        st === 'denied' ? `${name} access is turned off for JARVIS in System Settings → Privacy & Security.`
+        : st === 'restricted' ? `${name} access is restricted on this Mac (Screen Time or a management profile).`
+        : st === 'write-only' ? `${name} access is add-only; allow Full Access in System Settings to read it.`
+        : `${name} isn't connected yet (Settings → System, or the Agenda panel).`
+      )
   }
 
   const [weather, events, reminders, news, sys] = await Promise.all([

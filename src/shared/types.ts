@@ -470,9 +470,16 @@ export interface VoiceStatus {
   error: string | null
 }
 
+/** macOS privacy state as EventKit reports it ('unknown' = never asked; 'unavailable' = no helper / not macOS). */
+export type MacAccess = 'granted' | 'write-only' | 'denied' | 'restricted' | 'unknown' | 'unavailable'
+
 export interface IntegrationStatus {
-  calendar: 'granted' | 'denied' | 'unknown' | 'unavailable'
-  reminders: 'granted' | 'denied' | 'unknown' | 'unavailable'
+  calendar: MacAccess
+  reminders: MacAccess
+  /** Present when Calendar access is granted: the result of actually reading calendars and events. */
+  calendarCheck?: { ok: boolean; calendars: number; writable: number; events7d: number; defaultCalendar: string | null; error: string | null } | null
+  /** Why the last permission request did not produce an answer (rare: macOS refused to ask). */
+  requestError?: string | null
   wakeWord: 'ready' | 'missing-model' | 'error'
   stt: 'ready' | 'missing-model' | 'error'
 }

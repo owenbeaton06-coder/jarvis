@@ -199,7 +199,19 @@ The Mac app and the website are two interfaces to one JARVIS.
 
 **Setup.** See [server/README.md](server/README.md): create a Supabase project, deploy the server, then open Settings → Account on the Mac. The design is in [docs/WEB_PLATFORM.md](docs/WEB_PLATFORM.md).
 
-## Operating modes
+## Apple Calendar and Reminders permissions
+
+JARVIS reaches Apple Calendar and Reminders through Apple's EventKit, via its signed helper. It asks for **Full Access** (`requestFullAccessToEvents`), because it reads your schedule as well as adding and editing events.
+
+**Connecting.** Go to Settings → System, or the Agenda panel, and click **Connect Apple Calendar**. JARVIS explains what will happen, then macOS shows its own prompt. "Connected" appears only after JARVIS has actually read your calendars.
+
+**If you denied access.** Use **Open System Settings**, go to Privacy & Security → Calendars, and switch JARVIS on. When you come back to JARVIS it checks again automatically. macOS will not show its prompt a second time.
+
+**Keeping permission across rebuilds.** macOS remembers permission per app identity. Unsigned builds get a new identity every time they're built, so permission resets. Run `scripts/setup-signing.sh` once: it creates a local signing certificate, and every build after that keeps its permission. A Developer ID-signed release does the same for everyone.
+
+**Starting JARVIS from a terminal or code editor.** macOS then asks on behalf of that app, which has no calendar permission, so no prompt appears. Open JARVIS from Applications or the Dock instead. JARVIS detects this case and says so.
+
+
 
 The selector at the top switches the whole interface:
 

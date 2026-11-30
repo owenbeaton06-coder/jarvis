@@ -5,6 +5,7 @@ import { conflictIds } from '@shared/calendar'
 import { Empty, Panel } from '../components/Panel'
 import { load, openSettings, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
+import { MacAccessCard } from '../components/MacAccessCard'
 import { fmtTime, relDue } from '../lib/format'
 
 export function Agenda() {
@@ -22,7 +23,7 @@ export function Agenda() {
   const tasks = useStore((s) => s.tasks)
   const [range, setRange] = useState<'soon' | 'week'>('soon')
   const [week, setWeek] = useState<CalendarEvent[] | null>(null)
-  const connected = !!integ && (googleOn || (integ.calendar === 'granted' && source !== 'google'))
+  const connected = !!integ && (googleOn || (integ.calendar === 'granted' && !!integ.calendarCheck?.ok && source !== 'google'))
   useEffect(() => {
     if (range !== 'week' || !connected) return
     void call('calendar.upcoming', 7)
@@ -31,18 +32,6 @@ export function Agenda() {
   }, [range, connected, events])
   const clashing = useMemo(() => conflictIds(range === 'week' ? (week ?? []) : events), [range, week, events])
 
-  const grant = async () => {
-    try {
-      const st = await call('integrations.requestCalendarAccess')
-      if (st.calendar === 'unknown') {
-        toast('macOS did not show a Calendar permission prompt. Open System Settings → Privacy & Security → Calendars and enable JARVIS, or connect Google Calendar instead.', 'warn')
-        void call('app.openPrivacy', 'calendars')
-      } else if (st.calendar === 'denied') toast('Calendar access is denied for JARVIS in System Settings.', 'warn')
-    } catch (e) {
-      toast(errText(e), 'error')
-    }
-    await load.calendar()
-  }
   const connectGoogle = async () => {
     if (!gcal?.clientConfigured) return openSettings('system')
     try {
@@ -63,31 +52,16 @@ export function Agenda() {
         Google Calendar is selected but not connected{gcal?.message && gcal.state !== 'disconnected' ? `: ${gcal.message}` : '.'}
       </Empty>
     )
-  else if (integ.calendar === 'unavailable') body = <Empty>The macOS helper is missing. Run <code className="data">npm run build:native</code>.</Empty>
-  else if (integ.calendar !== 'granted')
+  else if (integ.calendar !== 'granted' || !integ.calendarCheck?.ok)
     body = (
-      <Empty
-        action={
-          <div className="flex flex-col gap-1.5">
-            <button className="hud-btn primary" onClick={connectGoogle}>
-              Connect Google Calendar
-            </button>
-            {integ.calendar === 'unknown' ? (
-              <button className="hud-btn" onClick={grant}>
-                Use macOS Calendar
-              </button>
-            ) : (
-              <button className="hud-btn" onClick={() => call('app.openPrivacy', 'calendars')}>
-                Enable macOS Calendar access
-              </button>
-            )}
-          </div>
-        }
-      >
-        {integ.calendar === 'denied' ? 'macOS Calendar access was denied in System Settings.' : 'Connect a calendar to see your schedule.'}
-      </Empty>
+      <div className="space-y-2">
+        <MacAccessCard which="calendar" compact />
+        <button className="hud-btn w-full" onClick={connectGoogle}>
+          Or connect Google Calendar
+        </button>
+      </div>
     )
-  if (body === null || (integ && integ.calendar === 'granted' && !googleOn && source !== 'google'))
+  if (body === null || (integ && integ.calendar === 'granted' && integ.calendarCheck?.ok && !googleOn && source !== 'google'))
     body = (
       <div className="space-y-1.5">
         {err && <div className="text-sm text-amber">{err}</div>}

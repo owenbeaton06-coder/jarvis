@@ -186,7 +186,8 @@ export interface Rpc {
   'calendar.upcoming': (days?: number) => CalendarEvent[]
   'reminders.list': () => Reminder[]
   'integrations.status': () => IntegrationStatus
-  'integrations.requestCalendarAccess': () => IntegrationStatus
+  /** Shows macOS's own Calendar/Reminders permission prompt when macOS has not decided yet. */
+  'integrations.requestCalendarAccess': (which?: 'calendar' | 'reminders') => IntegrationStatus
 
   'voice.start': () => void
   'voice.stop': () => void

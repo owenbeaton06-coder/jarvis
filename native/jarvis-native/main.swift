@@ -51,7 +51,9 @@ func statusString(_ type: EKEntityType) -> String {
     switch EKEventStore.authorizationStatus(for: type) {
     case .fullAccess, .authorized: return "granted"
     case .writeOnly: return "write-only"
-    case .denied, .restricted: return "denied"
+    case .denied: return "denied"
+    // Restricted = blocked by Screen Time or a device-management profile; the user cannot grant it here.
+    case .restricted: return "restricted"
     case .notDetermined: return "unknown"
     @unknown default: return "unknown"
     }
@@ -66,11 +68,19 @@ func requireAccess(_ type: EKEntityType) {
     }
 }
 
-func request(_ type: EKEntityType) {
+/// Shows macOS's own permission prompt (full access: JARVIS reads and edits events) and waits for the answer.
+/// macOS only prompts while the status is "not determined"; after a decision, changes happen in System Settings.
+/// Returns an error message if macOS refused to ask (for example a missing usage description).
+func request(_ type: EKEntityType) -> String? {
     let sem = DispatchSemaphore(value: 0)
-    let done: (Bool, Error?) -> Void = { _, _ in sem.signal() }
+    var failure: String? = nil
+    let done: (Bool, Error?) -> Void = { _, err in
+        if let err = err { failure = err.localizedDescription }
+        sem.signal()
+    }
     if type == .event { store.requestFullAccessToEvents(completion: done) } else { store.requestFullAccessToReminders(completion: done) }
-    _ = sem.wait(timeout: .now() + 120)
+    if sem.wait(timeout: .now() + 170) == .timedOut { return "No answer to the permission prompt." }
+    return failure
 }
 
 func eventJSON(_ e: EKEvent) -> [String: Any] {
@@ -110,9 +120,34 @@ case "access":
     emit(["calendar": statusString(.event), "reminders": statusString(.reminder)])
 
 case "request-access":
-    if statusString(.event) == "unknown" { request(.event) }
-    if statusString(.reminder) == "unknown" { request(.reminder) }
-    emit(["calendar": statusString(.event), "reminders": statusString(.reminder)])
+    // {"which": "calendar" | "reminders"}; both when omitted. Only asks when macOS has not decided yet.
+    let which = args["which"] as? String
+    var prompted: [String] = []
+    var errors: [String: String] = [:]
+    if which != "reminders" && statusString(.event) == "unknown" {
+        prompted.append("calendar")
+        if let e = request(.event) { errors["calendar"] = e }
+    }
+    if which != "calendar" && statusString(.reminder) == "unknown" {
+        prompted.append("reminders")
+        if let e = request(.reminder) { errors["reminders"] = e }
+    }
+    emit(["calendar": statusString(.event), "reminders": statusString(.reminder), "prompted": prompted, "errors": errors])
+
+case "verify":
+    // Proves access works (not just that it is recorded as granted): list calendars, read the next 7 days.
+    var out: [String: Any] = ["calendar": statusString(.event), "reminders": statusString(.reminder)]
+    if statusString(.event) == "granted" {
+        let cals = store.calendars(for: .event)
+        let now = Date()
+        let events = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: nil))
+        out["calendars"] = cals.count
+        out["writableCalendars"] = cals.filter { $0.allowsContentModifications }.count
+        out["events7d"] = events.count
+        out["defaultCalendar"] = store.defaultCalendarForNewEvents?.title ?? NSNull()
+    }
+    if statusString(.reminder) == "granted" { out["reminderLists"] = store.calendars(for: .reminder).count }
+    emit(out)
 
 case "calendars":
     requireAccess(.event)
@@ -184,6 +219,22 @@ case "update-event":
     if let notes = args["notes"] as? String { e.notes = notes.isEmpty ? nil : notes }
     do { try store.save(e, span: .thisEvent, commit: true) } catch { fail("Could not update event: \(error.localizedDescription)") }
     emit(["event": eventJSON(e)])
+
+case "delete-event":
+    // Removes one occurrence ("<calendarItemIdentifier>|<occurrence start>"). JARVIS only calls this
+    // after an explicit approval, and for its own calendar self-test event.
+    requireAccess(.event)
+    guard let ref = args["id"] as? String, !ref.isEmpty else { fail("id is required") }
+    let dparts = ref.components(separatedBy: "|")
+    var victim: EKEvent? = nil
+    if dparts.count > 1, let occ = parseDate(dparts[1]) {
+        let pred = store.predicateForEvents(withStart: occ.addingTimeInterval(-60), end: occ.addingTimeInterval(2 * 86400), calendars: nil)
+        victim = store.events(matching: pred).first { $0.calendarItemIdentifier == dparts[0] && abs($0.startDate.timeIntervalSince(occ)) < 1 }
+    }
+    if victim == nil { victim = store.calendarItem(withIdentifier: dparts[0]) as? EKEvent }
+    guard let ve = victim else { fail("That event no longer exists.") }
+    do { try store.remove(ve, span: .thisEvent, commit: true) } catch { fail("Could not delete event: \(error.localizedDescription)") }
+    emit(["deleted": true])
 
 case "reminders":
     requireAccess(.reminder)

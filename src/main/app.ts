@@ -594,19 +594,85 @@ export class JarvisApp {
   async integrationStatus(): Promise<IntegrationStatus> {
     let calendar: IntegrationStatus['calendar'] = 'unavailable'
     let reminders: IntegrationStatus['reminders'] = 'unavailable'
+    let calendarCheck: IntegrationStatus['calendarCheck'] = null
     if (this.native.available) {
       try {
-        const a = await this.native.access()
-        calendar = a.calendar === 'write-only' ? 'denied' : a.calendar
-        reminders = a.reminders === 'write-only' ? 'denied' : a.reminders
-      } catch {
-        /* helper failed */
+        const v = await this.native.verify()
+        calendar = v.calendar
+        reminders = v.reminders
+        if (v.calendar === 'granted') calendarCheck = { ok: true, calendars: v.calendars ?? 0, writable: v.writableCalendars ?? 0, events7d: v.events7d ?? 0, defaultCalendar: v.defaultCalendar ?? null, error: null }
+      } catch (e) {
+        // The helper ran but could not read the calendar store: access is not working, whatever the record says.
+        calendarCheck = { ok: false, calendars: 0, writable: 0, events7d: 0, defaultCalendar: null, error: e instanceof Error ? e.message : String(e) }
+        const a = await this.native.access().catch(() => null)
+        if (a) ((calendar = a.calendar), (reminders = a.reminders))
       }
     }
     const wakeOk = existsSync(join(this.paths.models, 'hey_jarvis_v0.1.onnx')) && existsSync(join(this.paths.models, 'melspectrogram.onnx'))
     // Downloads ship the base model only; larger ones are optional (the loader falls back to what exists).
     const sttOk = [this.settings.voice.whisperModel, 'small.en', 'base.en'].some((m) => existsSync(LocalWhisper.modelPath(this.paths.models, m)))
-    return { calendar, reminders, wakeWord: wakeOk ? 'ready' : 'missing-model', stt: sttOk ? 'ready' : 'missing-model' }
+    return { calendar, reminders, calendarCheck, wakeWord: wakeOk ? 'ready' : 'missing-model', stt: sttOk ? 'ready' : 'missing-model' }
+  }
+
+  /** CLI helpers write their results (never secrets) into the data folder. */
+  writeResult(name: string, data: unknown): void {
+    writeFileSync(join(this.paths.dataDir, name), JSON.stringify({ at: new Date().toISOString(), ...(data as object) }, null, 2))
+  }
+
+  /**
+   * End-to-end Apple Calendar check (CLI --calendar-selftest): create a clearly labelled event, read it
+   * back with its details, edit it, then delete it. Every step's real outcome is recorded.
+   */
+  async calendarSelfTest(): Promise<{ ok: boolean; steps: { step: string; ok: boolean; detail: string }[] }> {
+    const steps: { step: string; ok: boolean; detail: string }[] = []
+    const run = async <T>(step: string, fn: () => Promise<T>, describe: (r: T) => string): Promise<T | null> => {
+      try {
+        const r = await fn()
+        steps.push({ step, ok: true, detail: describe(r) })
+        return r
+      } catch (e) {
+        steps.push({ step, ok: false, detail: e instanceof Error ? e.message : String(e) })
+        return null
+      }
+    }
+    const day = new Date(Date.now() + 2 * 86400000)
+    day.setHours(23, 30, 0, 0)
+    const end = new Date(day.getTime() + 15 * 60000)
+    const title = 'JARVIS calendar test (safe to delete)'
+    const cals = await run('list calendars', () => this.native.calendars(), (r) => `${r.eventCalendars.length} editable; default “${r.defaultEventCalendar}”`)
+    const created = cals && (await run('create event', () => this.native.createEvent({ title, start: day.toISOString(), end: end.toISOString(), notes: 'Created by JARVIS to verify Calendar access; it deletes itself.' }), (e) => `${e.title} in “${e.calendar}” at ${e.start}`))
+    if (created) {
+      await run('read it back', async () => {
+        const found = (await this.native.events(new Date(day.getTime() - 3600000), new Date(end.getTime() + 3600000))).find((e) => e.id === created.id)
+        if (!found) throw new Error('The new event was not found when reading the calendar.')
+        return found
+      }, (e) => `found with details: ${e.start} → ${e.end}, notes ${e.notes ? 'present' : 'missing'}`)
+      const edited = await run('edit event', () => this.native.updateEvent(created.id, { title: `${title} — edited`, start: new Date(day.getTime() + 5 * 60000).toISOString() }), (e) => `now “${e.title}” at ${e.start} (duration kept: ${(Date.parse(e.end) - Date.parse(e.start)) / 60000} min)`)
+      await run('delete event', () => this.native.deleteEvent((edited ?? created).id), () => 'removed')
+      await run('confirm removed', async () => {
+        const left = (await this.native.events(new Date(day.getTime() - 3600000), new Date(end.getTime() + 3600000))).filter((e) => e.title.startsWith(title))
+        if (left.length) throw new Error('The test event is still in the calendar.')
+      }, () => 'no test event left behind')
+    }
+    return { ok: steps.length > 0 && steps.every((s) => s.ok), steps }
+  }
+
+  /** The real macOS prompt for Calendar or Reminders (macOS asks only once; later changes are in System Settings). */
+  async requestMacAccess(which?: 'calendar' | 'reminders'): Promise<IntegrationStatus> {
+    if (!this.native.available) return this.integrationStatus()
+    const t0 = Date.now()
+    const r = await this.native.requestAccess(which)
+    const st = await this.integrationStatus()
+    let err = Object.values(r.errors ?? {})[0] ?? null
+    // macOS answered instantly without asking: it attributed the request to another app (JARVIS was
+    // started from Terminal or an editor), which has no Calendar permission text, so no prompt appears.
+    const target = which === 'reminders' ? st.reminders : st.calendar
+    if (!err && r.prompted.length && target === 'unknown' && Date.now() - t0 < 1500)
+      err = 'macOS did not show its prompt. This happens when JARVIS was started from Terminal or a code editor (macOS then asks on behalf of that app). Quit JARVIS and open it from Applications or the Dock, then try again.'
+    this.log(`mac access request (${which ?? 'both'}): prompted=${r.prompted.join(',') || 'none'} calendar=${st.calendar} reminders=${st.reminders}${err ? ` error=${err}` : ''}`)
+    this.emit({ type: 'data-changed', entity: 'calendar' })
+    this.emit({ type: 'data-changed', entity: 'reminders' })
+    return { ...st, requestError: err }
   }
 
   applyLoginItem(): void {
@@ -779,11 +845,7 @@ export class JarvisApp {
       },
       'reminders.list': () => this.native.reminders(false),
       'integrations.status': () => this.integrationStatus(),
-      'integrations.requestCalendarAccess': async () => {
-        await this.native.requestAccess()
-        changed('calendar')
-        return this.integrationStatus()
-      },
+      'integrations.requestCalendarAccess': (which) => this.requestMacAccess(which),
 
       'voice.start': () => (process.env.JARVIS_NO_MIC ? Promise.reject(new Error('Microphone disabled for this session (JARVIS_NO_MIC)')) : this.startVoice()),
       'voice.stop': () => this.stopVoice(),

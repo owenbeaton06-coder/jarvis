@@ -122,12 +122,17 @@ export class AccountService {
 
   private async auth(path: string, body: unknown, token?: string): Promise<Record<string, unknown>> {
     const c = await this.cfg()
-    const res = await fetch(`${c.supabaseUrl}/auth/v1/${path}`, {
-      method: 'POST',
-      headers: { apikey: c.supabaseAnonKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000)
-    })
+    let res: Response
+    try {
+      res = await fetch(`${c.supabaseUrl}/auth/v1/${path}`, {
+        method: 'POST',
+        headers: { apikey: c.supabaseAnonKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000)
+      })
+    } catch {
+      throw new AccountError(`Could not reach the sign-in service (${new URL(c.supabaseUrl).host}). Check your connection, or that the JARVIS server is running.`)
+    }
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (!res.ok) throw new AccountError(authMessage(json, res.status))
     return json

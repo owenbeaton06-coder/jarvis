@@ -170,6 +170,7 @@ export class WebAccount {
 }
 
 function friendly(msg: string): string {
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'Could not reach the sign-in service. Check your connection and try again.'
   if (/invalid login credentials/i.test(msg)) return 'Email or password is incorrect.'
   if (/email not confirmed/i.test(msg)) return 'Confirm your email address first: check your inbox for the link.'
   if (/already registered/i.test(msg)) return 'An account with this email already exists. Sign in instead.'

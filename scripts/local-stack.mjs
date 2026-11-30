@@ -26,4 +26,5 @@ const server = spawn('node', ['server/dist/index.js'], {
 const stop = () => (auth.kill(), server.kill(), process.exit(0))
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
+auth.on('exit', (c) => (console.error(`[local] sign-in service exited (${c})`), server.kill(), process.exit(c ?? 1)))
 server.on('exit', (c) => (console.error(`[local] server exited (${c})`), auth.kill(), process.exit(c ?? 1)))

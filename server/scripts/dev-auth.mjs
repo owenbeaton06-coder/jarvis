@@ -14,8 +14,8 @@ const file = process.env.DEV_AUTH_FILE
 const saved = file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
 let publicKey, privateKey
 if (saved?.key) {
-  privateKey = await importJWK(saved.key.private, 'ES256')
-  publicKey = await importJWK(saved.key.public, 'ES256')
+  privateKey = await importJWK(saved.key.private, 'ES256', { extractable: true })
+  publicKey = await importJWK(saved.key.public, 'ES256', { extractable: true })
 } else ({ publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true }))
 const jwk = { ...(await exportJWK(publicKey)), kid: 'dev', alg: 'ES256', use: 'sig' }
 const users = new Map((saved?.users ?? []).map((u) => [u.email, { ...u, salt: Buffer.from(u.salt, 'hex'), hash: Buffer.from(u.hash, 'hex') }])) // email -> { id, email, hash, salt, meta }

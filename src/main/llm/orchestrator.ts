@@ -6,6 +6,7 @@ import type { StoredMessage } from '../db/repos/conversations'
 import type { ToolRegistry } from '../tools/registry'
 import { ProviderError, textOf, type Block, type LLMProvider, type NeutralMessage } from './provider'
 import { jarvisSystemPrompt, turnContext } from './prompts/jarvis'
+import { LOAD_TOOLS, TOOL_GROUPS, asGroup, loadToolsSpec, routeGroups, type ToolGroup } from './toolRouter'
 import { summarize } from '../memory/summarizer'
 import { extractMemories } from '../memory/extractor'
 import { MemoryService } from '../memory/service'
@@ -174,7 +175,15 @@ export class Orchestrator {
     const history = this.buildHistory(conversationId, userRow.id)
     const turn: NeutralMessage[] = [{ role: 'user', content: JSON.parse(userRow.content) as Block[] }]
     const system = jarvisSystemPrompt(settings)
-    const tools = this.d.registry.specs(settings.mode)
+    // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
+    const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id))
+    const toolset = () => {
+      const available = this.d.registry.groups(settings.mode).map(asGroup).filter((g): g is ToolGroup => !!g)
+      const missing = TOOL_GROUPS.filter((g) => available.includes(g) && !groups.has(g))
+      const specs = this.d.registry.specs(settings.mode, groups)
+      return missing.length ? [...specs, loadToolsSpec(missing)] : specs
+    }
+    let tools = toolset()
     const view: ChatMessageView = { id: messageId, role: 'assistant', text: '', tools: [], citations: [], createdAt: new Date().toISOString() }
     speech?.begin()
     let firstToken = true
@@ -194,7 +203,7 @@ export class Orchestrator {
         }
         const result = await provider.run({
           system,
-          messages: [...history, ...turn],
+          messages: fitToBudget(system, [...history, ...turn], tools, requestBudget(settings.provider)),
           tools,
           signal: controller.signal,
           onRetry: (r) => emit({ type: 'activity-line', text: r.delayMs ? `Provider ${r.reason} — retrying in ${(r.delayMs / 1000).toFixed(1)} s` : `Retrying (${r.reason})` }),
@@ -227,9 +236,17 @@ export class Orchestrator {
         if (!calls.length || result.stopReason !== 'tool_use') break
 
         // Execute tool calls (in parallel), surfacing each in the UI and the activity log.
-        emit({ type: 'activity-line', text: calls.map((c) => toolLabel(c.name)).join(' · ') })
+        emit({ type: 'activity-line', text: calls.filter((c) => c.name !== LOAD_TOOLS).map((c) => toolLabel(c.name)).join(' · ') || 'Loading tools' })
         const results = await Promise.all(
           calls.map(async (c) => {
+            if (c.name === LOAD_TOOLS) {
+              // Handled here, not by the registry: widen this turn's toolset for the next step.
+              const asked = ((c.input as { groups?: unknown }).groups ?? []) as string[]
+              const added = asked.map(asGroup).filter((g): g is ToolGroup => !!g && !groups.has(g))
+              added.forEach((g) => groups.add(g))
+              tools = toolset()
+              return { type: 'tool_result' as const, toolUseId: c.id, content: added.length ? `Loaded ${added.join(', ')} tools. They are available now.` : 'Those tools are already loaded.', isError: false }
+            }
             const tv: ToolCallView = { id: c.id, name: c.name, input: c.input, status: 'running' }
             view.tools.push(tv)
             emit({ type: 'chat-tool', conversationId, messageId, tool: { ...tv } })
@@ -265,6 +282,20 @@ export class Orchestrator {
     } finally {
       if (this.active?.controller === controller) this.active = null
     }
+  }
+
+  /** Tool groups used in the last few turns, so follow-ups ("and tomorrow?", "send it") keep their tools. */
+  private recentGroups(conversationId: number, beforeId: number): ToolGroup[] {
+    const rows = this.d.repos.conversations.messages(conversationId).filter((r) => r.id < beforeId && r.meta).slice(-6)
+    const out = new Set<ToolGroup>()
+    for (const r of rows) {
+      const meta = JSON.parse(r.meta!) as RowMeta
+      for (const t of meta.tools ?? []) {
+        const g = asGroup(this.d.registry.get(t.name)?.category)
+        if (g) out.add(g)
+      }
+    }
+    return [...out]
   }
 
   private finishWithError(conversationId: number, messageId: string, err: unknown, speech: SpeechSink | null): void {
@@ -370,6 +401,39 @@ function transcriptOf(rows: StoredMessage[]): string {
  * Make stored history valid for any provider: every tool_use is followed by a matching
  * tool_result (turns interrupted mid-tool get a synthetic "interrupted" result), roles alternate.
  */
+/** Approximate tokens for budgeting (no tokenizer needed: ~3.5 characters per token for this content). */
+const estimate = (x: unknown) => Math.ceil(JSON.stringify(x).length / 3.5)
+
+/**
+ * Per-request token budget. Groq's free tier allows 8,000 tokens per minute *in total*, so a single
+ * request must stay well below that; other providers have far larger limits.
+ */
+export function requestBudget(provider: string): number {
+  return provider === 'groq' ? 5500 : Number.POSITIVE_INFINITY
+}
+
+/**
+ * Fit a request into the budget without touching what is stored: trim older tool results first
+ * (the model has already used them), then the oldest history. The latest message is never cut.
+ */
+export function fitToBudget(system: string, messages: NeutralMessage[], tools: unknown, budget: number): NeutralMessage[] {
+  const fixed = estimate(system) + estimate(tools)
+  if (fixed + estimate(messages) <= budget) return messages
+  const out: NeutralMessage[] = messages.map((m) => ({ ...m, content: m.content.map((b) => ({ ...b })) }))
+  const total = () => fixed + estimate(out)
+  // 1. Shorten tool results, oldest first; the newest keeps more.
+  const results = out.flatMap((m, i) => m.content.map((b, j) => ({ i, j, b }))).filter((x) => x.b.type === 'tool_result')
+  for (const [k, { b }] of results.entries()) {
+    if (total() <= budget) break
+    const r = b as Extract<Block, { type: 'tool_result' }>
+    const keep = k === results.length - 1 ? 2500 : 500
+    if (r.content.length > keep) r.content = `${r.content.slice(0, keep)}\n…(trimmed to stay within the AI provider's per-minute limit)`
+  }
+  // 2. Drop the oldest history (summaries cover it), keeping the request valid.
+  while (total() > budget && out.length > 2) out.shift()
+  return sanitize(out)
+}
+
 export function sanitize(msgs: NeutralMessage[]): NeutralMessage[] {
   const out: NeutralMessage[] = []
   for (let i = 0; i < msgs.length; i++) {

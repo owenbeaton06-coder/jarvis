@@ -119,6 +119,7 @@ export async function diagnoseGroq(vault: SecretVault, s: Settings, extra?: Extr
       }
     })
 
+  let limits: Headers | null = null
   await step(steps, 'POST /chat/completions (simple completion)', async () => {
     const r = await http(`${GROQ_BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -128,8 +129,32 @@ export async function diagnoseGroq(vault: SecretVault, s: Settings, extra?: Extr
     if (r.status !== 200) return { ok: false, status: r.status, ms: r.ms, detail: providerMessage(r.text) }
     const j = JSON.parse(r.text) as { choices: { message: { content: string | null } }[]; usage?: { total_tokens?: number } }
     const content = j.choices[0]?.message?.content ?? ''
+    limits = r.headers
     return { ok: !!content.trim(), status: 200, ms: r.ms, detail: content.trim() ? `Model replied: “${content.trim().slice(0, 60)}”` : 'Empty reply (the model may have spent its token budget on reasoning).' }
   })
+
+  // Rate limits decide how fast JARVIS feels: each step of a tool-using turn sends several thousand
+  // tokens. Groq reports the plan's per-minute limits in response headers.
+  const tpm = (h: Headers | null) => Number(h?.get('x-ratelimit-limit-tokens') ?? 0)
+  if (limits) {
+    const t = tpm(limits)
+    await step(steps, `Rate limit for ${s.groqModel} (informational)`, async () => ({
+      ok: true,
+      info: true,
+      detail: t ? `${t.toLocaleString()} tokens per minute, ${Number(limits!.get('x-ratelimit-limit-requests') ?? 0).toLocaleString()} requests per day.${t < 20000 ? ' A tool-using turn needs about 3,000–5,000 tokens per step, so expect waits during busy conversations on this plan.' : ''}` : 'Groq did not report limits.'
+    }))
+    if (t && t < 20000) {
+      const list = await http(`${GROQ_BASE_URL}/models`, { headers: auth }).catch(() => null)
+      const ids = list?.status === 200 ? ((JSON.parse(list.text) as { data: { id: string }[] }).data ?? []).map((m) => m.id) : []
+      const candidates = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'openai/gpt-oss-20b'].filter((m) => ids.includes(m) && m !== s.groqModel)
+      for (const m of candidates)
+        await step(steps, `Rate limit for ${m} (informational)`, async () => {
+          const r = await http(`${GROQ_BASE_URL}/chat/completions`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m, messages: [{ role: 'user', content: 'Reply: ok' }], max_completion_tokens: 8 }) })
+          const mt = tpm(r.headers)
+          return { ok: true, info: true, status: r.status, detail: r.status === 200 ? `${mt ? mt.toLocaleString() : '?'} tokens per minute on your plan.` : providerMessage(r.text) }
+        })
+    }
+  }
 
   if (s.groqUtilityModel && s.groqUtilityModel !== s.groqModel)
     // Memory extraction and conversation summaries use the utility model.

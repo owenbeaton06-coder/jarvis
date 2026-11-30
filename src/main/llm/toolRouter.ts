@@ -1,0 +1,58 @@
+// Tool routing: send the model only the tool groups a request needs. Every request used to carry all
+// ~50 tool definitions (~5,400 tokens), which on Groq's free tier exhausts the tokens-per-minute
+// budget within one or two turns and leaves JARVIS waiting out rate limits. Memory tools are always
+// included; the model can ask for any other group mid-turn with the load_tools meta-tool, so no
+// capability is lost when the guess is wrong.
+import type { OperatingMode } from '@shared/types'
+import type { ToolSpec } from './provider'
+
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files'] as const
+export type ToolGroup = (typeof TOOL_GROUPS)[number]
+
+const GROUP_INFO: Record<ToolGroup, string> = {
+  memory: 'remember, recall, update or forget things about the user',
+  productivity: 'tasks, to-dos, notes and projects',
+  calendar: 'calendar events, schedule, conflicts and reminders',
+  email: 'Gmail: inbox, search, threads, priority mail, drafts and sending',
+  information: 'web search, reading web pages, news headlines, weather and the daily briefing',
+  system: 'computer status (CPU, memory, battery, network), running apps, volume',
+  desktop: 'open apps and websites, dev environment, media controls, scripts and shell commands',
+  files: 'find, read, create, move and trash files'
+}
+
+const RULES: [ToolGroup, RegExp][] = [
+  ['productivity', /\b(task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],
+  ['calendar', /\b(calendar|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
+  ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],
+  ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],
+  ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|wifi|wi-fi|network|uptime|slow)\b/i],
+  ['desktop', /\b(open|launch|start|quit|close|app|application|play|pause|skip|music|spotify|song|cursor|vs ?code|xcode|terminal|shell|command|run|script|install|dev environment|browser|safari|chrome)\b/i],
+  ['files', /\b(file|files|folder|folders|document|documents|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename)\b/i]
+]
+
+/** Groups for this request: always memory, plus what the text, mode and recent tool use suggest. */
+export function routeGroups(text: string, mode: OperatingMode, recent: Iterable<ToolGroup> = []): Set<ToolGroup> {
+  const g = new Set<ToolGroup>(['memory', ...recent])
+  for (const [group, re] of RULES) if (re.test(text)) g.add(group)
+  if (mode === 'command') ['desktop', 'files', 'system'].forEach((x) => g.add(x as ToolGroup))
+  if (mode === 'intelligence') g.add('information')
+  // Very short follow-ups ("yes", "do it", "and tomorrow?") rely on recent groups; give a general set
+  // when there is nothing recent to go on.
+  if (g.size === 1 && text.trim().split(/\s+/).length <= 3) ['productivity', 'information'].forEach((x) => g.add(x as ToolGroup))
+  return g
+}
+
+export const LOAD_TOOLS = 'load_tools'
+
+/** The meta-tool: lets the model add groups it needs that were not included. */
+export function loadToolsSpec(missing: ToolGroup[]): ToolSpec {
+  return {
+    name: LOAD_TOOLS,
+    description: `Load more of your tools when the request needs a capability you do not currently have. Available groups: ${missing.map((m) => `${m} (${GROUP_INFO[m]})`).join('; ')}. After calling this, the tools are available on your next step.`,
+    inputSchema: { type: 'object', properties: { groups: { type: 'array', items: { type: 'string', enum: missing }, minItems: 1 } }, required: ['groups'] }
+  }
+}
+
+export function asGroup(category: string | undefined): ToolGroup | null {
+  return (TOOL_GROUPS as readonly string[]).includes(category ?? '') ? (category as ToolGroup) : null
+}

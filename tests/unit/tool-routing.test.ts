@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { routeGroups } from '../../src/main/llm/toolRouter'
+import { harness } from './helpers'
+
+describe('tool routing', () => {
+  it('always includes memory and picks groups from the request', () => {
+    expect([...routeGroups("What's the weather tomorrow?", 'standby')].sort()).toEqual(['calendar', 'information', 'memory'])
+    expect(routeGroups('Add a task to renew my passport', 'standby').has('productivity')).toBe(true)
+    expect(routeGroups('Any important email from Sarah?', 'standby').has('email')).toBe(true)
+    expect(routeGroups('Open Spotify and play something', 'standby').has('desktop')).toBe(true)
+    expect(routeGroups('Summarize the PDF in my downloads', 'standby').has('files')).toBe(true)
+    expect(routeGroups('How is my battery doing?', 'standby').has('system')).toBe(true)
+  })
+  it('keeps recent groups for follow-ups and widens by mode', () => {
+    expect(routeGroups('yes, send it', 'standby', ['email']).has('email')).toBe(true)
+    const cmd = routeGroups('hello', 'command')
+    for (const g of ['desktop', 'files', 'system']) expect(cmd.has(g as never)).toBe(true)
+    expect(routeGroups('hello', 'intelligence').has('information')).toBe(true)
+  })
+  it('cuts what each request carries', () => {
+    const { registry } = harness()
+    const all = JSON.stringify(registry.specs('standby')).length
+    const routed = JSON.stringify(registry.specs('standby', routeGroups("What's the weather in Toronto?", 'standby'))).length
+    expect(routed).toBeLessThan(all / 3)
+  })
+})
+
+import { fitToBudget, requestBudget } from '../../src/main/llm/orchestrator'
+import type { NeutralMessage } from '../../src/main/llm/provider'
+
+describe('request budget', () => {
+  const big = 'x'.repeat(16000)
+  const msgs: NeutralMessage[] = [
+    { role: 'user', content: [{ type: 'text', text: 'old question' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'old answer' }] },
+    { role: 'user', content: [{ type: 'text', text: 'Find NASA news' }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'web_search', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', toolUseId: 'a', content: big }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'b', name: 'web_search', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', toolUseId: 'b', content: big }] }
+  ]
+  it('keeps Groq requests under budget by trimming older tool results first, without touching the originals', () => {
+    const out = fitToBudget('system', msgs, [], requestBudget('groq'))
+    expect(JSON.stringify(out).length / 3.5).toBeLessThan(5500)
+    const results = out.flatMap((m) => m.content).filter((b) => b.type === 'tool_result') as { content: string }[]
+    expect(results[0].content.length).toBeLessThan(700)
+    expect(results[1].content.length).toBeGreaterThan(2000) // the newest keeps more
+    expect((msgs[4].content[0] as { content: string }).content).toBe(big)
+  })
+  it('leaves other providers untouched', () => {
+    expect(fitToBudget('system', msgs, [], requestBudget('anthropic'))).toBe(msgs)
+  })
+})

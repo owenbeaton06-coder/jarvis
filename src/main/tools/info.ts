@@ -101,7 +101,7 @@ export const infoTools: Tool[] = [
   defineTool({
     name: 'web_search',
     description:
-      'Search the live web (Tavily). Use for anything current, factual research, companies, people, prices, or "what\'s happening". Returns numbered sources with URLs; cite them in your answer as [1], [2]. Run several searches for comparisons. ' +
+      'Search the live web (Tavily). Use for anything current, factual research, companies, people, prices, or "what\'s happening". Returns numbered sources with URLs; cite them in your answer as [1], [2]. One search is usually enough: answer from its results, and search again only when they genuinely do not cover the question (comparisons may need one search per item). Never repeat a near-identical query. ' +
       'Time filter: omit `days` for general research with no date limit; news searches default to the last 7 days. Set `days` (1–365) only when the user asks about a period, e.g. 30 for "this month", 365 for "the past year".',
     schema: z.object({
       query: z.string().min(2),
@@ -141,7 +141,8 @@ export const infoTools: Tool[] = [
       const coverage = days ? `Coverage: ${windows.at(-1)!.start} → ${windows[0]!.end} (${days} days${windows.length > 1 ? `, ${windows.length} searches of ≤${WINDOW_DAYS} days` : ''}).${failures.length ? ` ${failures.length} window(s) failed.` : ''}\n\n` : ''
       if (!results.length) return { text: `${coverage}No results.`, summary: `No results for “${i.query}”` }
       return {
-        text: coverage + results.map((r, n) => `[${n + 1}] ${r.title}\nURL: ${r.url}${r.publishedDate ? `\nPublished: ${r.publishedDate}` : ''}\n${r.content.slice(0, windows.length > 1 ? 700 : 1200)}`).join('\n\n'),
+        // Groq's free tier allows ~8,000 tokens a minute, so snippets stay short there.
+        text: coverage + results.map((r, n) => `[${n + 1}] ${r.title}\nURL: ${r.url}${r.publishedDate ? `\nPublished: ${r.publishedDate}` : ''}\n${r.content.slice(0, (windows.length > 1 ? 700 : 1200) / (ctx.settings().provider === 'groq' ? 2 : 1))}`).join('\n\n'),
         citations: results.map((r) => ({ title: r.title, url: r.url })),
         summary: `${results.length} results for “${i.query}”${days ? ` · last ${days} days` : ''}`
       }
@@ -156,7 +157,8 @@ export const infoTools: Tool[] = [
     run: async (i, ctx) => {
       const pages = await tavily(ctx).extract(i.urls, ctx.signal)
       if (!pages.length) return 'Could not extract any of those pages.'
-      return { text: pages.map((p) => `URL: ${p.url}\n${p.content.slice(0, 20000)}`).join('\n\n---\n\n'), citations: pages.map((p) => ({ title: p.url, url: p.url })) }
+      const perPage = ctx.settings().provider === 'groq' ? Math.floor(9000 / pages.length) : 20000
+      return { text: pages.map((p) => `URL: ${p.url}\n${p.content.slice(0, perPage)}${p.content.length > perPage ? '\n…(trimmed)' : ''}`).join('\n\n---\n\n'), citations: pages.map((p) => ({ title: p.url, url: p.url })) }
     }
   }),
   defineTool({

@@ -253,6 +253,8 @@ export function mapOpenAIError(err: unknown, signal?: AbortSignal): ProviderErro
   if (err instanceof OpenAI.NotFoundError) return new ProviderError('The model or endpoint was not found. Check the base URL and model in Settings.', 'config')
   if (err instanceof OpenAI.RateLimitError) return new ProviderError('The AI provider is rate-limiting requests (still limited after several retries). Wait a minute or choose a smaller model.', 'rate_limit', true)
   if (err instanceof OpenAI.APIConnectionError) return new ProviderError('I cannot reach the AI service. Check the network or the base URL.', 'network', true)
+  if (err instanceof OpenAI.APIError && err.status === 413)
+    return new ProviderError(/tokens per minute|TPM/i.test(err.message) ? "That request was too large for your Groq plan's per-minute limit. Try a narrower question, start a new session, or upgrade your Groq plan (console.groq.com → Billing) for higher limits." : 'That request was too large for the AI provider.', 'rate_limit', false)
   if (err instanceof OpenAI.APIError && err.status === 429) return new ProviderError('The provider is rate-limiting requests or the account is out of credit.', 'rate_limit', true)
   if (err instanceof OpenAI.APIError) return new ProviderError(`Provider error ${err.status ?? ''}: ${err.message}`, 'unknown')
   return new ProviderError(err instanceof Error ? err.message : String(err), 'unknown')

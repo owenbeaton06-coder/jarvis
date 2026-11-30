@@ -162,14 +162,25 @@ export class ToolRegistry {
     return this.tools.get(name)
   }
 
-  /** Specs for the model: denied tools are omitted entirely. Sorted for a stable cache prefix. */
-  specs(mode?: OperatingMode): ToolSpec[] {
+  /** Specs for the model: denied tools are omitted entirely. Sorted for a stable cache prefix. With
+   *  `groups`, only tools in those categories (tool routing; see llm/toolRouter). */
+  specs(mode?: OperatingMode, groups?: Set<string>): ToolSpec[] {
+    return this.offered(mode)
+      .filter((t) => !groups || groups.has(t.category ?? 'system'))
+      .map(toSpec)
+  }
+
+  /** Categories that have at least one tool available in this mode. */
+  groups(mode?: OperatingMode): string[] {
+    return [...new Set(this.offered(mode).map((t) => t.category ?? 'system'))]
+  }
+
+  private offered(mode?: OperatingMode): Tool[] {
     const s = this.services.settings()
     return [...this.tools.values()]
       .filter((t) => effectiveMode(t, s) !== 'deny')
       .filter((t) => !mode || !t.modes || t.modes.includes(mode))
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map(toSpec)
   }
 
   info(): ToolInfo[] {

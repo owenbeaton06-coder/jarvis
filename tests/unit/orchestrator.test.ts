@@ -229,4 +229,27 @@ describe('intel service', () => {
     expect(JSON.stringify(p.calls[0].messages)).toMatch(/company intelligence brief/)
     expect(h.events.some((e) => e.type === 'chat-user')).toBe(false) // never leaks into Comms
   })
+
+  it('routes tools: sends only relevant groups, and load_tools adds more mid-turn', async () => {
+    const h = harness()
+    const names = (p: RunParams) => p.tools!.map((t) => t.name)
+    const p = new ScriptedProvider([
+      (params) => {
+        expect(names(params)).toContain('memory_save')
+        expect(names(params)).toContain('web_search')
+        expect(names(params)).not.toContain('gmail_search') // not needed for a weather question…
+        expect(names(params)).toContain('load_tools') // …but it can be loaded
+        return call('load_tools', { groups: ['email'] })
+      },
+      (params) => {
+        expect(names(params)).toContain('gmail_search')
+        const last = params.messages[params.messages.length - 1]
+        expect(last.content[0]).toMatchObject({ type: 'tool_result', content: expect.stringContaining('Loaded email') })
+        return say('Done.')
+      }
+    ])
+    const { done } = orch(h, p).send("What's the weather like?")
+    await done
+    expect(JSON.stringify(p.calls[0].tools).length).toBeLessThan(JSON.stringify(h.registry.specs('standby')).length / 2)
+  })
 })

@@ -66,7 +66,8 @@ All of these are environment variables, and each feature is off until it is set.
 | `JARVIS_PLANS_JSON` | Optional overrides for prices, highlights and limits, with no code change. For example: `{"plus":{"price":{"amount":12.99},"entitlements":{"dailyMessages":300}}}`. |
 | `JARVIS_OPERATOR_GROQ_KEY`, `JARVIS_OPERATOR_TAVILY_KEY` | Hosted AI. Accounts without their own key use these, metered per plan. Users who add their own key are never metered. |
 | `JARVIS_DEMO_GROQ_KEY`, `JARVIS_DEMO_DAILY_CAP` | The public demo. It falls back to the operator Groq key. It is limited per visitor (8 messages per 10 minutes, 25 a day) and by the global daily cap (default 300). |
-| `JARVIS_COMPED_EMAILS` | Comma-separated emails that always get Ultra, for example your own account. |
+| `OWEN_OWNER_EMAILS` | Owen Corp owners (administrators), comma-separated. They get the owner role on first sign-in, which is recorded in the audit log, and complimentary Ultra, so they never pay. Keep Supabase's "Confirm email" on so nobody can claim an owner address. |
+| `JARVIS_COMPED_EMAILS` | Other accounts that always get Ultra (complimentary). |
 | `RELEASES_DIR` | The download centre (default `server/releases`). Fill it with `npm run release`, which builds the DMG, records its size and SHA-256, and writes the release notes from `docs/CHANGELOG.md`. Large files can live elsewhere: set `url` on a manifest entry. |
 
 **Signing and notarization** need an Apple Developer ID. With these set, `npm run release` signs and notarizes the build:

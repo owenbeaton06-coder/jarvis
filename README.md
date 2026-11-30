@@ -207,7 +207,10 @@ JARVIS reaches Apple Calendar and Reminders through Apple's EventKit, via its si
 
 **If you denied access.** Use **Open System Settings**, go to Privacy & Security → Calendars, and switch JARVIS on. When you come back to JARVIS it checks again automatically. macOS will not show its prompt a second time.
 
-**Keeping permission across rebuilds.** macOS remembers permission per app identity. Unsigned builds get a new identity every time they're built, so permission resets. Run `scripts/setup-signing.sh` once: it creates a local signing certificate, and every build after that keeps its permission. A Developer ID-signed release does the same for everyone.
+**Keeping permission across rebuilds and updates.** macOS remembers permission per app identity.
+
+- Ad-hoc builds would normally get a new identity every build, so permission reset after each update. JARVIS builds now carry a fixed identity requirement instead (the bundle identifier `com.jarvis.assistant`), so Calendar, Reminders, Microphone and Keychain access survive rebuilds. This was verified: two rebuilds, and access stayed granted without a prompt.
+- `scripts/setup-signing.sh` (an optional local certificate), or a Developer ID release, makes the identity stronger still.
 
 **Starting JARVIS from a terminal or code editor.** macOS then asks on behalf of that app, which has no calendar permission, so no prompt appears. Open JARVIS from Applications or the Dock instead. JARVIS detects this case and says so.
 

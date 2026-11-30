@@ -110,7 +110,8 @@ export function billingRoutes(api: FastifyInstance, d: BillingDeps): void {
     const { plan } = z.object({ plan: z.enum(PLAN_IDS).exclude(['free']) }).parse(req.body)
     const price = d.commerce.plans[plan].stripePriceId
     if (!price) return reply.status(400).send({ error: `${d.commerce.plans[plan].name} is not available for purchase yet.` })
-    const s = await d.commerce.subscription(req.user.userId)
+    const s = await d.commerce.subscription(req.user.userId, req.user.email)
+    if (s.status === 'comped') return reply.status(400).send({ error: 'Your account has complimentary JARVIS Ultra; there is nothing to buy.' })
     let customer = s.stripeCustomerId
     if (!customer) {
       customer = (await d.stripe.createCustomer(req.user.email, req.user.userId)).id

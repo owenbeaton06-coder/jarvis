@@ -17,15 +17,18 @@ export class Owen {
   readonly accounts: OwenAccounts
   readonly audit: Audit
 
-  private constructor(readonly sql: Sql) {
+  private constructor(
+    readonly sql: Sql,
+    owners: Set<string>
+  ) {
     this.registry = new AppRegistry(sql)
-    this.accounts = new OwenAccounts(sql, this.registry)
     this.audit = new Audit(sql)
+    this.accounts = new OwenAccounts(sql, this.registry, owners, (userId, role) => this.audit.log('role.granted', { userId, actorId: null, appId: 'owen' }, role, { reason: 'OWEN_OWNER_EMAILS' }))
   }
 
-  static async create(sql: Sql, manifests = MANIFESTS): Promise<Owen> {
+  static async create(sql: Sql, manifests = MANIFESTS, owners: Set<string> = new Set()): Promise<Owen> {
     await migrateOwen(sql)
-    const o = new Owen(sql)
+    const o = new Owen(sql, owners)
     await o.registry.sync(manifests)
     return o
   }

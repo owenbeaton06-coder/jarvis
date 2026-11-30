@@ -34,14 +34,17 @@ async function main() {
   const dbUrl = need('DATABASE_URL')
   const sql = dbUrl.startsWith('pglite:') ? await pgliteSql(dbUrl.slice(7) || undefined) : await pgSql(dbUrl)
   await migrate(sql)
-  const owen = await Owen.create(sql)
+  const emails = (k: string) => new Set((process.env[k] ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
+  // Owners administer Owen Corp and never pay (complimentary Ultra). Keep Supabase's "Confirm email" on.
+  const owners = emails('OWEN_OWNER_EMAILS')
+  const owen = await Owen.create(sql, undefined, owners)
   setFeedFetcher(safeFetchText) // user-supplied feed URLs never reach the server's own network
   const hub = new Hub(sql, box)
   const bus = new Bus()
   const dataDir = resolve(process.env.DATA_DIR ?? join(here, '..', 'data'))
   const log = (msg: string, err?: unknown) => console.error(`[jarvis-server] ${msg}`, err instanceof Error ? err.message : (err ?? ''))
   const env = (k: string) => process.env[k]?.trim() || null
-  const comped = new Set((env('JARVIS_COMPED_EMAILS') ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
+  const comped = new Set([...emails('JARVIS_COMPED_EMAILS'), ...owners])
   const commerce = new Commerce(sql, loadPlans(), comped)
   const operator = { groq: env('JARVIS_OPERATOR_GROQ_KEY') ?? undefined, tavily: env('JARVIS_OPERATOR_TAVILY_KEY') ?? undefined }
   const siteUrl = (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, '')

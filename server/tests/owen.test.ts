@@ -121,3 +121,22 @@ describe('Owen Corp control plane', () => {
     expect(await owen.audit.forUser(A)).toEqual([])
   })
 })
+
+describe('owners', () => {
+  it('OWEN_OWNER_EMAILS accounts become owners on first use and get complimentary Ultra', async () => {
+    const { Commerce } = await import('../src/commerce')
+    const { loadPlans } = await import('../src/plans')
+    const s2 = await pgliteSql()
+    await migrate(s2)
+    const o2 = await Owen.create(s2, [jarvisManifest], new Set(['8888@example.com']))
+    const OWNER = '88888888-8888-4888-8888-888888888888'
+    await o2.accounts.access({ userId: OWNER, email: '8888@Example.com', sessionId: null }, 'jarvis')
+    expect(await o2.accounts.roles(OWNER)).toEqual(['owner'])
+    expect((await o2.audit.forUser(OWNER)).map((e) => e.action)).toContain('role.granted')
+    await o2.accounts.access({ userId: B, email: '7777@example.com', sessionId: null }, 'jarvis')
+    expect(await o2.accounts.roles(B)).toEqual([])
+    const commerce = new Commerce(s2, loadPlans({}), new Set(['8888@example.com']))
+    expect(await commerce.subscription(OWNER, '8888@example.com')).toMatchObject({ plan: 'ultra', status: 'comped' })
+    await s2.close()
+  })
+})

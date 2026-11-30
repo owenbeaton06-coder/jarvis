@@ -21,11 +21,21 @@ exports.default = async function (context) {
   // A Developer ID build (release with CSC_NAME) is signed by electron-builder itself.
   if (process.env.CSC_NAME || process.env.CSC_LINK) return
   const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
-  const identity = hasIdentity(LOCAL) ? LOCAL : '-'
-  if (identity === '-') console.warn(`  • JARVIS: signing ad-hoc. macOS will treat each rebuild as a new app (Calendar/Microphone permission resets). Run scripts/setup-signing.sh once to fix this.`)
-  else console.log(`  • JARVIS: signing with "${LOCAL}" (stable identity: permissions survive rebuilds)`)
-  // The helper first (it lives in Resources, which --deep does not cover), then the app.
   const helper = join(app, 'Contents', 'Resources', 'bin', 'jarvis-native')
-  execFileSync('codesign', ['--force', '--sign', identity, '--identifier', 'com.jarvis.native', helper], { stdio: 'inherit' })
-  execFileSync('codesign', ['--force', '--deep', '--sign', identity, app], { stdio: 'inherit' })
+  if (hasIdentity(LOCAL)) {
+    console.log(`  • JARVIS: signing with "${LOCAL}" (stable identity: permissions survive rebuilds)`)
+    execFileSync('codesign', ['--force', '--sign', LOCAL, '--identifier', 'com.jarvis.native', helper], { stdio: 'inherit' })
+    execFileSync('codesign', ['--force', '--deep', '--sign', LOCAL, app], { stdio: 'inherit' })
+    return
+  }
+  // No certificate: sign ad-hoc, but give the app and its helper an explicit designated requirement
+  // based on their bundle identifiers instead of the default (a hash of this exact build). macOS
+  // privacy permissions and the Keychain item are tied to that requirement, so they now survive
+  // rebuilds and updates. (Weaker than a certificate, which also proves who built it; fine for a
+  // personal build, and a Developer ID release replaces it.)
+  console.log('  • JARVIS: ad-hoc signing with a stable identity requirement (permissions survive rebuilds)')
+  const req = (id) => `designated => identifier "${id}"`
+  execFileSync('codesign', ['--force', '--sign', '-', '--identifier', 'com.jarvis.native', '-r=' + req('com.jarvis.native'), helper], { stdio: 'inherit' })
+  execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' })
+  execFileSync('codesign', ['--force', '--sign', '-', '--identifier', 'com.jarvis.assistant', '-r=' + req('com.jarvis.assistant'), app], { stdio: 'inherit' })
 }

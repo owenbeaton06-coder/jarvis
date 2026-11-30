@@ -23,7 +23,10 @@ export class OwenAccounts {
   private seen = new Map<string, number>()
   constructor(
     private sql: Sql,
-    private registry: AppRegistry
+    private registry: AppRegistry,
+    /** Owen Corp owners by email (OWEN_OWNER_EMAILS): granted the owner role on first sign-in. */
+    private owners: Set<string> = new Set(),
+    private onRoleGranted?: (userId: string, role: Role) => Promise<void>
   ) {}
 
   /**
@@ -47,6 +50,10 @@ export class OwenAccounts {
   }
 
   private async touch(user: Principal, app: RegisteredApp, connect: boolean): Promise<void> {
+    if (user.email && this.owners.has(user.email.toLowerCase()) && !(await this.roles(user.userId)).includes('owner')) {
+      await this.grantRole(user.userId, 'owner', null)
+      await this.onRoleGranted?.(user.userId, 'owner')
+    }
     await this.sql.query(
       'INSERT INTO owen.profiles (user_id, email, last_app) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET email = coalesce(excluded.email, owen.profiles.email), last_seen_at = now(), last_app = excluded.last_app',
       [user.userId, user.email, app.id]

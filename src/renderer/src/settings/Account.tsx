@@ -54,7 +54,7 @@ export function AccountSection({ s }: { s: S }) {
   return (
     <div>
       <H sub="One JARVIS for your Mac and the website: memories, conversations, tasks, notes, projects, research, notifications and preferences sync to your account. API keys entered once are shared, encrypted, and never shown to a browser.">Account</H>
-      {!isWeb() && <ServerRow s={s} a={a} />}
+      {!isWeb() && <AdvancedServer s={s} a={a} />}
       {a.configured && !a.signedIn && <SignedOut />}
       {a.signedIn && a.accountChoice && <AccountChoice a={a} />}
       {a.signedIn && !a.accountChoice && <SignedIn a={a} />}
@@ -62,11 +62,23 @@ export function AccountSection({ s }: { s: S }) {
   )
 }
 
+/** Only for developers or self-hosting: which account server this Mac uses. Hidden by default. */
+function AdvancedServer({ s, a }: { s: S; a: AccountStatus }) {
+  const [open, setOpen] = useState(!!s.account.serverUrl)
+  if (!open)
+    return (
+      <button className="mb-4 text-[12px] text-faint hover:text-muted" onClick={() => setOpen(true)}>
+        Advanced…
+      </button>
+    )
+  return <ServerRow s={s} a={a} />
+}
+
 export function ServerRow({ s, a }: { s: S; a: AccountStatus }) {
-  const [url, setUrl] = useState(s.account.serverUrl || (a.configured ? '' : 'http://localhost:8787'))
+  const [url, setUrl] = useState(s.account.serverUrl)
   const dirty = url.trim() !== s.account.serverUrl
   return (
-    <Row label="JARVIS server" hint="Where your account lives. Changing it requires signing in again.">
+    <Row label="Account server" hint={`Leave empty to use the built-in server (${a.serverUrl ?? ''}). Changing it requires signing in again.`}>
       <div className="flex gap-2">
         <input className="hud-input data flex-1 text-[13px]" placeholder="https://jarvis.example.com" value={url} disabled={a.signedIn} onChange={(e) => setUrl(e.target.value)} />
         {dirty && !a.signedIn && (

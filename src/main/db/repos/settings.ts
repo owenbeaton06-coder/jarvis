@@ -51,7 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   micOnLaunch: true,
   launchAtLogin: false,
   hotkey: 'Alt+Space',
-  account: { serverUrl: process.env.JARVIS_SERVER_URL ?? '' }
+  account: { serverUrl: '' } // '' = the server built into this copy of JARVIS
 }
 
 export function deepMerge<T>(base: T, patch: unknown): T {

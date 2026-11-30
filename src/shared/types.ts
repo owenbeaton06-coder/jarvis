@@ -64,7 +64,7 @@ export interface Settings {
   micOnLaunch: boolean
   launchAtLogin: boolean
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
-  /** The JARVIS account server this Mac syncs with (per device, never synced). */
+  /** Override for the JARVIS account server ('' = the built-in one). Per device, never synced. */
   account: { serverUrl: string }
 }
 

@@ -22,6 +22,12 @@ interface ServerConfig {
   siteUrl: string
 }
 
+/**
+ * Where JARVIS accounts live. Set JARVIS_SERVER_URL when building a release for the hosted server;
+ * until one is deployed, it is the account server running on this Mac (npm run local).
+ */
+export const DEFAULT_SERVER = process.env.JARVIS_SERVER_URL || 'http://localhost:8787'
+
 export class AccountError extends Error {}
 
 
@@ -66,8 +72,9 @@ export class AccountService {
     }
   }
 
+  /** The account server built into this copy of JARVIS, unless overridden in Settings → Account → Advanced. */
   private get server(): string {
-    return this.d.settings().account.serverUrl.trim().replace(/\/$/, '')
+    return (this.d.settings().account.serverUrl.trim() || DEFAULT_SERVER).replace(/\/$/, '')
   }
 
   status(): AccountStatus {

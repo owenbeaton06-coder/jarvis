@@ -1,15 +1,12 @@
 // The Mac app opens to this screen until you sign in to your JARVIS account. The main process
 // enforces the same rule: while signed out it refuses every request except signing in.
-import { useEffect, useState, type ReactNode } from 'react'
-import type { Settings } from '@shared/types'
-import { call } from './lib/rpc'
-import { AccountChoice, ServerRow, SignedOut } from './settings/Account'
+import { useEffect, type ReactNode } from 'react'
+import { AccountChoice, SignedOut } from './settings/Account'
 import { Toasts } from './components/Toasts'
 import { handleEvent, load, useStore } from './state/store'
 
 export function LoginGate({ children }: { children: ReactNode }) {
   const account = useStore((s) => s.account)
-  const [settings, setSettings] = useState<Settings | null>(null)
   const locked = !account || account.locked
   useEffect(() => {
     if (!locked) return
@@ -18,8 +15,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
     void load.account()
     return off
   }, [locked])
-  useEffect(() => void call('settings.get').then(setSettings), [account?.serverUrl, account?.configured])
-  if (!account || !settings) return <div className="backdrop h-full" />
+  if (!account) return <div className="backdrop h-full" />
   if (!locked) return <>{children}</>
   return (
     <div className="backdrop drag flex h-full items-center justify-center overflow-y-auto p-6">
@@ -30,8 +26,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
           <AccountChoice a={account} />
         ) : (
           <>
-            <ServerRow key={settings.account.serverUrl} s={settings} a={account} />
-            {account.configured ? <SignedOut /> : <p className="text-[13px] text-muted">Enter your JARVIS server address above and save it to sign in.</p>}
+            <SignedOut />
             {account.sync.error && <p className="mt-4 text-[13px] text-amber">{account.sync.error}</p>}
           </>
         )}

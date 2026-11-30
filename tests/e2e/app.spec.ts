@@ -167,7 +167,7 @@ test('briefing panel shows real sections and marks missing integrations unavaila
   await page.getByRole('button', { name: /^Briefing$/ }).click()
   await expect(page.getByText('Daily briefing')).toBeVisible()
   await expect(page.getByText(/Unavailable — No location set/)).toBeVisible({ timeout: 20000 })
-  await expect(page.getByText(/Calendar access/).first()).toBeVisible()
+  await expect(page.getByText(/Apple Calendar|Calendar access/).first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText('Daily briefing')).toBeHidden()
 })

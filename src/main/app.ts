@@ -887,6 +887,8 @@ export class JarvisApp {
         else this.emit({ type: 'assistant-state', state: 'idle' })
       },
       'voice.status': () => this.voiceStatus,
+      // The Mac listens through its own microphone pipeline (voice.start / push-to-talk).
+      'voice.transcribe': () => Promise.reject(new Error('Not used in the Mac app.')),
       'voice.micPermission': () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'),
 
       'app.pickFolder': async () => {

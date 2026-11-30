@@ -203,6 +203,8 @@ export interface Rpc {
   'voice.testStt': () => ServiceStatus
   'voice.fishVoices': (q: { query?: string; mine?: boolean; language?: string; page?: number }) => { voices: FishVoice[]; hidden: number; total: number }
   'voice.previewSample': (url: string, title: string) => void
+  /** Website: transcribe a short browser recording (base64) with the account's Groq key. */
+  'voice.transcribe': (audioBase64: string, mime: string) => { text: string }
   'voice.micPermission': () => 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
 
   'app.pickFolder': () => string | null
@@ -226,7 +228,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
 ]
 

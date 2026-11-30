@@ -296,6 +296,25 @@ export class Workspace {
         const st = { connected: false, email: null, scopes: [], missingScopes: [], clientConfigured: false, error: null, connecting: false, message: 'Gmail and Google Calendar are connected from the Mac app.' }
         return { gmail: st, calendar: st } as never
       },
+      'voice.transcribe': async (audioBase64, mime) => {
+        // Speech from the website's microphone: Whisper on Groq, with the user's key (or the plan's
+        // hosted key). The audio is not stored anywhere.
+        const key = this.vault.get('groq')
+        if (!key) throw new Error('Voice on the website needs a GroqCloud key (Settings → AI Providers).')
+        if (typeof audioBase64 !== 'string' || audioBase64.length > 4_000_000) throw new Error('That recording is too long (about 2 minutes at most).')
+        const type = /^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)(;.*)?$/.test(mime) ? mime.split(';')[0] : 'audio/webm'
+        const ext = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[type] ?? 'webm'
+        const form = new FormData()
+        form.append('file', new Blob([Buffer.from(audioBase64, 'base64')], { type }), `speech.${ext}`)
+        form.append('model', this.settings.voice.groqSttModel || 'whisper-large-v3-turbo')
+        form.append('response_format', 'json')
+        form.append('language', 'en')
+        const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(30000) })
+        if (res.status === 429) throw new Error('Speech recognition is rate-limited right now. Try again in a moment, or type instead.')
+        if (!res.ok) throw new Error(`Speech recognition failed (${res.status}).`)
+        const text = String(((await res.json()) as { text?: string }).text ?? '').trim()
+        return { text }
+      },
       'calendar.upcoming': () => [],
       'reminders.list': () => [],
       'diagnostics.last': () => null

@@ -18,6 +18,8 @@ interface Props {
   intensity: AnimationIntensity
   reduceMotion: boolean
   onClick?: () => void
+  /** Draw the CPU / memory / battery gauges (default true). */
+  gauges?: boolean
 }
 
 type RGB = [number, number, number]
@@ -192,9 +194,12 @@ export function Core(p: Props) {
         ctx.textBaseline = 'middle'
         ctx.fillText(`${label} ${raw === null ? '—' : Math.round(raw) + '%'}`, Math.cos(mid) * R * 1.1, Math.sin(mid) * R * 1.1)
       }
-      gauge(Math.PI * 0.6, Math.PI * 0.42, a.cpu, 'CPU', P.cpu)
-      gauge(Math.PI * -0.02, Math.PI * 0.42, a.mem, 'MEM', P.mem)
-      gauge(Math.PI * 1.29, Math.PI * 0.42, a.bat, 'PWR', P.battery, false)
+      // System gauges only where there is a system to show (the Mac app, not the website).
+      if (P.gauges !== false) {
+        gauge(Math.PI * 0.6, Math.PI * 0.42, a.cpu, 'CPU', P.cpu)
+        gauge(Math.PI * -0.02, Math.PI * 0.42, a.mem, 'MEM', P.mem)
+        gauge(Math.PI * 1.29, Math.PI * 0.42, a.bat, 'PWR', P.battery, false)
+      }
 
       // 3. rotating geometry: dodecagon + inscribed hexagram
       ctx.save()

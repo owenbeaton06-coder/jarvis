@@ -2,7 +2,7 @@
 // wake word, system monitor, macOS calendar, command mode) are not shown. Wide screens get the
 // HUD layout; phones get one panel at a time with a tab bar.
 import { useEffect, useState } from 'react'
-import { BookOpen, Brain, Cloud, CloudOff, LayoutGrid, MessageSquare, Newspaper, Settings as Gear } from 'lucide-react'
+import { BookOpen, Brain, Cloud, CloudOff, CircleDot, LayoutGrid, MessageSquare, Newspaper, Settings as Gear } from 'lucide-react'
 import { Toasts } from './components/Toasts'
 import { ClockWeather } from './panels/ClockWeather'
 import { IntelCentre } from './panels/IntelCentre'
@@ -12,16 +12,19 @@ import { Settings } from './settings/Settings'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { errText } from './lib/rpc'
 import { providerChip } from './lib/status'
+import { WebCore } from './panels/WebCore'
+import { startWebVoice } from './audio/webVoice'
 
-type Tab = 'chat' | 'intel' | 'today'
+type Tab = 'core' | 'chat' | 'intel' | 'today'
 
 export function WebApp() {
   const ready = useStore((s) => s.ready)
   const settings = useStore((s) => s.settings)
-  const [tab, setTab] = useState<Tab>('chat')
+  const [tab, setTab] = useState<Tab>('core')
 
   useEffect(() => {
     const off = window.jarvis.on(handleEvent)
+    const offVoice = startWebVoice()
     void (async () => {
       try {
         await load.settings()
@@ -36,6 +39,7 @@ export function WebApp() {
     const timers = [setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000)]
     return () => {
       off()
+      offVoice()
       timers.forEach(clearInterval)
     }
   }, [])
@@ -67,19 +71,20 @@ export function WebApp() {
           <ClockWeather />
           <TodayCard />
         </aside>
-        <section className={`min-h-0 flex-col gap-3 ${tab === 'intel' ? 'flex h-full' : 'hidden'} md:flex`}>
-          <div className="hidden md:block xl:hidden">
-            <TodayCard compact />
+        <section className={`min-h-0 flex-col gap-3 ${tab === 'core' || tab === 'intel' ? 'flex h-full' : 'hidden'} md:flex`}>
+          <div className={`min-h-0 flex-1 flex-col ${tab === 'core' ? 'flex' : 'hidden'} md:flex`}>
+            <WebCore />
           </div>
-          <IntelCentre className="min-h-0 flex-1" />
+          <IntelCentre className={`min-h-0 ${tab === 'intel' ? 'flex-1' : 'hidden'} md:block md:h-[min(320px,36vh)] md:flex-none md:shrink-0`} />
         </section>
         <aside className={`min-h-0 ${tab === 'chat' ? 'block h-full' : 'hidden'} md:block`}>
           <Comms />
         </aside>
       </main>
-      <nav className="grid shrink-0 grid-cols-3 border-t border-[rgba(var(--accent-rgb),0.15)] bg-black/60 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
+      <nav className="grid shrink-0 grid-cols-4 border-t border-[rgba(var(--accent-rgb),0.15)] bg-black/60 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
         {(
           [
+            ['core', 'JARVIS', <CircleDot key="j" size={18} />],
             ['chat', 'Comms', <MessageSquare key="c" size={18} />],
             ['intel', 'Intel', <LayoutGrid key="i" size={18} />],
             ['today', 'Today', <Newspaper key="t" size={18} />]

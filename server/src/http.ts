@@ -187,7 +187,17 @@ export async function buildServer(d: ServerDeps) {
       const b = z.object({ method: z.string().min(1).max(60), args: z.array(z.unknown()).max(10) }).parse(req.body)
       const tz = req.headers['x-timezone']
       const timezone = typeof tz === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) ? tz : undefined
-      return { result: (await d.workspaces.call(req.user, b.method, b.args, timezone)) ?? null }
+      try {
+        return { result: (await d.workspaces.call(req.user, b.method, b.args, timezone)) ?? null }
+      } catch (e) {
+        if (e instanceof AuthError || e instanceof LimitError || e instanceof z.ZodError) throw e
+        // JARVIS's own errors are written for the user (the Mac app shows the same ones); pass them on.
+        // Anything that looks internal (stack traces, file paths, SQL) stays in the server log.
+        const msg = e instanceof Error ? e.message : String(e)
+        if (/\/(?:Users|home|app)\/|SQLITE|at .+:\d+:\d+|ECONN|SyntaxError/i.test(msg) || msg.length > 600) throw e
+        app.log.warn({ method: b.method, err: msg }, 'rpc refused')
+        return reply.status(400).send({ error: msg })
+      }
     })
   })
 

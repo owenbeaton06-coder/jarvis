@@ -25,7 +25,7 @@ async function boot() {
   const recovering = path === '/reset' || location.hash.includes('type=recovery')
   const session = await account.init()
   const q = new URLSearchParams(location.search)
-  const notice = q.has('deleted') ? 'Your account was deleted.' : q.has('password-changed') ? 'Password changed. You are signed in.' : q.has('confirmed') ? 'Email confirmed.' : undefined
+  const notice = q.has('disconnected') ? 'JARVIS was disconnected from your Owen ID. Sign in to reconnect it.' : q.has('deleted') ? 'Your account was deleted.' : q.has('password-changed') ? 'Password changed. You are signed in.' : q.has('confirmed') ? 'Email confirmed.' : undefined
   if (recovering) {
     if (session) return root.render(<AuthScreen account={account} initial="new-password" />)
     return root.render(<AuthScreen account={account} initial="reset" notice="That reset link has expired. Request a new one." />)

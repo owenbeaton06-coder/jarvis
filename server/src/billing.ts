@@ -20,6 +20,8 @@ export interface BillingDeps {
   siteUrl: string
   /** The user's data changed on the hub (refresh their web workspace). */
   changed?: (userId: string) => void
+  /** Owen Corp audit log (plan changes are security-relevant account events). */
+  audit?: (userId: string, action: string, details: Record<string, unknown>) => Promise<void>
   log: (msg: string, err?: unknown) => void
 }
 
@@ -81,6 +83,7 @@ async function applySubscription(d: BillingDeps, userId: string, sub: StripeSubs
     cancelAtPeriodEnd: !!sub.cancel_at_period_end
   })
   const after = (await d.commerce.subscription(userId)).plan
+  if (after !== before || sub.cancel_at_period_end) await d.audit?.(userId, 'billing.subscription-changed', { from: before, to: after, status: sub.status, cancelAtPeriodEnd: !!sub.cancel_at_period_end }).catch(() => undefined)
   const name = d.commerce.plans[after].name
   const title = after !== before ? `You're now on ${name}` : sub.cancel_at_period_end ? `${name} will end at the close of this billing period` : sub.status === 'past_due' ? 'Payment failed: please update your card' : null
   if (title) await d.hub.notify(userId, { kind: 'billing', title, body: after !== before ? `Your plan changed from ${d.commerce.plans[before].name} to ${name}. Limits update immediately on every device.` : 'Manage it any time in Settings → Account → Subscription.', level: sub.status === 'past_due' ? 'warn' : 'info' })

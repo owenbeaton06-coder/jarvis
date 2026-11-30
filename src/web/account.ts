@@ -63,13 +63,14 @@ export class WebAccount {
   async api<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(path, {
       method,
-      headers: { Authorization: `Bearer ${await this.token()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), 'x-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone },
+      headers: { Authorization: `Bearer ${await this.token()}`, 'x-owen-app': 'jarvis', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), 'x-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone },
       body: body === undefined ? undefined : JSON.stringify(body)
     })
     const json = (await res.json().catch(() => ({}))) as T & { error?: string }
-    if (res.status === 401) {
+    // Signed out, or JARVIS was disconnected from the Owen ID: back to sign-in (which reconnects it).
+    if (res.status === 401 || (res.status === 403 && /disconnected/i.test(json.error ?? ''))) {
       await this.sb.auth.signOut({ scope: 'local' })
-      location.reload()
+      location.assign(res.status === 403 ? '/signin?disconnected=1' : '/signin')
     }
     if (!res.ok) throw new Error(json.error ?? `The JARVIS server answered ${res.status}.`)
     return json
@@ -84,12 +85,19 @@ export class WebAccount {
   async signIn(email: string, password: string): Promise<AccountStatus> {
     const { error } = await this.sb.auth.signInWithPassword({ email, password })
     this.fail(error)
+    await this.connect()
     return this.status()
+  }
+
+  /** Signing in to JARVIS connects it to the Owen ID (or reconnects it after a disconnect). */
+  async connect(): Promise<void> {
+    await this.api('POST', '/owen/v1/me/connect', {}).catch(() => undefined)
   }
 
   async signUp(email: string, password: string, name: string): Promise<{ confirmEmail: boolean }> {
     const { data, error } = await this.sb.auth.signUp({ email, password, options: { data: { name: name.trim() }, emailRedirectTo: `${this.config.siteUrl}/app?confirmed=1` } })
     this.fail(error)
+    if (data.session) await this.connect()
     return { confirmEmail: !data.session }
   }
 

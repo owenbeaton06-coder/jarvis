@@ -169,6 +169,8 @@ export class AccountService {
   private async finishSignIn(s: Session, password: string): Promise<void> {
     this.session = s
     this.persist()
+    // Signing in to JARVIS connects it to the Owen ID (or reconnects it after a disconnect).
+    await this.api('POST', '/owen/v1/me/connect', {})
     const dev = await this.api<{ id: string; secret: string }>('POST', '/api/devices', { password, name: hostname().replace(/\.local$/, '') || 'Mac', platform: 'darwin' })
     this.d.vault.set('account_device', JSON.stringify(dev))
     this.error = null
@@ -357,26 +359,27 @@ export class AccountService {
   }
 
   /** The session was revoked elsewhere (e.g. "sign out of all devices"). */
-  private async signedOutRemotely(): Promise<void> {
+  private async signedOutRemotely(reason?: string): Promise<void> {
     this.session = null
     this.d.vault.clear('account_session')
     this.d.vault.clear('account_device')
     this.socket?.close()
     this.state = 'signed-out'
-    this.error = 'You were signed out of your JARVIS account. Sign in again to keep syncing.'
+    this.error = reason ?? 'You were signed out of your Owen ID. Sign in again to keep using JARVIS.'
     this.changed()
   }
 
   private async api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const res = await fetch(`${this.server}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${await this.token()}`, 'x-device-id': this.engine.deviceId, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: { Authorization: `Bearer ${await this.token()}`, 'x-owen-app': 'jarvis', 'x-device-id': this.engine.deviceId, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
     })
     const json = (await res.json().catch(() => ({}))) as T & { error?: string }
-    if (res.status === 401) {
-      await this.signedOutRemotely()
+    // Signed out, or JARVIS was disconnected from the Owen ID in the account dashboard.
+    if (res.status === 401 || (res.status === 403 && /disconnected/i.test(json.error ?? ''))) {
+      await this.signedOutRemotely(res.status === 403 ? json.error : undefined)
       throw new AccountError(json.error ?? 'Signed out.')
     }
     if (!res.ok) throw new AccountError(json.error ?? `The JARVIS server answered ${res.status}.`)
@@ -489,7 +492,7 @@ export class AccountService {
     this.socket = ws
     ws.onopen = async () => {
       try {
-        ws.send(JSON.stringify({ type: 'auth', token: await this.token(), deviceId: this.engine.deviceId }))
+        ws.send(JSON.stringify({ type: 'auth', token: await this.token(), deviceId: this.engine.deviceId, app: 'jarvis' }))
       } catch {
         ws.close()
       }
@@ -505,8 +508,9 @@ export class AccountService {
         /* ignore malformed */
       }
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.socket = null
+      if (ev.code === 4403) return void this.signedOutRemotely('JARVIS was disconnected from your Owen ID. Sign in to reconnect it.')
       if (!this.stopped && this.session) setTimeout(() => this.connect(), Math.min(60_000, 2_000 * 2 ** this.retry))
     }
     ws.onerror = () => undefined

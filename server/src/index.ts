@@ -14,6 +14,7 @@ import { WorkspaceManager } from './workspaces'
 import { Commerce } from './commerce'
 import { loadPlans } from './plans'
 import { StripeClient } from './stripe'
+import { Owen } from './owen'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -33,6 +34,7 @@ async function main() {
   const dbUrl = need('DATABASE_URL')
   const sql = dbUrl.startsWith('pglite:') ? await pgliteSql(dbUrl.slice(7) || undefined) : await pgSql(dbUrl)
   await migrate(sql)
+  const owen = await Owen.create(sql)
   setFeedFetcher(safeFetchText) // user-supplied feed URLs never reach the server's own network
   const hub = new Hub(sql, box)
   const bus = new Bus()
@@ -52,7 +54,8 @@ async function main() {
     admin: new SupabaseAdmin(supabaseUrl, supabaseAnonKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null, sql),
     config: { supabaseUrl, supabaseAnonKey, siteUrl, version: process.env.JARVIS_VERSION ?? '0.1.0' },
     commerce,
-    billing: { stripe: env('STRIPE_SECRET_KEY') ? new StripeClient(env('STRIPE_SECRET_KEY')!) : null, webhookSecret: env('STRIPE_WEBHOOK_SECRET'), siteUrl, changed: (u) => workspaces.changed(u), log },
+    owen,
+    billing: { stripe: env('STRIPE_SECRET_KEY') ? new StripeClient(env('STRIPE_SECRET_KEY')!) : null, webhookSecret: env('STRIPE_WEBHOOK_SECRET'), siteUrl, changed: (u) => workspaces.changed(u), audit: (userId, action, details) => owen.audit.log(action, { userId, appId: 'owen-billing' }, null, details), log },
     demo: { key: env('JARVIS_DEMO_GROQ_KEY') ?? operator.groq ?? null, dailyCap: Number(env('JARVIS_DEMO_DAILY_CAP') ?? 300) },
     releasesDir: resolve(process.env.RELEASES_DIR ?? join(here, '..', 'releases')),
     webRoot: resolve(process.env.WEB_ROOT ?? join(here, '..', '..', 'out', 'web')),

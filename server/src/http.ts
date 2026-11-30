@@ -15,6 +15,7 @@ import { billingRoutes, publicBillingRoutes, type BillingDeps } from './billing'
 import type { Commerce } from './commerce'
 import { demoRoutes, type DemoOptions } from './demo'
 import { releaseRoutes } from './releases'
+import { owenRoutes, type Owen } from './owen'
 
 export interface Workspaces {
   /** A typed RPC from the web app, run in the user's workspace. */
@@ -40,6 +41,8 @@ export interface ServerDeps {
   billing?: Omit<BillingDeps, 'hub' | 'bus' | 'commerce'>
   demo?: DemoOptions
   releasesDir?: string
+  /** The Owen Corp control plane (identity, registry, audit). */
+  owen?: Owen
   webRoot?: string
   log?: boolean
 }
@@ -76,17 +79,34 @@ export async function buildServer(d: ServerDeps) {
     reply.status(status).send({ error: message })
   })
 
-  const authenticate = async (req: FastifyRequest) => {
+  const authenticate = async (req: FastifyRequest, reply: FastifyReply) => {
     const h = req.headers.authorization
     if (!h?.startsWith('Bearer ')) throw new AuthError('Not signed in.')
     req.user = await d.verifier.verify(h.slice(7))
+    // Owen Corp: the requesting product must be registered, active, and connected to this Owen ID.
+    if (d.owen) {
+      const a = await d.owen.accounts.access(req.user, d.owen.appOf(req))
+      if (!a.ok) return reply.status(a.status).send({ error: a.error })
+    }
   }
+  const audit = (req: FastifyRequest, action: string, target?: string | null, details?: Record<string, unknown>) => d.owen?.audit.log(action, d.owen.ctx(req, req.user), target, details).catch((e) => app.log.error(e))
   const deviceOf = (req: FastifyRequest) => {
     const v = req.headers['x-device-id']
     return typeof v === 'string' && v.length <= 80 ? v : null
   }
 
   app.get('/api/health', async () => ({ ok: true, version: d.config.version }))
+  if (d.owen)
+    owenRoutes(app, {
+      owen: d.owen,
+      verifier: d.verifier,
+      commerce: d.commerce,
+      config: d.config,
+      // Disconnecting JARVIS also revokes its Macs, so they can no longer sync or read keys.
+      onDisconnect: async (userId, appId) => {
+        if (appId === 'jarvis') for (const dev of await d.hub.devices(userId)) await d.hub.revokeDevice(userId, dev.id)
+      }
+    })
   const billingDeps = d.commerce ? { ...(d.billing ?? { stripe: null, webhookSecret: null, siteUrl: d.config.siteUrl, log: () => undefined }), commerce: d.commerce, hub: d.hub, bus } : null
   if (billingDeps) publicBillingRoutes(app, billingDeps)
   if (d.demo) demoRoutes(app, d.demo)
@@ -129,6 +149,7 @@ export async function buildServer(d: ServerDeps) {
       const name = secretName.parse((req.params as { name: string }).name)
       const { value } = z.object({ value: z.string().max(4000) }).parse(req.body)
       await d.hub.setSecret(req.user.userId, name, value)
+      void audit(req, value.trim() ? 'keys.set' : 'keys.cleared', name)
       bus.publish(req.user.userId, { type: 'secrets' }, deviceOf(req))
       d.workspaces?.keysChanged(req.user.userId)
       return (await d.hub.secretStatus(req.user.userId)).find((s) => s.name === name)
@@ -136,6 +157,7 @@ export async function buildServer(d: ServerDeps) {
     api.delete('/api/secrets/:name', async (req) => {
       const name = secretName.parse((req.params as { name: string }).name)
       await d.hub.clearSecret(req.user.userId, name)
+      void audit(req, 'keys.cleared', name)
       bus.publish(req.user.userId, { type: 'secrets' }, deviceOf(req))
       d.workspaces?.keysChanged(req.user.userId)
       return (await d.hub.secretStatus(req.user.userId)).find((s) => s.name === name)
@@ -147,18 +169,29 @@ export async function buildServer(d: ServerDeps) {
       if (typeof id !== 'string' || typeof secret !== 'string' || !(await d.hub.verifyDevice(req.user.userId, id, secret))) return reply.status(403).send({ error: 'This device is not registered to your account.' })
       if (!(await requireSync(req, reply))) return reply
       reply.header('Cache-Control', 'no-store')
+      void audit(req, 'keys.exported', id)
       return d.hub.secrets(req.user.userId)
     })
 
     // ---------------- devices ----------------
     api.post('/api/devices', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req, reply) => {
       const b = z.object({ password: z.string().min(1).max(500), name: z.string().min(1).max(100), platform: z.enum(['darwin']) }).parse(req.body)
-      if (!req.user.email || !(await d.admin.checkPassword(req.user.email, b.password))) return reply.status(403).send({ error: 'The password was not accepted.' })
+      if (!req.user.email || !(await d.admin.checkPassword(req.user.email, b.password))) {
+        void audit(req, 'device.register-refused', b.name)
+        return reply.status(403).send({ error: 'The password was not accepted.' })
+      }
       reply.header('Cache-Control', 'no-store')
-      return d.hub.registerDevice(req.user.userId, b.name, b.platform)
+      const dev = await d.hub.registerDevice(req.user.userId, b.name, b.platform)
+      void audit(req, 'device.registered', dev.id, { name: b.name, platform: b.platform })
+      return dev
     })
     api.get('/api/devices', async (req) => d.hub.devices(req.user.userId))
-    api.delete('/api/devices/:id', async (req) => ({ ok: await d.hub.revokeDevice(req.user.userId, z.string().uuid().parse((req.params as { id: string }).id)) }))
+    api.delete('/api/devices/:id', async (req) => {
+      const id = z.string().uuid().parse((req.params as { id: string }).id)
+      const ok = await d.hub.revokeDevice(req.user.userId, id)
+      if (ok) void audit(req, 'device.revoked', id)
+      return { ok }
+    })
 
     // ---------------- account ----------------
     api.get('/api/account', async (req) => ({
@@ -169,13 +202,26 @@ export async function buildServer(d: ServerDeps) {
       devices: await d.hub.devices(req.user.userId),
       sessions: await d.admin.sessions(req.user.userId)
     }))
-    api.delete('/api/account/sessions/:id', async (req) => ({ ok: await d.admin.revokeSession(req.user.userId, z.string().uuid().parse((req.params as { id: string }).id)) }))
-    api.post('/api/account/signout-others', async (req) => ({ revoked: await d.admin.revokeAllSessions(req.user.userId, req.user.sessionId) }))
+    api.delete('/api/account/sessions/:id', async (req) => {
+      const id = z.string().uuid().parse((req.params as { id: string }).id)
+      const ok = await d.admin.revokeSession(req.user.userId, id)
+      if (ok) void audit(req, 'session.revoked', id)
+      return { ok }
+    })
+    api.post('/api/account/signout-others', async (req) => {
+      const revoked = await d.admin.revokeAllSessions(req.user.userId, req.user.sessionId)
+      void audit(req, 'session.signed-out-others', null, { revoked })
+      return { revoked }
+    })
     api.post('/api/account/delete', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (req, reply) => {
       const b = z.object({ password: z.string().min(1).max(500), confirm: z.literal('DELETE') }).parse(req.body)
       if (!req.user.email || !(await d.admin.checkPassword(req.user.email, b.password))) return reply.status(403).send({ error: 'The password was not accepted.' })
       await d.workspaces?.destroy(req.user.userId)
       await d.hub.deleteUser(req.user.userId)
+      if (d.owen) {
+        await d.owen.accounts.deleteUser(req.user.userId)
+        await d.owen.audit.log('account.deleted', { appId: d.owen.appOf(req) })
+      }
       await d.admin.deleteUser(req.user.userId)
       bus.publish(req.user.userId, { type: 'account-deleted' })
       return { ok: true }
@@ -209,8 +255,9 @@ export async function buildServer(d: ServerDeps) {
       socket.on('message', async (raw: Buffer) => {
         if (cleanup.length) return // only the auth message is accepted from clients
         try {
-          const m = z.object({ type: z.literal('auth'), token: z.string().max(8000), deviceId: z.string().max(80).nullable().optional(), web: z.boolean().optional() }).parse(JSON.parse(raw.toString()))
+          const m = z.object({ type: z.literal('auth'), token: z.string().max(8000), deviceId: z.string().max(80).nullable().optional(), web: z.boolean().optional(), app: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/).optional() }).parse(JSON.parse(raw.toString()))
           const user = await d.verifier.verify(m.token)
+          if (d.owen && !(await d.owen.accounts.access(user, typeof m.app === 'string' ? m.app : 'jarvis')).ok) return socket.close(4403, 'application disconnected')
           clearTimeout(timer)
           const send = (msg: unknown) => socket.readyState === 1 && socket.send(JSON.stringify(msg))
           cleanup.push(bus.add(user.userId, { deviceId: m.deviceId ?? null, send }))

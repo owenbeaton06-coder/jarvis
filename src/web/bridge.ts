@@ -17,7 +17,7 @@ export function webBridge(account: WebAccount): JarvisBridge {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`)
     ws.onopen = async () => {
       try {
-        ws.send(JSON.stringify({ type: 'auth', token: await account.token(), web: true }))
+        ws.send(JSON.stringify({ type: 'auth', token: await account.token(), web: true, app: 'jarvis' }))
       } catch {
         ws.close()
       }
@@ -36,7 +36,7 @@ export function webBridge(account: WebAccount): JarvisBridge {
     ws.onclose = (e) => {
       account.connected = false
       account.changed()
-      if (e.code === 4401) return void account.signOut()
+      if (e.code === 4401 || e.code === 4403) return void account.signOut()
       retry = Math.min(retry + 1, 6)
       setTimeout(connect, 1000 * 2 ** retry)
     }

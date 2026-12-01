@@ -419,6 +419,14 @@ export interface ApprovalRequest {
   title: string
   detail: string // exact command / effect shown to the user
   danger: boolean
+  /** Why JARVIS wants to do it (its stated reason). */
+  why?: string
+  /** The setting or thing that will change. */
+  setting?: string
+  /** Whether and how it can be undone. */
+  reversible?: string
+  /** 1 read-only, 2 ordinary control, 3 sensitive. */
+  level?: 1 | 2 | 3
 }
 
 export interface CalendarEvent {
@@ -689,3 +697,132 @@ export interface VisionAnswer {
   ms: number
   frames: number
 }
+
+// ---- macOS system control ----
+export interface AudioDevice {
+  uid: string
+  name: string
+  transport: string
+  volume: number | null
+  muted: boolean | null
+  volumeSettable: boolean
+}
+export interface AudioStatus {
+  output: AudioDevice | null
+  input: AudioDevice | null
+  outputs: AudioDevice[]
+  inputs: AudioDevice[]
+}
+export interface DisplayInfo {
+  id: number
+  name: string
+  builtIn: boolean
+  main: boolean
+  points: { width: number; height: number }
+  pixels: { width: number; height: number }
+  scale: number
+  refreshHz: number
+  mirrored: boolean
+  hdr: boolean
+}
+export interface AppearanceState {
+  mode: 'light' | 'dark'
+  automatic: boolean
+}
+export interface WifiStatus {
+  present: boolean
+  interface?: string
+  power?: boolean
+  connected?: boolean
+  ssid?: string | null
+  /** Connected but macOS hides the network name (JARVIS lacks Location permission). */
+  ssidHidden?: boolean
+  rssi?: number
+  noise?: number
+  txRateMbps?: number
+  channel?: number
+  band?: string
+  location?: string
+}
+export interface BluetoothDevice {
+  name: string
+  address: string
+  connected: boolean
+  paired: boolean
+  kind: 'audio' | 'input' | 'phone' | 'computer' | 'wearable' | 'other'
+}
+export interface BluetoothStatus {
+  authorization: string
+  power: boolean | null
+  controller?: string
+  devices: BluetoothDevice[]
+  nearby?: BluetoothDevice[]
+}
+export interface AxElement {
+  path: string
+  depth: number
+  role: string
+  subrole?: string
+  title?: string
+  label?: string
+  help?: string
+  identifier?: string
+  value?: string
+  enabled?: boolean
+  focused?: boolean
+  actions?: string[]
+  editable?: boolean
+}
+export interface AxTree {
+  app: string
+  bundleId: string
+  windows: string[]
+  elements: AxElement[]
+  truncated: boolean
+}
+
+export type PermissionId = 'accessibility' | 'automation' | 'camera' | 'microphone' | 'screen' | 'calendars' | 'reminders' | 'bluetooth' | 'location' | 'files'
+export type PermissionState = 'authorized' | 'not-authorized' | 'needs-attention' | 'not-supported'
+export interface PermissionInfo {
+  id: PermissionId
+  label: string
+  /** What JARVIS uses it for. */
+  description: string
+  /** macOS's raw answer, e.g. granted / denied / not-determined / restricted. */
+  status: string
+  state: PermissionState
+  /** How access is obtained: the macOS prompt, or a switch the user turns on in System Settings. */
+  mechanism: string
+  /** True when macOS can still show its own prompt (status not determined). */
+  canRequest: boolean
+  checkedAt: string
+  error: string | null
+}
+
+export interface MacSystemOverview {
+  wifi: WifiStatus | null
+  bluetooth: BluetoothStatus | null
+  audio: AudioStatus | null
+  displays: DisplayInfo[] | null
+  appearance: AppearanceState | null
+  battery: SystemSnapshot['battery']
+  power: SystemSnapshot['power']
+  storage: SystemSnapshot['storage']
+  apps: { name: string; bundleId: string; active: boolean; hidden: boolean }[] | null
+  errors: Record<string, string>
+  at: string
+}
+
+export type SettingsPane = 'wifi' | 'bluetooth' | 'network' | 'sound' | 'displays' | 'appearance' | 'focus' | 'notifications' | 'battery' | 'storage' | 'general' | 'privacy' | PermissionId
+
+/** A change the user makes from the System dashboard (their own click, so no approval card). */
+export type SystemControl =
+  | { kind: 'volume'; direction: 'output' | 'input'; level?: number; mute?: boolean }
+  | { kind: 'audio-device'; direction: 'output' | 'input'; device: string }
+  | { kind: 'appearance'; mode: 'light' | 'dark' }
+  | { kind: 'wifi-power'; on: boolean }
+  | { kind: 'bluetooth'; device: string; connect: boolean }
+  | { kind: 'bluetooth-scan' }
+  | { kind: 'activate'; app: string }
+  | { kind: 'quit'; app: string }
+  | { kind: 'focus'; name: string }

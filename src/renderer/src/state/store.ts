@@ -33,7 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {

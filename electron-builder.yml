@@ -39,7 +39,10 @@ mac:
     NSCalendarsUsageDescription: JARVIS reads and creates calendar events when you ask about or update your schedule.
     NSRemindersFullAccessUsageDescription: JARVIS reads and creates reminders when you ask.
     NSRemindersUsageDescription: JARVIS reads and creates reminders when you ask.
-    NSAppleEventsUsageDescription: JARVIS opens applications you ask for.
+    NSAppleEventsUsageDescription: JARVIS controls the apps you ask it to, such as Safari, and System Events for light and dark mode.
+    NSBluetoothAlwaysUsageDescription: JARVIS shows and connects your Bluetooth devices when you ask.
+    NSLocationUsageDescription: macOS requires Location permission for apps to read the Wi-Fi network name. JARVIS uses it only to show which network you are on.
+    NSLocationWhenInUseUsageDescription: macOS requires Location permission for apps to read the Wi-Fi network name. JARVIS uses it only to show which network you are on.
     LSUIElement: false
 npmRebuild: false
 afterPack: build/afterPack.cjs

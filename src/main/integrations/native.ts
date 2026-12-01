@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { CalendarEvent, Reminder } from '@shared/types'
+import type { AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
 
 export interface EventPatch {
   title?: string
@@ -81,5 +81,59 @@ export class NativeBridge {
   }
   pdfText(path: string): Promise<{ pages: number; text: string }> {
     return this.call('pdf-text', { path }, 120000)
+  }
+
+  // System control (System.swift). Each reads back the state macOS reports after a change.
+  audio(): Promise<AudioStatus> {
+    return this.call('audio', {}, 10000)
+  }
+  setAudio(a: { direction: 'output' | 'input'; level?: number; mute?: boolean; device?: string }): Promise<{ device: AudioDevice }> {
+    return this.call('audio-set', a, 10000)
+  }
+  async displays(): Promise<DisplayInfo[]> {
+    return (await this.call<{ displays: DisplayInfo[] }>('displays', {}, 10000)).displays
+  }
+  appearance(): Promise<AppearanceState> {
+    return this.call('appearance', {}, 10000)
+  }
+  wifi(): Promise<WifiStatus> {
+    return this.call('wifi', {}, 10000)
+  }
+  wifiPower(on: boolean): Promise<WifiStatus> {
+    return this.call('wifi-power', { on }, 20000)
+  }
+  /** Shows macOS's Location prompt (needed to read the Wi-Fi network name) and waits for the answer. */
+  requestLocation(): Promise<{ location: string }> {
+    return this.call('request-location', {}, 130000)
+  }
+  /** Paired devices (and nearby ones when discovering). Can show the Bluetooth prompt the first time. */
+  bluetooth(discover = false): Promise<BluetoothStatus> {
+    return this.call('bluetooth', { discover }, discover ? 30000 : 10000)
+  }
+  async bluetoothAuth(): Promise<string> {
+    return (await this.call<{ authorization: string }>('bluetooth-auth', {}, 5000)).authorization
+  }
+  bluetoothConnect(device: string, connect: boolean): Promise<{ device: BluetoothDevice; verified: boolean }> {
+    return this.call('bluetooth-connect', { device, connect }, 30000)
+  }
+  activateApp(app: string): Promise<{ name: string; bundleId: string; active: boolean }> {
+    return this.call('app-activate', { app }, 10000)
+  }
+  /** A normal quit request (like ⌘Q); the app may show its own save dialog. Never force-quits. */
+  quitApp(app: string): Promise<{ name: string; quit: boolean }> {
+    return this.call('app-quit', { app }, 15000)
+  }
+  privacy(): Promise<{ accessibility: string; screen: string; bluetooth: string; location: string; automationSystemEvents: string }> {
+    return this.call('privacy', {}, 10000)
+  }
+  // Accessibility (Accessibility.swift).
+  axTree(a: { app?: string; query?: string; depth?: number; max?: number; menus?: boolean }): Promise<AxTree> {
+    return this.call('ax-tree', a, 30000)
+  }
+  axAct(a: { app?: string; path: string; action: string; value?: string; expectRole?: string; expectName?: string }): Promise<{ app: string; before: AxElement; after: AxElement | null; windows: string[] }> {
+    return this.call('ax-act', a, 20000)
+  }
+  axMenu(a: { app?: string; menu: string[] }): Promise<{ app: string; chose: string[]; windows: string[] }> {
+    return this.call('ax-menu', a, 20000)
   }
 }

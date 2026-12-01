@@ -43,6 +43,27 @@ import { PROBE_CODE, VisionService } from './vision/service'
 import type { CameraPermission, VisionFrame } from '@shared/types'
 import { randomUUID } from 'node:crypto'
 import type { SyncEntity } from '@shared/sync'
+import { execFile } from 'node:child_process'
+import { z } from 'zod'
+import { MacSystemController } from './system/controller'
+import { PermissionManager } from './system/permissions'
+import type { BluetoothStatus, SystemControl } from '@shared/types'
+
+const osascript = (script: string) => new Promise<void>((res, rej) => execFile('/usr/bin/osascript', ['-e', script], { timeout: 120000 }, (e) => (e ? rej(e) : res())))
+const PERMISSION_IDS = z.enum(['accessibility', 'automation', 'camera', 'microphone', 'screen', 'calendars', 'reminders', 'bluetooth', 'location', 'files'])
+const SETTINGS_PANES = z.enum(['wifi', 'bluetooth', 'network', 'sound', 'displays', 'appearance', 'focus', 'notifications', 'battery', 'storage', 'general', 'privacy', 'accessibility', 'automation', 'camera', 'microphone', 'screen', 'calendars', 'reminders', 'location', 'files'])
+const dir = z.enum(['output', 'input'])
+const SYSTEM_CONTROL = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('volume'), direction: dir, level: z.number().int().min(0).max(100).optional(), mute: z.boolean().optional() }),
+  z.object({ kind: z.literal('audio-device'), direction: dir, device: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal('appearance'), mode: z.enum(['light', 'dark']) }),
+  z.object({ kind: z.literal('wifi-power'), on: z.boolean() }),
+  z.object({ kind: z.literal('bluetooth'), device: z.string().min(1).max(200), connect: z.boolean() }),
+  z.object({ kind: z.literal('bluetooth-scan') }),
+  z.object({ kind: z.literal('activate'), app: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal('quit'), app: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal('focus'), name: z.string().min(1).max(200) })
+])
 
 
 export interface Paths {
@@ -83,6 +104,8 @@ export class JarvisApp {
   readonly library: LibraryService
   readonly browser: BrowserService
   readonly vision: VisionService
+  readonly mac: MacSystemController
+  readonly permissions: PermissionManager
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -104,6 +127,15 @@ export class JarvisApp {
     this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log })
     this.browser = new BrowserService({ emit, mode: () => this.settings.browser.mode, browser: () => this.settings.browser.browser, screenshotsDir: join(paths.dataDir, 'screenshots'), log: this.log })
     this.library = new LibraryService({ repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
+    this.mac = new MacSystemController(this.native, (url) => shell.openExternal(url))
+    this.permissions = new PermissionManager({
+      native: this.native,
+      mediaStatus: (k) => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus(k) : 'granted'),
+      askMedia: (k) => systemPreferences.askForMediaAccess(k),
+      axTrusted: (prompt) => process.platform === 'darwin' && systemPreferences.isTrustedAccessibilityClient(prompt),
+      pingSystemEvents: () => osascript('tell application "System Events" to get name'),
+      openExternal: (url) => shell.openExternal(url)
+    })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -122,7 +154,9 @@ export class JarvisApp {
         memory: this.memory,
         library: this.library,
         browser: this.browser,
-        camera: this.camera()
+        camera: this.camera(),
+        mac: this.mac,
+        permissions: this.permissions
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -838,6 +872,59 @@ export class JarvisApp {
   }
 
   /** The real macOS prompt for Calendar or Reminders (macOS asks only once; later changes are in System Settings). */
+  /** A change the user made on the System dashboard: their click is the authorization; it is still logged. */
+  private async systemControl(c: SystemControl): Promise<{ message: string; bluetooth?: BluetoothStatus }> {
+    const m = this.mac
+    let out: { message: string; bluetooth?: BluetoothStatus }
+    try {
+      switch (c.kind) {
+        case 'volume': {
+          const r = await m.setAudio(c)
+          out = { message: `${r.device.name}: ${r.device.volume ?? '?'}%${r.device.muted ? ' (muted)' : ''}` }
+          break
+        }
+        case 'audio-device': {
+          const r = await m.setAudio({ direction: c.direction, device: c.device })
+          out = { message: `${c.direction === 'input' ? 'Input' : 'Output'}: ${r.device.name}` }
+          break
+        }
+        case 'appearance':
+          out = { message: `${(await m.setAppearance(c.mode)).mode} mode` }
+          break
+        case 'wifi-power':
+          out = { message: `Wi-Fi ${(await m.setWifiPower(c.on)).power ? 'on' : 'off'}` }
+          break
+        case 'bluetooth': {
+          const r = await m.connectBluetooth(c.device, c.connect)
+          out = { message: `${r.device.name} ${r.device.connected ? 'connected' : 'disconnected'}${r.verified ? '' : ' (not confirmed yet)'}` }
+          break
+        }
+        case 'bluetooth-scan': {
+          const b = await m.bluetooth(true)
+          out = { message: `${b.nearby?.length ?? 0} nearby device(s) found`, bluetooth: b }
+          break
+        }
+        case 'activate':
+          out = { message: `${(await m.activateApp(c.app)).name} is frontmost` }
+          break
+        case 'quit': {
+          const r = await m.quitApp(c.app)
+          out = { message: r.quit ? `${r.name} quit` : `${r.name} is asking about unsaved work` }
+          break
+        }
+        case 'focus':
+          out = { message: `Ran “${await m.runFocusShortcut(c.name)}”` }
+          break
+      }
+    } catch (e) {
+      this.repos.activity.log({ tool: `system:${c.kind}`, args: c, status: 'error', approvedBy: 'user', result: e instanceof Error ? e.message : String(e) })
+      throw e
+    }
+    this.repos.activity.log({ tool: `system:${c.kind}`, args: c, status: 'ok', approvedBy: 'user', result: out.message })
+    this.emit({ type: 'data-changed', entity: 'activity' })
+    return out
+  }
+
   async requestMacAccess(which?: 'calendar' | 'reminders'): Promise<IntegrationStatus> {
     if (!this.native.available) return this.integrationStatus()
     const t0 = Date.now()
@@ -1019,6 +1106,18 @@ export class JarvisApp {
       },
 
       'system.snapshot': () => systemSnapshot(this.native),
+      'system.mac': () => this.mac.overview(),
+      'system.permissions': () => this.permissions.list(),
+      'system.requestPermission': async (id) => {
+        const r = await this.permissions.request(PERMISSION_IDS.parse(id))
+        this.repos.activity.log({ tool: 'request_permission', args: { permission: id }, status: 'ok', approvedBy: 'user', result: r.action })
+        return r.info
+      },
+      'system.openSettings': async (pane, app) => {
+        await this.mac.openSettings(SETTINGS_PANES.parse(pane), app ? z.string().regex(/^[\w.-]+$/).parse(app) : undefined)
+      },
+      'system.focusShortcuts': () => this.mac.focusShortcuts(),
+      'system.control': (c) => this.systemControl(SYSTEM_CONTROL.parse(c)),
       'calendar.upcoming': async (days) => {
         const start = new Date()
         start.setHours(0, 0, 0, 0)

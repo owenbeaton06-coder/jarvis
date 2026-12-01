@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -15,7 +15,8 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   calendar: 'calendar events, schedule, conflicts and reminders',
   email: 'Gmail: inbox, search, threads, priority mail, drafts and sending',
   information: 'web search, reading web pages, news headlines, weather and the daily briefing',
-  system: 'computer status (CPU, memory, battery, network), running apps, volume',
+  system: 'Mac settings and status: Wi-Fi, Bluetooth, sound devices and volume, displays, light/dark mode, Focus, battery, storage, CPU, running apps, quitting apps, privacy permissions, System Settings pages',
+  accessibility: 'operate other apps’ interfaces through macOS Accessibility: read buttons/labels/fields, press controls, type into fields, choose menu items',
   desktop: 'open apps and websites, dev environment, media controls, scripts and shell commands',
   files: 'find, read, create, move and trash files',
   vision: 'the Mac camera: open it, look at what it shows, close it',
@@ -27,7 +28,8 @@ const RULES: [ToolGroup, RegExp][] = [
   ['calendar', /\b(calendar|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
   ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],
   ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],
-  ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|wifi|wi-fi|network|uptime|slow)\b/i],
+  ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|unmute|louder|quieter|wifi|wi-fi|network|internet|uptime|slow|bluetooth|airpods|headphones|speakers?|microphone|mic|sound|audio|display|displays|monitor|screen|brightness|dark mode|light mode|appearance|focus|do not disturb|dnd|notifications?|permissions?|privacy|settings|preferences|quit|close)\b/i],
+  ['accessibility', /\b(click|press|button|menu|menu bar|toggle|checkbox|text field|type (?:in|into)|fill in|interface|accessibility|in (?:the )?(?:app|window)|system settings)\b/i],
   ['desktop', /\b(open|launch|start|quit|close|app|application|play|pause|skip|music|spotify|song|cursor|vs ?code|xcode|terminal|shell|command|run|script|install|dev environment|browser|safari|chrome)\b/i],
   ['vision', /\b(camera|webcam|vision|look at|see this|you see|showing you|holding|in front of me|what am i|read this|this document|this diagram|this label|where is the|what changed)\b/i],
   ['browser', /\b(safari|browser|tab|tabs|web ?page|this page|the page|this site|website|webpage|click|fill (?:in|out)|form|log ?in to|sign ?in to|dashboard|download|navigate)\b/i],
@@ -38,7 +40,7 @@ const RULES: [ToolGroup, RegExp][] = [
 export function routeGroups(text: string, mode: OperatingMode, recent: Iterable<ToolGroup> = [], always: Iterable<ToolGroup> = []): Set<ToolGroup> {
   const g = new Set<ToolGroup>(['memory', ...recent, ...always])
   for (const [group, re] of RULES) if (re.test(text)) g.add(group)
-  if (mode === 'command') ['desktop', 'files', 'system', 'browser'].forEach((x) => g.add(x as ToolGroup))
+  if (mode === 'command') ['desktop', 'files', 'system', 'browser', 'accessibility'].forEach((x) => g.add(x as ToolGroup))
   if (mode === 'intelligence') g.add('information')
   // Very short follow-ups ("yes", "do it", "and tomorrow?") rely on recent groups; give a general set
   // when there is nothing recent to go on.

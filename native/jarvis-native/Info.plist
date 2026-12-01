@@ -8,5 +8,8 @@
   <key>NSCalendarsUsageDescription</key><string>JARVIS reads and creates calendar events when you ask about or update your schedule.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>JARVIS reads and creates reminders when you ask.</string>
   <key>NSRemindersUsageDescription</key><string>JARVIS reads and creates reminders when you ask.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>JARVIS shows and connects your Bluetooth devices when you ask.</string>
+  <key>NSLocationUsageDescription</key><string>macOS requires Location permission for apps to read the Wi-Fi network name. JARVIS uses it only to show which network you are on.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>macOS requires Location permission for apps to read the Wi-Fi network name. JARVIS uses it only to show which network you are on.</string>
 </dict>
 </plist>

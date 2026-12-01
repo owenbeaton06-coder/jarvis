@@ -2,7 +2,7 @@
 // focused on the conversation: Timeline, Projects, Profile, Knowledge graph and Second Brain.
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { BookOpenText, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
+import { BookOpenText, Cpu, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
 import { useStore, type WorkspaceId } from '../state/store'
 import { Timeline } from './Timeline'
 import { ProjectsWorkspace } from './ProjectsWorkspace'
@@ -10,6 +10,7 @@ import { Profile } from './Profile'
 import { Graph } from './Graph'
 import { Library } from './Library'
 import { Browser } from './Browser'
+import { SystemWorkspace } from './SystemWorkspace'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'timeline', label: 'Timeline', icon: <History size={15} /> },
@@ -17,7 +18,8 @@ const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'profile', label: 'Profile', icon: <UserRound size={15} /> },
   { id: 'graph', label: 'Knowledge graph', icon: <Network size={15} /> },
   { id: 'library', label: 'Second Brain', icon: <BookOpenText size={15} /> },
-  { id: 'browser', label: 'Browser', icon: <Globe size={15} /> }
+  { id: 'browser', label: 'Browser', icon: <Globe size={15} /> },
+  { id: 'system', label: 'System', icon: <Cpu size={15} /> }
 ]
 
 export function Workspaces() {
@@ -46,6 +48,7 @@ export function Workspaces() {
           {ws === 'graph' && <Graph />}
           {ws === 'library' && <Library />}
           {ws === 'browser' && <Browser />}
+          {ws === 'system' && <SystemWorkspace />}
         </div>
       </motion.div>
     </div>

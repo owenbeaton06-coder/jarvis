@@ -135,6 +135,17 @@ app.on('second-instance', (_e, argv) => {
     if (j) void j.browserSelfTest(browserTest).then((r) => j.writeResult('browser-selftest.json', r))
     return
   }
+  // Read-only check of system control inside the app (so macOS answers for JARVIS, not a terminal).
+  if (argv.includes('--system-check')) {
+    const j = jarvis
+    if (j)
+      void (async () => {
+        const [overview, permissions] = await Promise.all([j.mac.overview(), j.permissions.list()])
+        const ax = permissions.find((p) => p.id === 'accessibility')?.status === 'granted' ? await j.mac.inspect({ app: 'Finder', max: 25 }).then((t) => ({ app: t.app, windows: t.windows, elements: t.elements.length, sample: t.elements.slice(0, 5) }), (e: Error) => ({ error: e.message })) : 'accessibility not granted'
+        j.writeResult('system-check.json', { overview, permissions, ax })
+      })().catch((e) => j.writeResult('system-check.json', { error: String(e) }))
+    return
+  }
   if (argv.includes('--vision-check')) {
     const j = jarvis
     if (j) void j.vision.resolve().then((r) => j.writeResult('vision-check.json', { permission: j.cameraPermission(), ...r }), (e) => j.writeResult('vision-check.json', { error: String(e) }))

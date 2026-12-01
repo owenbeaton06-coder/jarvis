@@ -1,7 +1,7 @@
 // jarvis-native: tiny JSON CLI bridging JARVIS to macOS frameworks.
 //   jarvis-native <command> ['<json args>']  ->  JSON on stdout, exit 0 | {"error": "..."} exit 1
 // Commands: access, request-access, calendars, events, create-event, update-event, reminders,
-//           create-reminder, complete-reminder, pdf-text
+//           create-reminder, complete-reminder, pdf-text, plus System.swift and Accessibility.swift
 import AppKit
 import EventKit
 import Foundation
@@ -114,6 +114,8 @@ guard argv.count >= 2 else { fail("usage: jarvis-native <command> [json]") }
 let cmd = argv[1]
 var args: [String: Any] = [:]
 if argv.count >= 3, let d = argv[2].data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { args = o }
+
+if let out = systemCommand(cmd, args) ?? accessibilityCommand(cmd, args) { emit(out) }
 
 switch cmd {
 case "access":

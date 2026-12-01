@@ -8,6 +8,8 @@ import { ALL_TOOLS } from '../../src/main/tools'
 import { NativeBridge } from '../../src/main/integrations/native'
 import type { MainEvent } from '../../src/shared/types'
 import { MemoryService } from '../../src/main/memory/service'
+import { MacSystemController } from '../../src/main/system/controller'
+import { PermissionManager } from '../../src/main/system/permissions'
 
 export const testCipher: Cipher = {
   isAvailable: () => true,
@@ -24,11 +26,15 @@ export function harness() {
   const approvals = new ApprovalBroker(emit)
   const memory = new MemoryService(repos, join(__dirname, '../../resources/models'), { askBeforeSensitive: () => repos.settings.get().memory.askBeforeSensitive })
   const opened: string[] = []
+  const native = new NativeBridge(join(__dirname, '../../resources/bin/jarvis-native'))
+  const openExternal = async (u: string) => void opened.push(u)
+  const mac = new MacSystemController(native, openExternal)
+  const permissions = new PermissionManager({ native, mediaStatus: () => 'not-determined', askMedia: async () => false, axTrusted: () => false, pingSystemEvents: async () => undefined, openExternal })
   const registry = new ToolRegistry(
     {
       repos,
       vault,
-      native: new NativeBridge(join(__dirname, '../../resources/bin/jarvis-native')),
+      native,
       settings: () => repos.settings.get(),
       emit,
       openExternal: async (u) => void opened.push(u),
@@ -36,7 +42,9 @@ export function harness() {
       trashItem: async () => undefined,
       grantedPaths: new Set(),
       homeDir: dir,
-      memory
+      memory,
+      mac,
+      permissions
     },
     approvals
   ).register(...ALL_TOOLS)

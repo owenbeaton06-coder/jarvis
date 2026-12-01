@@ -105,3 +105,11 @@ function onlineNow(): boolean {
   }
   return onlineCache.online ?? true
 }
+
+/** Storage read directly (the snapshot serves it from a background cache that is empty at first). */
+export async function storageNow(): Promise<SystemSnapshot['storage']> {
+  const list = await si.fsSize()
+  const d = list.find((f) => f.mount === '/System/Volumes/Data') ?? list.find((f) => f.mount === '/')
+  fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size } : null }
+  return fsCache.v
+}

@@ -6,7 +6,7 @@ import { harness } from './helpers'
 describe('desktop automation', () => {
   it('lists real running applications', async () => {
     const h = harness()
-    const r = await h.registry.execute('running_apps', {}, { conversationId: 1 })
+    const r = await h.registry.execute('get_running_applications', {}, { conversationId: 1 })
     expect(r.content).toMatch(/Finder/)
   })
 
@@ -43,9 +43,9 @@ describe('desktop automation', () => {
     expect(h.approvals.hasPending).toBe(false)
   })
 
-  it('reads the system volume', async () => {
+  it('reads the sound devices', async () => {
     const h = harness()
-    const r = await h.registry.execute('system_volume', {}, { conversationId: 1 })
-    expect(r.content).toMatch(/Output volume \d+%/)
+    const r = await h.registry.execute('get_system_status', { section: 'audio' }, { conversationId: 1 })
+    expect(r.content).toMatch(/^Output: .+Input: /)
   })
 })

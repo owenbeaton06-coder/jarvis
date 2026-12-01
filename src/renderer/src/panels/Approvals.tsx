@@ -19,6 +19,30 @@ export function Approvals() {
             {a.danger ? <ShieldAlert size={14} /> : <ShieldQuestion size={14} />}
             Authorization required · {a.title}
           </div>
+          {(a.setting || a.why || a.reversible) && (
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
+              {a.setting && (
+                <>
+                  <dt className="text-muted">Changes</dt>
+                  <dd className="text-ink">{a.setting}</dd>
+                </>
+              )}
+              <dt className="text-muted">Why</dt>
+              <dd className="text-ink">{a.why || <span className="text-faint">JARVIS gave no reason</span>}</dd>
+              {a.reversible && (
+                <>
+                  <dt className="text-muted">Undo</dt>
+                  <dd className="text-ink">{a.reversible}</dd>
+                </>
+              )}
+              {a.level && (
+                <>
+                  <dt className="text-muted">Level</dt>
+                  <dd className={a.level === 3 ? 'text-crimson' : 'text-ink'}>{a.level === 3 ? '3 · sensitive' : a.level === 2 ? '2 · ordinary control' : '1 · read-only'}</dd>
+                </>
+              )}
+            </dl>
+          )}
           {a.detail && <pre className="selectable data mt-2 max-h-40 overflow-auto rounded-sm bg-black/40 p-2 text-[12px] whitespace-pre-wrap text-ink scroll-thin">{a.detail}</pre>}
           <div className="mt-2.5 flex items-center gap-2">
             <button className={`hud-btn ${a.danger ? 'danger' : 'primary'}`} onClick={() => call('approval.respond', a.id, true)}>

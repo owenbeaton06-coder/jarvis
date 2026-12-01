@@ -58,7 +58,13 @@ import type {
   BillingStatus,
   Project,
   ProjectStatus,
-  JarvisNotification
+  JarvisNotification,
+  MacSystemOverview,
+  PermissionInfo,
+  PermissionId,
+  SettingsPane,
+  SystemControl,
+  BluetoothStatus
 } from './types'
 
 export interface DiagStepView {
@@ -223,6 +229,13 @@ export interface Rpc {
   'notifications.delete': (id: number) => boolean
 
   'system.snapshot': () => SystemSnapshot
+  'system.mac': () => MacSystemOverview
+  'system.permissions': () => PermissionInfo[]
+  /** Shows macOS's prompt when it can, otherwise opens System Settings; never grants anything. */
+  'system.requestPermission': (id: PermissionId) => PermissionInfo
+  'system.openSettings': (pane: SettingsPane, app?: string) => void
+  'system.control': (c: SystemControl) => { message: string; bluetooth?: BluetoothStatus }
+  'system.focusShortcuts': () => string[]
   'weather.current': () => Weather | null
   'weather.geocode': (q: string) => Location[]
   'news.headlines': () => NewsItem[]
@@ -275,7 +288,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'

@@ -7,6 +7,7 @@ import { automationTools } from './automation'
 import { emailTools } from './email'
 import { browserTools } from './browser'
 import { visionTools } from './vision'
+import { systemTools } from './system'
 
 type Category = NonNullable<Tool['category']>
 const CATEGORY: Record<string, Category> = {
@@ -15,7 +16,7 @@ const CATEGORY: Record<string, Category> = {
   notes_create: 'productivity', notes_search: 'productivity', notes_get: 'productivity', notes_update: 'productivity', notes_delete: 'productivity',
   gmail_priority: 'email', web_search: 'information', web_read: 'information', news_headlines: 'information', weather_get: 'information', daily_briefing: 'information',
   calendar_list: 'calendar', calendar_create: 'calendar', calendar_update: 'calendar', calendar_conflicts: 'calendar', reminders_list: 'calendar', reminders_create: 'calendar', reminders_complete: 'calendar',
-  system_status: 'system', running_apps: 'system', system_volume: 'system',
+  system_status: 'system',
   open_app: 'desktop', list_apps: 'desktop', open_url: 'desktop', launch_dev_environment: 'desktop', media_control: 'desktop', reveal_in_finder: 'desktop', run_script: 'desktop', shell_run: 'desktop',
   pick_file: 'files', file_read: 'files', file_list: 'files', file_search: 'files', file_create: 'files', file_move: 'files', file_trash: 'files'
 }
@@ -23,7 +24,7 @@ const CATEGORY: Record<string, Category> = {
 /** Operations that change the computer beyond opening things: only offered in COMMAND mode. */
 export const COMMAND_ONLY = new Set(['shell_run', 'run_script', 'file_move', 'file_trash'])
 
-export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools].map((t) => ({
+export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools].map((t) => ({
   ...t,
   category: t.category ?? CATEGORY[t.name] ?? 'system',
   modes: COMMAND_ONLY.has(t.name) ? ['command'] : t.modes

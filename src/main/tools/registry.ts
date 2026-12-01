@@ -34,6 +34,9 @@ export interface ToolServices {
   browser?: import('../browser/service').BrowserService
   /** JARVIS Vision camera session (Mac only). */
   camera?: CameraControl
+  /** macOS system control and the permission manager (Mac only). */
+  mac?: import('../system/controller').MacSystemController
+  permissions?: import('../system/permissions').PermissionManager
 }
 
 export interface CameraControl {
@@ -60,6 +63,10 @@ export interface ApprovalNeed {
   title: string
   detail: string
   danger?: boolean
+  why?: string
+  setting?: string
+  reversible?: string
+  level?: 1 | 2 | 3
 }
 
 export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -70,7 +77,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */
@@ -117,7 +124,7 @@ export class ApprovalBroker {
 
   request(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<boolean> {
     const id = randomUUID()
-    const request: ApprovalRequest = { id, tool, title: need.title, detail: need.detail, danger: !!need.danger }
+    const request: ApprovalRequest = { id, tool, title: need.title, detail: need.detail, danger: !!need.danger, why: need.why, setting: need.setting, reversible: need.reversible, level: need.level }
     return new Promise((resolve) => {
       const done = (ok: boolean) => {
         const p = this.pending.get(id)

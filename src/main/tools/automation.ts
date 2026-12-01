@@ -109,17 +109,6 @@ export const automationTools: Tool[] = [
     }
   }),
   defineTool({
-    name: 'running_apps',
-    description: 'List the applications currently open on the Mac (and which one is frontmost).',
-    schema: z.object({}),
-    risk: 'safe',
-    describe: () => ({ title: 'Running applications', detail: '' }),
-    run: async (_i, ctx) => {
-      const apps = await ctx.native.runningApps()
-      return apps.map((a) => `${a.name}${a.active ? ' (frontmost)' : ''}${a.hidden ? ' (hidden)' : ''}`).join('\n') || 'No regular applications running.'
-    }
-  }),
-  defineTool({
     name: 'run_script',
     description: 'Run one of the scripts the user registered in Settings → System → Scripts, by name. Only registered scripts can run; list them by calling with name "?".',
     schema: z.object({ name: z.string().min(1) }),
@@ -164,21 +153,6 @@ export const automationTools: Tool[] = [
       if (cmd) await osa(`tell application "${i.app}" to ${cmd}`)
       const now = await osa(`tell application "${i.app}" to if player state is playing then return (name of current track) & " — " & (artist of current track) else return "paused"`).catch(() => 'unknown')
       return { text: `${i.app}: ${i.action === 'status' ? '' : `${i.action} done. `}Now: ${now}`, summary: `${i.app}: ${now}` }
-    }
-  }),
-  defineTool({
-    name: 'system_volume',
-    description: 'Get or set the Mac\'s output volume (0–100) or mute/unmute.',
-    schema: z.object({ level: z.number().int().min(0).max(100).optional(), mute: z.boolean().optional() }),
-    risk: 'confirm',
-    describe: (i) => ({ title: 'System volume', detail: i.level !== undefined ? `Set to ${i.level}%` : i.mute !== undefined ? (i.mute ? 'Mute' : 'Unmute') : 'Read' }),
-    run: async (i) => {
-      if (i.level !== undefined) await osa(`set volume output volume ${i.level}`)
-      if (i.mute !== undefined) await osa(`set volume output muted ${i.mute}`)
-      const st = await osa('get volume settings')
-      const vol = st.match(/output volume:(\d+)/)?.[1]
-      const muted = /output muted:true/.test(st)
-      return { text: `Output volume ${vol ?? '?'}%${muted ? ' (muted)' : ''}.`, summary: `Volume ${vol}%${muted ? ' muted' : ''}` }
     }
   })
 ]

@@ -36,6 +36,8 @@ export interface OrchestratorDeps {
   timezone?: () => string | undefined
   /** Where this conversation is happening, when it is not the Mac app (shapes what JARVIS offers). */
   surface?: string
+  /** Tool groups to include on every turn right now (e.g. vision while the camera is open). */
+  alwaysGroups?: () => ToolGroup[]
 }
 
 export interface Attachments {
@@ -176,7 +178,7 @@ export class Orchestrator {
     const turn: NeutralMessage[] = [{ role: 'user', content: JSON.parse(userRow.content) as Block[] }]
     const system = jarvisSystemPrompt(settings)
     // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
-    const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id))
+    const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.() ?? [])
     const toolset = () => {
       const available = this.d.registry.groups(settings.mode).map(asGroup).filter((g): g is ToolGroup => !!g)
       const missing = TOOL_GROUPS.filter((g) => available.includes(g) && !groups.has(g))

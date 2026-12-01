@@ -32,6 +32,17 @@ export interface ToolServices {
   library?: import('../library').LibraryService
   /** Browser automation (Mac only). */
   browser?: import('../browser/service').BrowserService
+  /** JARVIS Vision camera session (Mac only). */
+  camera?: CameraControl
+}
+
+export interface CameraControl {
+  active(): boolean
+  paused(): boolean
+  open(): Promise<string>
+  close(): void
+  capture(pair: boolean): Promise<import('@shared/types').VisionFrame[]>
+  analyze(frames: import('@shared/types').VisionFrame[], question: string): Promise<import('@shared/types').VisionAnswer>
 }
 
 export interface ToolContext extends ToolServices {
@@ -59,7 +70,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */

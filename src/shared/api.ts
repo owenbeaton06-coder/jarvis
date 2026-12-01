@@ -47,6 +47,10 @@ import type {
   LibraryStatus,
   BrowserState,
   BrowserMode,
+  VisionStatus,
+  VisionFrame,
+  VisionAnswer,
+  CameraPermission,
   LibraryHit,
   LibraryFile,
   AccountStatus,
@@ -190,6 +194,17 @@ export interface Rpc {
   'profile.reset': (categories: MemoryCategory[]) => number
   'graph.get': () => { nodes: GraphNode[]; edges: GraphEdge[] }
   'projects.overview': (id: number) => ProjectOverview
+  'vision.status': () => VisionStatus
+  /** macOS's own camera permission prompt (only shown while macOS has not decided). */
+  'vision.requestPermission': () => CameraPermission
+  /** Ask about the given frames; the question and answer are added to the conversation (frames are not stored). */
+  'vision.ask': (question: string, frames: VisionFrame[]) => VisionAnswer
+  /** The Vision panel reports its camera session so JARVIS's camera tools know whether it may look. */
+  'vision.session': (s: { active: boolean; paused: boolean; device: string | null }) => void
+  /** Reply to a vision-capture request with the current (and previous) frame. */
+  'vision.frame': (id: string, frames: VisionFrame[] | null, error?: string) => void
+  /** Save a snapshot the user chose to keep (asks where). */
+  'vision.saveSnapshot': (jpegBase64: string) => string | null
   'browser.state': () => BrowserState
   'browser.setMode': (mode: BrowserMode) => BrowserState
   'browser.pause': (paused: boolean) => BrowserState
@@ -242,7 +257,7 @@ export interface Rpc {
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
   'app.grantPath': (path: string) => string
-  'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation' | 'screen') => void
+  'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation' | 'screen' | 'camera') => void
 }
 
 export type RpcMethod = keyof Rpc
@@ -256,6 +271,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount', 'billing.status', 'billing.checkout', 'billing.portal',
   'timeline.list', 'chat.bookmark', 'profile.get', 'profile.reset', 'graph.get', 'projects.overview',
+  'vision.status', 'vision.requestPermission', 'vision.ask', 'vision.session', 'vision.frame', 'vision.saveSnapshot',
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',

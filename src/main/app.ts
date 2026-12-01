@@ -39,6 +39,9 @@ import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { LibraryService } from './library'
 import { BrowserService } from './browser/service'
+import { PROBE_CODE, VisionService } from './vision/service'
+import type { CameraPermission, VisionFrame } from '@shared/types'
+import { randomUUID } from 'node:crypto'
 import type { SyncEntity } from '@shared/sync'
 
 
@@ -79,6 +82,7 @@ export class JarvisApp {
   readonly account: AccountService
   readonly library: LibraryService
   readonly browser: BrowserService
+  readonly vision: VisionService
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -117,7 +121,8 @@ export class JarvisApp {
         calendar: () => this.calendar(),
         memory: this.memory,
         library: this.library,
-        browser: this.browser
+        browser: this.browser,
+        camera: this.camera()
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -150,8 +155,10 @@ export class JarvisApp {
       gate: () => this.providers.canSend(),
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log,
-      memory: this.memory
+      memory: this.memory,
+      alwaysGroups: () => (this.visionSession.active ? ['vision'] : [])
     })
+    this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
     this.intel = new IntelService({
       repos: this.repos,
       registry: this.registry,
@@ -734,6 +741,59 @@ export class JarvisApp {
     return { ok: steps.every((s) => s.ok), steps }
   }
 
+  // ---------------- JARVIS Vision ----------------
+
+  private visionSession: { active: boolean; paused: boolean; device: string | null } = { active: false, paused: false, device: null }
+  private frameWaiters = new Map<string, { resolve: (f: VisionFrame[]) => void; reject: (e: Error) => void }>()
+
+  cameraPermission(): CameraPermission {
+    if (process.platform !== 'darwin') return 'granted'
+    const s = systemPreferences.getMediaAccessStatus('camera')
+    return s === 'granted' || s === 'denied' || s === 'restricted' || s === 'not-determined' ? s : 'unknown'
+  }
+
+  /** What JARVIS's camera tools (and Agent Mode) use. The camera itself lives in the Vision panel. */
+  private camera() {
+    return {
+      active: () => this.visionSession.active,
+      paused: () => this.visionSession.paused,
+      open: async () => {
+        this.window?.show()
+        this.emit({ type: 'vision-open' })
+        return this.cameraPermission() === 'denied'
+          ? 'Opened JARVIS Vision, but macOS is blocking the camera for JARVIS. The panel shows how to allow it in System Settings → Privacy & Security → Camera.'
+          : 'JARVIS Vision is open; the camera starts in the panel (macOS asks for permission the first time). Ask what you would like me to look at.'
+      },
+      close: () => this.emit({ type: 'vision-close', reason: null }),
+      capture: (pair: boolean) =>
+        new Promise<VisionFrame[]>((resolve, reject) => {
+          const id = randomUUID()
+          const timer = setTimeout(() => (this.frameWaiters.delete(id), reject(new Error('The camera did not return a frame.'))), 8000)
+          this.frameWaiters.set(id, { resolve: (f) => (clearTimeout(timer), resolve(f)), reject: (e) => (clearTimeout(timer), reject(e)) })
+          this.emit({ type: 'vision-capture', id, pair })
+        }),
+      analyze: (frames: VisionFrame[], question: string) => this.vision.analyze(frames, question)
+    }
+  }
+
+  /** An image with a known number, rendered offscreen, to prove a model can actually read images. */
+  private async visionProbeImage(): Promise<VisionFrame> {
+    const w = new BrowserWindow({ show: false, width: 480, height: 240, webPreferences: { javascript: false, offscreen: true, partition: 'vision-probe' } })
+    try {
+      await w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;background:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font:bold 110px Helvetica">${PROBE_CODE}</body>`)}`)
+      await new Promise((r) => setTimeout(r, 300))
+      const img = await w.webContents.capturePage()
+      return { data: img.toJPEG(85).toString('base64'), mediaType: 'image/jpeg', label: 'test image' }
+    } finally {
+      w.destroy()
+    }
+  }
+
+  /** Stop the camera whenever JARVIS goes out of view (hidden, screen locked, Mac sleeping). */
+  stopCamera(reason: string): void {
+    if (this.visionSession.active) this.emit({ type: 'vision-close', reason })
+  }
+
   /** CLI helpers write their results (never secrets) into the data folder. */
   writeResult(name: string, data: unknown): void {
     writeFileSync(join(this.paths.dataDir, name), JSON.stringify({ at: new Date().toISOString(), ...(data as object) }, null, 2))
@@ -824,6 +884,7 @@ export class JarvisApp {
       ...coreHandlers(this.core),
       'settings.update': (patch) => {
         const before = this.settings
+        if (patch.vision || patch.provider || patch.anthropicModel || patch.openaiModel) this.vision?.reset()
         const next = r.settings.update(patch)
         if (before.provider !== next.provider || before.groqModel !== next.groqModel || before.groqUtilityModel !== next.groqUtilityModel || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
           void this.providers.refresh()
@@ -1017,6 +1078,41 @@ export class JarvisApp {
         const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
         return res.canceled ? null : (res.filePaths[0] ?? null)
       },
+      'vision.status': () => this.vision.status(this.cameraPermission()),
+      'vision.requestPermission': async () => {
+        if (process.platform === 'darwin' && this.cameraPermission() === 'not-determined') await systemPreferences.askForMediaAccess('camera')
+        this.vision.reset()
+        return this.cameraPermission()
+      },
+      'vision.ask': async (question, frames) => {
+        if (this.visionSession.paused) throw new Error('Visual analysis is paused. Resume it to ask about the camera.')
+        const a = await this.vision.analyze(frames, question)
+        // Part of the conversation, so follow-ups have context; the frames themselves are not kept.
+        const id = this.orchestrator.resolveConversation(this.lastConversation ?? undefined)
+        this.repos.conversations.addMessage(id, { role: 'user', text: `📷 ${question}`, content: [{ type: 'text', text: `[Asked while showing the camera] ${question}` }] })
+        this.repos.conversations.addMessage(id, { role: 'assistant', text: a.answer, content: [{ type: 'text', text: a.answer }], meta: { tools: [{ id: 'vision', name: 'camera_look', input: { question }, status: 'ok', summary: `Analysed by ${a.model}` }] } })
+        this.emit({ type: 'data-changed', entity: 'conversations' })
+        return a
+      },
+      'vision.session': (st) => {
+        this.visionSession = { active: !!st.active, paused: !!st.paused, device: st.device ?? null }
+      },
+      'vision.frame': (id, frames, error) => {
+        const w = this.frameWaiters.get(id)
+        if (!w) return
+        this.frameWaiters.delete(id)
+        if (frames?.length) w.resolve(frames.slice(0, 2))
+        else w.reject(new Error(error || 'The camera did not return a frame.'))
+      },
+      'vision.saveSnapshot': async (jpeg) => {
+        if (typeof jpeg !== 'string' || jpeg.length > 20_000_000) throw new Error('That snapshot is too large.')
+        const w = this.window
+        const opts: Electron.SaveDialogOptions = { title: 'Save snapshot', defaultPath: join(homedir(), 'Pictures', `JARVIS Vision ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`), filters: [{ name: 'JPEG', extensions: ['jpg'] }] }
+        const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
+        if (r.canceled || !r.filePath) return null
+        writeFileSync(r.filePath, Buffer.from(jpeg, 'base64'))
+        return r.filePath
+      },
       'browser.state': () => this.browser.state(),
       'browser.setMode': (mode) => {
         this.repos.settings.update({ browser: { ...this.settings.browser, mode } })
@@ -1070,7 +1166,7 @@ export class JarvisApp {
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
       'app.openPrivacy': async (pane) => {
-        const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation', screen: 'Privacy_ScreenCapture' }[pane]
+        const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation', screen: 'Privacy_ScreenCapture', camera: 'Privacy_Camera' }[pane]
         await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
       },
       'app.grantPath': (p) => {

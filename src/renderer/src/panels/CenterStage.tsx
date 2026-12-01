@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Activity, Mail, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
+import { Activity, Camera, Mail, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
 import { Core } from '../hud/Core'
 import { PlaybackBar } from '../components/PlaybackBar'
 import { load, send, toast, useStore } from '../state/store'
@@ -63,7 +63,8 @@ export function CenterStage({ compact = false }: { compact?: boolean }) {
       { icon: <CalendarDays size={14} />, label: 'Schedule', run: () => void send("What's on my schedule today?") },
       { icon: <Globe size={14} />, label: 'World', run: () => void send("What's happening in the world today?") },
       { icon: <Activity size={14} />, label: 'System', run: () => void send("What's happening with my system?") },
-      { icon: <Mail size={14} />, label: 'Email', run: () => void send('Check my emails. Anything important?') }
+      { icon: <Mail size={14} />, label: 'Email', run: () => void send('Check my emails. Anything important?') },
+      { icon: <Camera size={14} />, label: 'Vision', run: () => useStore.setState({ visionOpen: true }) }
     ],
     voice: [
       { icon: <Newspaper size={14} />, label: 'Brief me', run: () => void send('Brief me.', { voice: true }) },

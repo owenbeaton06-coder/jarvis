@@ -53,7 +53,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkey: 'Alt+Space',
   account: { serverUrl: '' }, // '' = the server built into this copy of JARVIS
   briefing: { enabled: false, time: '07:30', notify: true, voice: false },
-  browser: { mode: 'ask', browser: 'safari' }
+  browser: { mode: 'ask', browser: 'safari' },
+  vision: { model: '', liveSeconds: 0 }
 }
 
 export function deepMerge<T>(base: T, patch: unknown): T {

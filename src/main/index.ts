@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, session, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { RPC_METHODS, type RpcMethod } from '@shared/api'
@@ -135,6 +135,16 @@ app.on('second-instance', (_e, argv) => {
     if (j) void j.browserSelfTest(browserTest).then((r) => j.writeResult('browser-selftest.json', r))
     return
   }
+  if (argv.includes('--vision-check')) {
+    const j = jarvis
+    if (j) void j.vision.resolve().then((r) => j.writeResult('vision-check.json', { permission: j.cameraPermission(), ...r }), (e) => j.writeResult('vision-check.json', { error: String(e) }))
+    return
+  }
+  if (argv.includes('--models')) {
+    const j = jarvis
+    if (j) void j.providers.listModels().then((models) => j.writeResult('models.json', { provider: j.settings.provider, models }), (e) => j.writeResult('models.json', { error: String(e) }))
+    return
+  }
   if (argv.includes('--calendar-selftest')) {
     const j = jarvis
     if (j) void j.calendarSelfTest().then((r) => j.writeResult('calendar-selftest.json', r))
@@ -169,6 +179,11 @@ app.whenReady().then(async () => {
 
   win = createWindow()
   jarvis.attach(win)
+  // The camera never stays on out of sight.
+  win.on('hide', () => jarvis?.stopCamera('JARVIS was hidden'))
+  win.on('minimize', () => jarvis?.stopCamera('JARVIS was minimized'))
+  powerMonitor.on('suspend', () => jarvis?.stopCamera('Your Mac went to sleep'))
+  powerMonitor.on('lock-screen', () => jarvis?.stopCamera('The screen was locked'))
   createTray()
   jarvis.registerHotkey(talk)
   jarvis.applyLoginItem()

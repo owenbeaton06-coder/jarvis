@@ -51,6 +51,16 @@ export class ProviderManager {
     return new OpenAICompatProvider(key, s.customBaseUrl, s.customModel, 'custom')
   }
 
+  /** The active provider with a different model (e.g. a vision-capable one). */
+  buildFor(model: string): LLMProvider {
+    const s = this.settings()
+    const key = this.keyFor(s)
+    if (s.provider === 'groq') return new OpenAICompatProvider(key, GROQ_BASE_URL, model, 'groq', s.groqUtilityModel)
+    if (s.provider === 'anthropic') return new AnthropicProvider(key!, model, s.utilityModel, effortFor(s))
+    if (s.provider === 'openai') return new OpenAICompatProvider(key, 'https://api.openai.com/v1', model, 'openai')
+    return new OpenAICompatProvider(key, s.customBaseUrl, model, 'custom')
+  }
+
   status(): ProviderStatus {
     this.syncConfig()
     return this.st

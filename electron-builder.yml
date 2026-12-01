@@ -33,6 +33,7 @@ mac:
   hardenedRuntime: false
   identity: null
   extendInfo:
+    NSCameraUsageDescription: JARVIS Vision uses the camera only when you open it, to answer questions about what you show it. Frames are not recorded.
     NSMicrophoneUsageDescription: JARVIS listens for "Hey JARVIS" and your spoken requests. Audio is processed on this Mac.
     NSCalendarsFullAccessUsageDescription: JARVIS reads and creates calendar events when you ask about or update your schedule.
     NSCalendarsUsageDescription: JARVIS reads and creates calendar events when you ask about or update your schedule.

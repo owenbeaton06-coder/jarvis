@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
+import { AudioLines, Camera, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, openWorkspace, setMode, useStore } from '../state/store'
 import { providerChip, serviceChip } from '../lib/status'
@@ -87,6 +87,7 @@ export function TopBar() {
           title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
         />
         <span className="data ml-2 hidden shrink-0 text-[13px] text-ink/80 xl:inline">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <VisionChip />
         <button onClick={() => openWorkspace('timeline')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain" aria-label="Workspaces">
           <LayoutDashboard size={16} />
         </button>
@@ -95,5 +96,21 @@ export function TopBar() {
         </button>
       </div>
     </header>
+  )
+}
+
+/** Opens JARVIS Vision; while the camera is on it is a red, always-visible indicator. */
+function VisionChip() {
+  const active = useStore((s) => s.visionActive)
+  return (
+    <button
+      onClick={() => useStore.setState({ visionOpen: true })}
+      className={`no-drag flex h-7 items-center gap-1.5 rounded-sm border px-2 font-display text-[9px] tracking-[0.16em] uppercase transition ${active ? 'animate-pulse border-crimson/70 text-crimson' : 'border-white/15 text-muted hover:text-accent'}`}
+      title={active ? 'The camera is on — open JARVIS Vision to stop it' : 'JARVIS Vision (camera)'}
+      aria-label={active ? 'Camera on' : 'Open JARVIS Vision'}
+    >
+      <Camera size={12} />
+      {active && 'Camera on'}
+    </button>
   )
 }

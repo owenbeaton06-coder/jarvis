@@ -66,6 +66,8 @@ export interface Settings {
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
   /** Override for the JARVIS account server ('' = the built-in one). Per device, never synced. */
   account: { serverUrl: string }
+  /** JARVIS Vision (per device): which model sees, and live-narration cadence (0 = off). */
+  vision: { model: string; liveSeconds: number }
   /** Browser automation on this Mac (per device; never synced from the website). */
   browser: { mode: BrowserMode; browser: 'safari' }
   /** The morning briefing: when it is prepared and how it reaches you. */
@@ -534,6 +536,9 @@ export type MainEvent =
   | { type: 'show-briefing' }
   | { type: 'library-progress'; done: number; total: number }
   | { type: 'browser-changed' }
+  | { type: 'vision-open' }
+  | { type: 'vision-close'; reason: string | null }
+  | { type: 'vision-capture'; id: string; pair: boolean }
   | { type: 'intel-progress'; reportId: number; text: string | null }
   | { type: 'service-status'; tts: ServiceStatus; stt: ServiceStatus }
   | { type: 'tts-generating'; active: boolean }
@@ -657,4 +662,30 @@ export interface BrowserState {
   visited: { url: string; title: string; at: string }[]
   error: string | null
   setup: { kind: string; message: string } | null
+}
+
+// ---------------- JARVIS Vision ----------------
+export type CameraPermission = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
+export interface VisionFrame {
+  /** base64 JPEG */
+  data: string
+  mediaType: 'image/jpeg' | 'image/png'
+  /** e.g. "current frame (now)" or "earlier frame (14:02:10)" */
+  label: string
+}
+export interface VisionStatus {
+  permission: CameraPermission
+  /** The model that analyses frames, or null with the reason none can. */
+  model: string | null
+  provider: string
+  reason: string | null
+  framesSent: number
+  calls: number
+  approxTokens: number
+}
+export interface VisionAnswer {
+  answer: string
+  model: string
+  ms: number
+  frames: number
 }

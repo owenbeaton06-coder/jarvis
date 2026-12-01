@@ -115,6 +115,8 @@ interface State {
   workspaceProject: number | null
   libraryProgress: { done: number; total: number } | null
   browserTick: number
+  visionOpen: boolean
+  visionActive: boolean
   projects: Project[]
   notifications: JarvisNotification[]
 }
@@ -182,6 +184,8 @@ export const useStore = create<State>(() => ({
   workspaceProject: null,
   libraryProgress: null,
   browserTick: 0,
+  visionOpen: false,
+  visionActive: false,
   projects: [],
   notifications: []
 }))
@@ -399,6 +403,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
+      break
+    case 'vision-open':
+      set({ visionOpen: true })
       break
     case 'browser-changed':
       set((st) => ({ browserTick: st.browserTick + 1 }))

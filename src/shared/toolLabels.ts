@@ -1,5 +1,17 @@
 // Human-readable, present-tense labels for what JARVIS is doing.
 export const TOOL_LABEL: Record<string, string> = {
+  browser_tabs: 'Browser tabs',
+  browser_open: 'Open in Safari',
+  browser_tab: 'Browser tab',
+  browser_read: 'Read page',
+  browser_click: 'Click',
+  browser_type: 'Type',
+  browser_select: 'Choose option',
+  browser_scroll: 'Scroll',
+  browser_download: 'Download',
+  browser_screenshot: 'Screenshot',
+  library_search: 'Second Brain',
+  project_overview: 'Project overview',
   web_search: 'Searching the web',
   web_read: 'Reading sources',
   news_headlines: 'Scanning headlines',

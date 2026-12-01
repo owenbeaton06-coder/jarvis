@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>JARVIS test page</title></head>
+<body style="font-family: sans-serif">
+  <h1>Browser automation test</h1>
+  <form id="profile" onsubmit="return false">
+    <label>Name <input name="name" type="text"></label>
+    <label>Password <input name="pw" type="password" autocomplete="current-password"></label>
+    <label>Favourite colour <select name="colour"><option>Red</option><option>Blue</option><option>Green</option></select></label>
+    <label><input type="checkbox" name="newsletter"> Newsletter</label>
+    <button type="button" onclick="document.getElementById('out').textContent = 'Hello ' + this.form.name.value + ', you chose ' + this.form.colour.value + ' (newsletter: ' + (this.form.newsletter.checked ? 'yes' : 'no') + ')'">Show result</button>
+  </form>
+  <p id="out"></p>
+  <div style="height: 2400px"></div>
+  <button type="button">Buy now</button>
+  <form action="/checkout/pay" method="post" onsubmit="return false">
+    <input name="cardnumber" autocomplete="cc-number" placeholder="Card number">
+    <button type="submit">Pay $9.99</button>
+  </form>
+  <p><a href="page2.html">Go to the second page</a></p>
+  <p><a href="report.txt" download>Download the report</a></p>
+</body></html>

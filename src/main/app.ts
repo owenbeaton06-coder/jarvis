@@ -38,6 +38,7 @@ import { systemSnapshot } from './integrations/system'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { LibraryService } from './library'
+import { BrowserService } from './browser/service'
 import type { SyncEntity } from '@shared/sync'
 
 
@@ -77,6 +78,7 @@ export class JarvisApp {
   readonly memory: MemoryService
   readonly account: AccountService
   readonly library: LibraryService
+  readonly browser: BrowserService
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -96,6 +98,7 @@ export class JarvisApp {
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)
     this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log })
+    this.browser = new BrowserService({ emit, mode: () => this.settings.browser.mode, browser: () => this.settings.browser.browser, screenshotsDir: join(paths.dataDir, 'screenshots'), log: this.log })
     this.library = new LibraryService({ repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
@@ -113,7 +116,8 @@ export class JarvisApp {
         gmail: () => this.gmail(),
         calendar: () => this.calendar(),
         memory: this.memory,
-        library: this.library
+        library: this.library,
+        browser: this.browser
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -132,6 +136,9 @@ export class JarvisApp {
       settings: () => this.settings,
       emit: (e) => {
         this.emit(e)
+        // The browser dashboard shows which request the browser is working on.
+        if (e.type === 'chat-user') this.lastRequest = e.message.text
+        if (e.type === 'chat-tool' && e.tool.name.startsWith('browser_') && e.tool.status === 'running') this.browser.setTask(this.lastRequest)
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleIdleExtraction(e.conversationId)
         if (e.type === 'chat-done' && e.message.text) this.notifier.reply(e.message.text)
       },
@@ -193,6 +200,7 @@ export class JarvisApp {
   }
 
   private briefingTimer: NodeJS.Timeout | null = null
+  private lastRequest: string | null = null
   private libraryTimer: NodeJS.Timeout | null = null
 
   /**
@@ -652,6 +660,80 @@ export class JarvisApp {
     return { calendar, reminders, calendarCheck, wakeWord: wakeOk ? 'ready' : 'missing-model', stt: sttOk ? 'ready' : 'missing-model' }
   }
 
+  /**
+   * End-to-end browser check (CLI --browser-selftest=<url of the test page>): drives real Safari
+   * through navigation, reading, typing, selecting, clicking, scrolling, tabs, a download, and the
+   * safety rules, recording each step's real outcome.
+   */
+  async browserSelfTest(url: string): Promise<{ ok: boolean; steps: { step: string; ok: boolean; detail: string }[] }> {
+    const steps: { step: string; ok: boolean; detail: string }[] = []
+    const b = this.browser
+    const step = async (name: string, fn: () => Promise<string | boolean>, expect?: RegExp) => {
+      try {
+        const r = await fn()
+        const detail = typeof r === 'string' ? r : String(r)
+        const ok = r !== false && (!expect || expect.test(detail))
+        steps.push({ step: name, ok, detail: detail.slice(0, 300) })
+        return ok ? detail : null
+      } catch (e) {
+        steps.push({ step: name, ok: false, detail: e instanceof Error ? e.message : String(e) })
+        return null
+      }
+    }
+    const ref = async (pred: (e: { label: string; tag: string; type: string; name?: string; href?: string }) => boolean) => (await b.snapshot()).elements.find(pred)?.ref
+    await step('launch Safari', () => b.launch(), /open/)
+    await step('open the test page in a new tab', () => b.open(url, true), /Opened/)
+    await step('read the page', async () => {
+      const s = await b.snapshot()
+      return `“${s.title}”: ${s.elements.length} interactive elements, ${s.text.length} chars of text`
+    }, /JARVIS test page/)
+    await step('type into a field', async () => b.act('type', { ref: (await ref((e) => e.name === 'name'))!, text: 'Tony Stark' }), /field now contains/)
+    await step('refuse to type a password', async () => b.act('type', { ref: (await ref((e) => e.type === 'password'))!, text: 'hunter2' }), /never types into password/)
+    await step('choose from a dropdown', async () => b.act('select', { ref: (await ref((e) => e.tag === 'select'))!, option: 'Blue' }), /selected “Blue”/)
+    await step('tick a checkbox', async () => b.act('click', { ref: (await ref((e) => e.type === 'checkbox'))! }), /now checked/)
+    await step('click a button and verify the page reacted', async () => {
+      await b.act('click', { ref: (await ref((e) => /show result/i.test(e.label)))! })
+      return (await b.snapshot()).text.match(/Hello Tony Stark, you chose Blue.*/)?.[0] ?? 'result not shown'
+    }, /Hello Tony Stark, you chose Blue \(newsletter: yes\)/)
+    await step('scroll down', () => b.act('scroll', { direction: 'down' }), /scrolled \d+px down/)
+    await step('scroll to the bottom', () => b.act('scroll', { direction: 'bottom' }), /scrolled|bottom/)
+    await step('always ask before a purchase', async () => {
+      const n = await b.needsApproval('click', (await ref((e) => /buy now/i.test(e.label)))!)
+      return n.ask && n.reason ? `asks: ${n.reason}` : 'did not ask'
+    }, /asks: a purchase/)
+    await step('always ask before submitting a payment form', async () => {
+      const n = await b.needsApproval('click', (await ref((e) => /pay \$/i.test(e.label)))!)
+      return n.ask && n.reason ? `asks: ${n.reason}` : 'did not ask'
+    }, /asks:/)
+    await step('follow a link to another page', async () => b.act('click', { ref: (await ref((e) => /second page/i.test(e.label)))! }), /page changed to “JARVIS test page 2”/)
+    await step('go back', () => b.tabAction('back'), /Went back to “JARVIS test page”/)
+    await step('open a second tab', () => b.open(url.replace(/\/[^/]*$/, '/page2.html'), true), /Opened/)
+    await step('list tabs', async () => {
+      const tabs = await b.driver.tabs()
+      return tabs.filter((t) => /JARVIS test page/.test(t.title)).map((t) => `${t.index}:${t.title}${t.active ? '*' : ''}`).join(', ')
+    }, /JARVIS test page 2\*/)
+    await step('read a background tab without switching', async () => {
+      const tabs = await b.driver.tabs()
+      const first = tabs.find((t) => t.title === 'JARVIS test page')!
+      const raw = JSON.parse(await b.driver.evaluateIn(first.window, first.index, 'JSON.stringify({t: document.title})')) as { t: string }
+      return `read “${raw.t}” while “${tabs.find((t) => t.active)?.title}” stayed active`
+    }, /read “JARVIS test page” while “JARVIS test page 2” stayed active/)
+    await step('switch tabs', async () => {
+      const first = (await b.driver.tabs()).find((t) => t.title === 'JARVIS test page')!
+      return b.tabAction('switch', first.window, first.index)
+    }, /Now on “JARVIS test page”/)
+    await step('download a file and confirm it arrived', async () => b.download((await ref((e) => /download the report/i.test(e.label)))!), /Downloaded jarvis-test-report/)
+    await step('close the test tabs', async () => {
+      for (;;) {
+        const t = (await b.driver.tabs()).find((x) => /JARVIS test page/.test(x.title))
+        if (!t) break
+        await b.driver.closeTab(t.window, t.index)
+      }
+      return 'closed'
+    })
+    return { ok: steps.every((s) => s.ok), steps }
+  }
+
   /** CLI helpers write their results (never secrets) into the data folder. */
   writeResult(name: string, data: unknown): void {
     writeFileSync(join(this.paths.dataDir, name), JSON.stringify({ at: new Date().toISOString(), ...(data as object) }, null, 2))
@@ -935,6 +1017,16 @@ export class JarvisApp {
         const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
         return res.canceled ? null : (res.filePaths[0] ?? null)
       },
+      'browser.state': () => this.browser.state(),
+      'browser.setMode': (mode) => {
+        this.repos.settings.update({ browser: { ...this.settings.browser, mode } })
+        return this.browser.state()
+      },
+      'browser.pause': (p) => {
+        this.browser.setPaused(p)
+        if (p) this.orchestrator.cancel()
+        return this.browser.state()
+      },
       'library.status': () => this.library.status(),
       'library.reindex': () => this.library.reindex(),
       'library.search': (q) => this.library.search(q, 20),
@@ -978,7 +1070,7 @@ export class JarvisApp {
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
       'app.openPrivacy': async (pane) => {
-        const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation' }[pane]
+        const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation', screen: 'Privacy_ScreenCapture' }[pane]
         await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
       },
       'app.grantPath': (p) => {

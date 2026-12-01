@@ -66,6 +66,8 @@ export interface Settings {
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
   /** Override for the JARVIS account server ('' = the built-in one). Per device, never synced. */
   account: { serverUrl: string }
+  /** Browser automation on this Mac (per device; never synced from the website). */
+  browser: { mode: BrowserMode; browser: 'safari' }
   /** The morning briefing: when it is prepared and how it reaches you. */
   briefing: { enabled: boolean; time: string; notify: boolean; voice: boolean }
 }
@@ -531,6 +533,7 @@ export type MainEvent =
   | { type: 'activity-line'; text: string | null }
   | { type: 'show-briefing' }
   | { type: 'library-progress'; done: number; total: number }
+  | { type: 'browser-changed' }
   | { type: 'intel-progress'; reportId: number; text: string | null }
   | { type: 'service-status'; tts: ServiceStatus; stt: ServiceStatus }
   | { type: 'tts-generating'; active: boolean }
@@ -630,4 +633,28 @@ export interface LibraryHit {
   folder: string
   score: number
   passage: string
+}
+
+// ---------------- browser automation ----------------
+/** observe: read only · ask: approve every action · routine: everyday actions run, submissions/downloads ask · autonomous: runs everything except the always-ask actions. */
+export type BrowserMode = 'observe' | 'ask' | 'routine' | 'autonomous'
+export interface BrowserActivity {
+  at: string
+  action: string
+  detail: string
+  ok: boolean
+  url: string | null
+}
+export interface BrowserState {
+  browser: string
+  installed: boolean
+  mode: BrowserMode
+  paused: boolean
+  task: string | null
+  active: { window: number; index: number; title: string; url: string; active: boolean } | null
+  tabs: { window: number; index: number; title: string; url: string; active: boolean }[]
+  log: BrowserActivity[]
+  visited: { url: string; title: string; at: string }[]
+  error: string | null
+  setup: { kind: string; message: string } | null
 }

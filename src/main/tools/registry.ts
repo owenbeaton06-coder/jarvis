@@ -30,6 +30,8 @@ export interface ToolServices {
   memory: MemoryService
   /** Second Brain document index (Mac only). */
   library?: import('../library').LibraryService
+  /** Browser automation (Mac only). */
+  browser?: import('../browser/service').BrowserService
 }
 
 export interface ToolContext extends ToolServices {
@@ -57,15 +59,16 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */
   defaultMode?: PermissionMode
   /** Describe the exact effect for the approval card (may load data, e.g. the draft to be sent). */
   describe: (input: z.infer<S>, ctx: ToolContext) => ApprovalNeed | Promise<ApprovalNeed>
-  /** Input-dependent escalation: return true to force an approval prompt even when the mode is auto. */
-  escalate?: (input: z.infer<S>, ctx: ToolContext) => boolean
+  /** Input-dependent escalation: return true to force an approval prompt even when the mode is auto
+   *  (may inspect state, e.g. whether a browser button is a purchase). */
+  escalate?: (input: z.infer<S>, ctx: ToolContext) => boolean | Promise<boolean>
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<ToolOutput | string>
 }
 
@@ -216,7 +219,7 @@ export class ToolRegistry {
     const entry = repos.activity.log({ tool: name, args: logged, status: 'pending' })
     this.services.emit({ type: 'data-changed', entity: 'activity' })
     let approvedBy: 'auto' | 'user' = 'auto'
-    if (mode === 'ask' || tool.escalate?.(input, ctx)) {
+    if (mode === 'ask' || (await tool.escalate?.(input, ctx))) {
       let need: ApprovalNeed
       try {
         need = await tool.describe(input, ctx)

@@ -11,7 +11,8 @@ export const SCOPES = {
   'memory.shared:read': 'Read memories you choose to share across Owen Corp products',
   'memory.shared:write': 'Offer memories for sharing across products (you approve what is shared)',
   'billing:read': 'See your Owen plan and this product’s entitlements and usage',
-  'ai:use': 'Use Owen AI Core on your behalf, within your plan'
+  'ai:use': 'Use Owen AI Core on your behalf, within your plan',
+  'computer.browser': 'Operate your web browser on this computer (each product is permitted separately; sensitive actions always need your approval)'
 } as const
 export type Scope = keyof typeof SCOPES
 

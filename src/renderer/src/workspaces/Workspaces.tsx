@@ -2,20 +2,22 @@
 // focused on the conversation: Timeline, Projects, Profile, Knowledge graph and Second Brain.
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { BookOpenText, FolderKanban, History, Network, UserRound, X } from 'lucide-react'
+import { BookOpenText, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
 import { useStore, type WorkspaceId } from '../state/store'
 import { Timeline } from './Timeline'
 import { ProjectsWorkspace } from './ProjectsWorkspace'
 import { Profile } from './Profile'
 import { Graph } from './Graph'
 import { Library } from './Library'
+import { Browser } from './Browser'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'timeline', label: 'Timeline', icon: <History size={15} /> },
   { id: 'projects', label: 'Projects', icon: <FolderKanban size={15} /> },
   { id: 'profile', label: 'Profile', icon: <UserRound size={15} /> },
   { id: 'graph', label: 'Knowledge graph', icon: <Network size={15} /> },
-  { id: 'library', label: 'Second Brain', icon: <BookOpenText size={15} /> }
+  { id: 'library', label: 'Second Brain', icon: <BookOpenText size={15} /> },
+  { id: 'browser', label: 'Browser', icon: <Globe size={15} /> }
 ]
 
 export function Workspaces() {
@@ -43,6 +45,7 @@ export function Workspaces() {
           {ws === 'profile' && <Profile />}
           {ws === 'graph' && <Graph />}
           {ws === 'library' && <Library />}
+          {ws === 'browser' && <Browser />}
         </div>
       </motion.div>
     </div>

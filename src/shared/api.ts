@@ -45,6 +45,8 @@ import type {
   MemoryCategory,
   Milestone,
   LibraryStatus,
+  BrowserState,
+  BrowserMode,
   LibraryHit,
   LibraryFile,
   AccountStatus,
@@ -188,6 +190,9 @@ export interface Rpc {
   'profile.reset': (categories: MemoryCategory[]) => number
   'graph.get': () => { nodes: GraphNode[]; edges: GraphEdge[] }
   'projects.overview': (id: number) => ProjectOverview
+  'browser.state': () => BrowserState
+  'browser.setMode': (mode: BrowserMode) => BrowserState
+  'browser.pause': (paused: boolean) => BrowserState
   'library.status': () => LibraryStatus
   'library.reindex': () => LibraryStatus
   'library.search': (q: string) => LibraryHit[]
@@ -237,7 +242,7 @@ export interface Rpc {
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
   'app.grantPath': (path: string) => string
-  'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation') => void
+  'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation' | 'screen') => void
 }
 
 export type RpcMethod = keyof Rpc
@@ -251,6 +256,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',
   'account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.signOut', 'account.resolveChoice', 'account.syncNow', 'account.details', 'account.updateProfile', 'account.changePassword', 'account.changeEmail', 'account.revokeSession', 'account.revokeDevice', 'account.signOutOthers', 'account.deleteAccount', 'billing.status', 'billing.checkout', 'billing.portal',
   'timeline.list', 'chat.bookmark', 'profile.get', 'profile.reset', 'graph.get', 'projects.overview',
+  'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',

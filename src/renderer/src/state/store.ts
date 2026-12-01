@@ -33,7 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
@@ -114,6 +114,7 @@ interface State {
   workspace: WorkspaceId | null
   workspaceProject: number | null
   libraryProgress: { done: number; total: number } | null
+  browserTick: number
   projects: Project[]
   notifications: JarvisNotification[]
 }
@@ -180,6 +181,7 @@ export const useStore = create<State>(() => ({
   workspace: null,
   workspaceProject: null,
   libraryProgress: null,
+  browserTick: 0,
   projects: [],
   notifications: []
 }))
@@ -397,6 +399,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
+      break
+    case 'browser-changed':
+      set((st) => ({ browserTick: st.browserTick + 1 }))
       break
     case 'library-progress':
       set({ libraryProgress: e.done >= e.total ? null : { done: e.done, total: e.total } })

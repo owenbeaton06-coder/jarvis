@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
+import type { CalendarInfo, DeleteResult, DeleteSpan, AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
 
 export interface EventPatch {
   title?: string
@@ -52,20 +52,21 @@ export class NativeBridge {
   verify(): Promise<{ calendar: Access; reminders: Access; calendars?: number; writableCalendars?: number; events7d?: number; defaultCalendar?: string | null; reminderLists?: number }> {
     return this.call('verify', {}, 30000)
   }
-  calendars(): Promise<{ eventCalendars: { title: string; source: string }[]; defaultEventCalendar: string; reminderLists: { title: string }[] }> {
+  calendars(): Promise<{ eventCalendars: { title: string; source: string }[]; defaultEventCalendar: string; reminderLists: { title: string }[]; allEventCalendars: CalendarInfo[] }> {
     return this.call('calendars')
   }
   async events(start: Date, end: Date): Promise<CalendarEvent[]> {
     return (await this.call<{ events: CalendarEvent[] }>('events', { start: start.toISOString(), end: end.toISOString() })).events
   }
-  async createEvent(e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; notes?: string; calendar?: string; alertMinutes?: number }): Promise<CalendarEvent> {
+  async createEvent(e: { title: string; start: string; end?: string; allDay?: boolean; location?: string; notes?: string; calendar?: string; alertMinutes?: number; repeat?: { frequency: 'daily' | 'weekly'; count: number } }): Promise<CalendarEvent> {
     return (await this.call<{ event: CalendarEvent }>('create-event', e)).event
   }
   async updateEvent(id: string, patch: EventPatch): Promise<CalendarEvent> {
     return (await this.call<{ event: CalendarEvent }>('update-event', { id, ...patch })).event
   }
-  async deleteEvent(id: string): Promise<void> {
-    await this.call('delete-event', { id })
+  /** Deletes the approved event (EventKit remove(_:span:commit:)) and reports whether it is verifiably gone. */
+  deleteEvent(id: string, span: DeleteSpan = 'occurrence'): Promise<DeleteResult> {
+    return this.call('delete-event', { id, span })
   }
   async reminders(includeCompleted = false): Promise<Reminder[]> {
     return (await this.call<{ reminders: Reminder[] }>('reminders', { includeCompleted })).reminders

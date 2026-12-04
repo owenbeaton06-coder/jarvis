@@ -106,5 +106,11 @@ function migrateLegacy(raw: Record<string, unknown>): Record<string, unknown> {
   delete out.openaiBaseUrl
   // Groq retired llama-3.1-8b-instant (model_not_found), which silently broke memory extraction.
   if (out.groqUtilityModel === 'llama-3.1-8b-instant') out.groqUtilityModel = 'openai/gpt-oss-20b'
+  // calendar_update was renamed update_calendar_event; keep the user's choice for it.
+  const perms = out.permissions as Record<string, unknown> | undefined
+  if (perms && 'calendar_update' in perms) {
+    out.permissions = { update_calendar_event: perms.calendar_update, ...perms }
+    delete (out.permissions as Record<string, unknown>).calendar_update
+  }
   return out
 }

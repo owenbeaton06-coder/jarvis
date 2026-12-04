@@ -13,6 +13,8 @@ interface GEvent {
   description?: string
   start: { dateTime?: string; date?: string }
   end: { dateTime?: string; date?: string }
+  recurringEventId?: string
+  recurrence?: string[]
 }
 interface GCal {
   id: string
@@ -45,6 +47,7 @@ export class GoogleCalendarClient {
       const msg = ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? `HTTP ${res.status}`
       throw new Error(res.status === 403 && /insufficient|scope/i.test(msg) ? 'JARVIS lacks permission for that in Google Calendar. Reconnect Google Calendar to grant it.' : `Google Calendar error: ${msg}`)
     }
+    if (res.status === 204) return undefined as T
     return (await res.json()) as T
   }
 
@@ -60,7 +63,8 @@ export class GoogleCalendarClient {
       cals.map(async (c) => {
         const q = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '100' })
         const r = await this.req<{ items?: GEvent[] }>(`/calendars/${encodeURIComponent(c.id)}/events?${q}`).catch(() => ({ items: [] as GEvent[] }))
-        return (r.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => toEvent(e, c.summary, c.id))
+        const writable = ['owner', 'writer'].includes(c.accessRole)
+        return (r.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ ...toEvent(e, c.summary, c.id), writable }))
       })
     )
     return per.flat().sort((a, b) => a.start.localeCompare(b.start))
@@ -120,11 +124,40 @@ export class GoogleCalendarClient {
     const updated = await this.req<GEvent>(`/calendars/${encodeURIComponent(cid)}/events/${encodeURIComponent(eid)}`, { method: 'PATCH', body: JSON.stringify(body) })
     return toEvent(updated, cal?.summary ?? cid, cid)
   }
+
+  /** Deletes one occurrence (the instance id) or the whole series (its recurringEventId), then re-reads
+   *  it to verify Google reports it cancelled or gone. "future" needs an RRULE rewrite and is refused. */
+  async deleteEvent(id: string, span: 'occurrence' | 'future' | 'series'): Promise<{ deleted: boolean; verified: boolean; title: string; span: 'occurrence' | 'future' | 'series'; recurring: boolean }> {
+    const { cid, eid } = this.splitId(id)
+    const cal = (await this.calendars()).find((c) => c.id === cid)
+    if (cal && !['owner', 'writer'].includes(cal.accessRole)) throw new Error(`The "${cal.summary}" calendar is read-only; its events cannot be deleted.`)
+    const path = (x: string) => `/calendars/${encodeURIComponent(cid)}/events/${encodeURIComponent(x)}`
+    const cur = await this.req<GEvent>(path(eid)).catch(() => null)
+    if (!cur || cur.status === 'cancelled') throw new Error('That event no longer exists (it may already have been deleted).')
+    const recurring = !!(cur.recurringEventId || cur.recurrence?.length)
+    if (recurring && span === 'future') throw new Error('Deleting "this and following" occurrences is not supported for Google Calendar yet. Delete single occurrences, or the whole series.')
+    const target = recurring && span === 'series' ? (cur.recurringEventId ?? eid) : eid
+    await this.req<void>(path(target), { method: 'DELETE' })
+    const after = await this.req<GEvent>(path(target)).catch(() => null)
+    return { deleted: true, verified: !after || after.status === 'cancelled', title: cur.summary ?? '(untitled)', span: recurring ? span : 'occurrence', recurring }
+  }
+}
+
+export interface GoogleCalendarInfo {
+  title: string
+  source: string
+  type: string
+  writable: boolean
+}
+
+/** Every calendar in the user's list, with whether JARVIS may change its events. */
+export async function googleCalendars(c: GoogleCalendarClient): Promise<GoogleCalendarInfo[]> {
+  return (await c.calendars()).map((x) => ({ title: x.summary, source: 'Google', type: x.primary ? 'primary' : 'google', writable: ['owner', 'writer'].includes(x.accessRole) }))
 }
 
 function toEvent(e: GEvent, calendar: string, calendarId: string): CalendarEvent {
   const allDay = !!e.start.date
   // All-day dates are local calendar days; express them at local midnight.
   const at = (x: { dateTime?: string; date?: string }) => (x.dateTime ? new Date(x.dateTime).toISOString() : new Date(`${x.date}T00:00:00`).toISOString())
-  return { id: `${calendarId}|${e.id}`, title: e.summary ?? '(untitled)', start: at(e.start), end: at(e.end), allDay, location: e.location ?? null, calendar, notes: e.description ?? null }
+  return { id: `${calendarId}|${e.id}`, title: e.summary ?? '(untitled)', start: at(e.start), end: at(e.end), allDay, location: e.location ?? null, calendar, notes: e.description ?? null, recurring: !!(e.recurringEventId || e.recurrence?.length) }
 }

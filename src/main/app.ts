@@ -1,6 +1,6 @@
 // Composition root: builds every service and exposes the RPC handlers.
 import { app, BrowserWindow, dialog, globalShortcut, safeStorage, shell, systemPreferences } from 'electron'
-import { existsSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -40,7 +40,7 @@ import { AccountService } from './account/service'
 import { LibraryService } from './library'
 import { BrowserService } from './browser/service'
 import { PROBE_CODE, VisionService } from './vision/service'
-import type { CameraPermission, VisionFrame } from '@shared/types'
+import type { CalendarEvent, CameraPermission, VisionFrame } from '@shared/types'
 import { randomUUID } from 'node:crypto'
 import type { SyncEntity } from '@shared/sync'
 import { execFile } from 'node:child_process'
@@ -468,8 +468,19 @@ export class JarvisApp {
     return this.repos.settings.get()
   }
 
+  /** Diagnostics to stderr and logs/jarvis.log (rotated at 2 MB). Callers pass names and statuses, never content or secrets. */
   log = (msg: string, err?: unknown): void => {
-    console.error(`[jarvis] ${msg}`, err instanceof Error ? err.message : (err ?? ''))
+    const line = `${new Date().toISOString()} ${msg}${err ? ` :: ${err instanceof Error ? err.message : String(err)}` : ''}`
+    console.error(`[jarvis] ${line}`)
+    try {
+      const dir = join(this.paths.dataDir, 'logs')
+      const file = join(dir, 'jarvis.log')
+      mkdirSync(dir, { recursive: true })
+      if (existsSync(file) && statSync(file).size > 2 * 1024 * 1024) renameSync(file, join(dir, 'jarvis.1.log'))
+      appendFileSync(file, line + '\n')
+    } catch {
+      // logging must never break JARVIS
+    }
   }
 
   attach(win: BrowserWindow): void {
@@ -862,11 +873,41 @@ export class JarvisApp {
         return found
       }, (e) => `found with details: ${e.start} → ${e.end}, notes ${e.notes ? 'present' : 'missing'}`)
       const edited = await run('edit event', () => this.native.updateEvent(created.id, { title: `${title} — edited`, start: new Date(day.getTime() + 5 * 60000).toISOString() }), (e) => `now “${e.title}” at ${e.start} (duration kept: ${(Date.parse(e.end) - Date.parse(e.start)) / 60000} min)`)
-      await run('delete event', () => this.native.deleteEvent((edited ?? created).id), () => 'removed')
+      await run('delete event', async () => {
+        const r = await this.native.deleteEvent((edited ?? created).id)
+        if (!r.verified) throw new Error('EventKit reported the delete but the event is still there.')
+        return r
+      }, (r) => `removed “${r.title}” (verified by EventKit)`)
       await run('confirm removed', async () => {
         const left = (await this.native.events(new Date(day.getTime() - 3600000), new Date(end.getTime() + 3600000))).filter((e) => e.title.startsWith(title))
         if (left.length) throw new Error('The test event is still in the calendar.')
       }, () => 'no test event left behind')
+      // Repeating events: one occurrence only, then the whole series. Uses its own disposable series.
+      const rt = 'JARVIS recurring test (safe to delete)'
+      const range = (): Promise<CalendarEvent[]> => this.native.events(new Date(day.getTime() - 3600000), new Date(day.getTime() + 4 * 86400000)).then((x) => x.filter((e) => e.title === rt))
+      const series = await run('create 3-day repeating event', () => this.native.createEvent({ title: rt, start: day.toISOString(), end: end.toISOString(), repeat: { frequency: 'daily', count: 3 } }), (e) => `series starting ${e.start}`)
+      if (series) {
+        const occ = await run('read occurrences', async () => {
+          const list = await range()
+          if (list.length !== 3) throw new Error(`expected 3 occurrences, found ${list.length}`)
+          if (!list.every((e) => e.recurring)) throw new Error('occurrences are not marked as repeating')
+          return list
+        }, (l) => `${l.length} occurrences, all marked repeating`)
+        if (occ) {
+          await run('delete only the middle occurrence', async () => {
+            const r = await this.native.deleteEvent(occ[1].id, 'occurrence')
+            const left = await range()
+            if (!r.verified || left.length !== 2 || left.some((e) => e.id === occ[1].id)) throw new Error(`after deleting one occurrence ${left.length} remain`)
+            return left
+          }, (l) => `${l.length} occurrences remain (1st and 3rd), the series is intact`)
+          await run('delete the whole series', async () => {
+            const r = await this.native.deleteEvent(occ[0].id, 'series')
+            const left = await range()
+            if (!r.verified || left.length) throw new Error(`${left.length} occurrence(s) still present`)
+            return r
+          }, () => 'every occurrence removed (verified)')
+        }
+      }
     }
     return { ok: steps.length > 0 && steps.every((s) => s.ok), steps }
   }

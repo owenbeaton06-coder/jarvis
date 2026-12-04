@@ -438,6 +438,27 @@ export interface CalendarEvent {
   location: string | null
   calendar: string
   notes: string | null
+  /** Part of a repeating series (macOS: has recurrence rules or is a changed occurrence; Google: has recurringEventId). */
+  recurring?: boolean
+  /** False when the calendar is read-only (subscribed, birthdays, shared read-only). */
+  writable?: boolean
+  calendarType?: string
+}
+
+export type DeleteSpan = 'occurrence' | 'future' | 'series'
+export interface DeleteResult {
+  deleted: boolean
+  /** Re-read after deleting: the event is no longer there. */
+  verified: boolean
+  title: string
+  span: DeleteSpan
+  recurring: boolean
+}
+export interface CalendarInfo {
+  title: string
+  source: string
+  type: string
+  writable: boolean
 }
 
 export interface Reminder {

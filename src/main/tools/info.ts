@@ -8,7 +8,7 @@ import { fetchHeadlines } from '../integrations/news'
 import { systemSnapshot } from '../integrations/system'
 import type { CalendarEvent, Reminder } from '@shared/types'
 import { findConflicts, overlapping } from '@shared/calendar'
-import type { CalendarSource } from '../integrations/calendarSource'
+import { nativeCalendarSource, type CalendarSource } from '../integrations/calendarSource'
 
 function tavily(ctx: ToolContext): Tavily {
   const key = ctx.vault.get('tavily')
@@ -28,19 +28,20 @@ const fmtReminder = (r: Reminder) => `• ${r.title}${r.dueAt ? ` (due ${localDa
 
 /** The active schedule source; falls back to macOS Calendar when no source factory is wired. */
 function cal(ctx: ToolContext): CalendarSource {
-  if (ctx.calendar) return ctx.calendar()
-  const n = ctx.native
-  return {
-    id: 'macos',
-    label: 'macOS Calendar',
-    events: (a, b) => n.events(a, b),
-    createEvent: (e) => n.createEvent(e),
-    updateEvent: (id, p) => n.updateEvent(id, p),
-    getEvent: async (id) => {
-      const at = Date.parse(id.slice(id.lastIndexOf('|') + 1))
-      return Number.isNaN(at) ? null : ((await n.events(new Date(at - 60000), new Date(at + 86400000))).find((e) => e.id === id) ?? null)
-    }
-  }
+  return ctx.calendar ? ctx.calendar() : nativeCalendarSource(ctx.native)
+}
+
+const flags = (e: CalendarEvent) => `${e.recurring ? ' [repeats]' : ''}${e.writable === false ? ` [read-only${e.calendarType === 'subscription' ? ': subscribed calendar' : ''}]` : ''}`
+
+/** Case- and accent-insensitive: every word of the query appears in the title, location, calendar or notes. */
+export function matchEvents(events: CalendarEvent[], query: string, calendar?: string): CalendarEvent[] {
+  const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const words = norm(query).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0 && !['the', 'my', 'a', 'an', 'event', 'events', 'with', 'on', 'at', 'called'].includes(w))
+  return events.filter((e) => {
+    if (calendar && norm(e.calendar) !== norm(calendar)) return false
+    const hay = norm([e.title, e.location ?? '', e.calendar, e.notes ?? ''].join(' '))
+    return words.every((w) => hay.includes(w))
+  })
 }
 
 /** Events overlapping a proposed slot (best effort: an unreadable calendar yields no warning, never a block). */
@@ -207,7 +208,7 @@ export const infoTools: Tool[] = [
 
   defineTool({
     name: 'calendar_list',
-    description: "List events from the user's calendar (Google Calendar when connected, otherwise macOS Calendar) between two times. Defaults to today. Each event has an id for calendar_update.",
+    description: "List events from the user's calendar (Google Calendar when connected, otherwise macOS Calendar) between two times. Defaults to today. Each event has an id for update_calendar_event and delete_calendar_event.",
     schema: z.object({ start: isoInput.optional(), end: isoInput.optional() }),
     risk: 'safe',
     describe: () => ({ title: 'Read calendar', detail: '' }),
@@ -249,8 +250,8 @@ export const infoTools: Tool[] = [
     }
   }),
   defineTool({
-    name: 'calendar_update',
-    description: 'Edit an existing calendar event by id (from calendar_list): rename, reschedule (moving the start keeps the duration unless end is given), change location or notes. Recurring events: only that occurrence changes.',
+    name: 'update_calendar_event',
+    description: 'Edit an existing calendar event by id (from calendar_list or search_calendar_events): rename, reschedule (moving the start keeps the duration unless end is given), change location or notes. Recurring events: only that occurrence changes.',
     schema: z.object({
       id: z.string().min(3),
       title: z.string().min(1).optional(),
@@ -303,6 +304,111 @@ export const infoTools: Tool[] = [
         text: `Source: ${src.label}. ${c.length} conflict(s) in the next ${i.days} day(s):\n${c.map((x) => `• ${localDateTime(x.a.start)}: "${x.a.title}" [${x.a.calendar}] overlaps "${x.b.title}" [${x.b.calendar}] by ${x.minutes} min (ids ${x.a.id}, ${x.b.id})`).join('\n')}`,
         summary: `${c.length} calendar conflict(s)`
       }
+    }
+  }),
+  defineTool({
+    name: 'search_calendar_events',
+    description: 'Find calendar events by words in the title, location, calendar or notes (e.g. "formula 1", "hockey practice", "John") within a date range (default: today through the next 60 days). Use this before deleting or editing an event the user describes. Shows whether each event repeats or is read-only.',
+    schema: z.object({
+      query: z.string().max(200).default('').describe('words to match; empty lists every event in the range'),
+      start: isoInput.optional(),
+      end: isoInput.optional(),
+      calendar: z.string().optional().describe('only this calendar')
+    }),
+    risk: 'safe',
+    describe: (i) => ({ title: 'Search calendar', detail: i.query }),
+    run: async (i, ctx) => {
+      const start = i.start ? new Date(i.start) : startOfDay()
+      const end = i.end ? new Date(i.end) : new Date(start.getTime() + 60 * 86400000)
+      if (end.getTime() - start.getTime() > 400 * 86400000) throw new Error('Search at most about a year at a time.')
+      const src = cal(ctx)
+      const found = matchEvents(await src.events(start, end), i.query, i.calendar)
+      const range = `${start.toDateString()} – ${end.toDateString()}`
+      if (!found.length) return { text: `Source: ${src.label}. No events match “${i.query}” between ${range}.`, summary: 'No matches' }
+      return {
+        text: `Source: ${src.label}. ${found.length} event(s) match “${i.query}” between ${range}:\n${found.map((e) => `${fmtEvent(e)}${flags(e)} id=${e.id}`).join('\n')}`,
+        summary: `${found.length} match${found.length === 1 ? '' : 'es'}`
+      }
+    }
+  }),
+  defineTool({
+    name: 'get_calendar_event',
+    description: 'Full details of one calendar event by id: time, calendar, location, notes, whether it repeats and whether it can be changed.',
+    schema: z.object({ id: z.string().min(3) }),
+    risk: 'safe',
+    describe: (i) => ({ title: 'Read calendar event', detail: i.id }),
+    run: async (i, ctx) => {
+      const e = await cal(ctx).getEvent(i.id)
+      if (!e) throw new Error('No event with that id (it may have been deleted or moved). Search again.')
+      return `${fmtEvent(e)}${flags(e)} id=${e.id}${e.notes ? `\nNotes: ${e.notes.slice(0, 1500)}` : ''}`
+    }
+  }),
+  defineTool({
+    name: 'list_calendars',
+    description: "List the user's calendars, which can be changed and which are read-only (subscribed or shared).",
+    schema: z.object({}),
+    risk: 'safe',
+    describe: () => ({ title: 'List calendars', detail: '' }),
+    run: async (_i, ctx) => {
+      const src = cal(ctx)
+      const list = await src.calendars()
+      return `Source: ${src.label}\n${list.map((c) => `• ${c.title} (${c.source}, ${c.type})${c.writable ? '' : ' — read-only'}`).join('\n')}`
+    }
+  }),
+  defineTool({
+    name: 'delete_calendar_event',
+    description:
+      'Delete calendar events by id (from search_calendar_events or calendar_list). Find the events first; if several match and the user did not clearly mean all of them, ask which before calling. The user always confirms on a card showing each event. scope applies to repeating events: "occurrence" (default: only that date), "future" (that date and later), "series" (every occurrence) — use future/series only when the user explicitly asks for it. Each deletion is verified; report exactly what the result says.',
+    schema: z.object({
+      ids: z.array(z.string().min(3)).min(1).max(50),
+      scope: z.enum(['occurrence', 'future', 'series']).default('occurrence'),
+      reason: z.string().max(240).optional()
+    }),
+    risk: 'always-confirm',
+    describe: async (i, ctx) => {
+      const src = cal(ctx)
+      const rows = await Promise.all(i.ids.map((id) => src.getEvent(id).catch(() => null)))
+      const lines = rows.map((e, n) => (e ? `${fmtEvent(e)}${flags(e)}${e.recurring ? (i.scope === 'series' ? '  → EVERY occurrence of this series' : i.scope === 'future' ? '  → this and all later occurrences' : '  → only this date; the rest of the series stays') : ''}` : `• (not found: ${i.ids[n]})`))
+      const readOnly = rows.filter((e) => e?.writable === false).length
+      const series = i.scope !== 'occurrence' && rows.some((e) => e?.recurring)
+      return {
+        title: `Delete ${i.ids.length} calendar event${i.ids.length === 1 ? '' : 's'}${series ? ` (${i.scope === 'series' ? 'whole series' : 'this and future'})` : ''}`,
+        detail: `${lines.join('\n')}${readOnly ? `\n\n${readOnly} of these are in read-only calendars and cannot be deleted.` : ''}`,
+        setting: `${src.label}`,
+        why: i.reason,
+        reversible: 'No: deleted events are not kept by JARVIS. (Calendar apps may offer Undo right away.)',
+        danger: true,
+        level: 3
+      }
+    },
+    run: async (i, ctx) => {
+      const src = cal(ctx)
+      const done: string[] = []
+      const failed: string[] = []
+      for (const id of i.ids) {
+        const e = await src.getEvent(id).catch(() => null)
+        if (!e) {
+          failed.push(`✗ ${id}: not found (already deleted, or the id is stale; search again)`)
+          continue
+        }
+        if (e.writable === false) {
+          failed.push(`✗ “${e.title}”: in the read-only calendar “${e.calendar}”${e.calendarType === 'subscription' ? ' (a subscription: remove it by unsubscribing in the Calendar app)' : ''}`)
+          continue
+        }
+        try {
+          const r = await src.deleteEvent(id, e.recurring ? i.scope : 'occurrence')
+          // Independent check through the same read path the agenda uses.
+          const still = r.span === 'occurrence' ? await src.getEvent(id).catch(() => null) : null
+          if (r.verified && !still) done.push(`✓ “${r.title}” (${localDateTime(e.start)})${r.recurring ? ` — ${r.span === 'series' ? 'whole series' : r.span === 'future' ? 'this and later occurrences' : 'this occurrence only'}` : ''}`)
+          else failed.push(`✗ “${r.title}”: the delete was sent but the event still appears in the calendar`)
+        } catch (err) {
+          failed.push(`✗ “${e.title}”: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
+      if (done.length) ctx.emit({ type: 'data-changed', entity: 'calendar' })
+      const text = `Deleted and verified ${done.length} of ${i.ids.length}:\n${[...done, ...failed].join('\n')}`
+      if (!done.length) throw new Error(text)
+      return { text, summary: `Deleted ${done.length}${failed.length ? `, ${failed.length} failed` : ''}` }
     }
   }),
   defineTool({

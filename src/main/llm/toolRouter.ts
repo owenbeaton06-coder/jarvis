@@ -25,7 +25,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
 
 const RULES: [ToolGroup, RegExp][] = [
   ['productivity', /\b(task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],
-  ['calendar', /\b(calendar|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
+  ['calendar', /\b(calendar|calender|calander|calandar|calendars|practice|appointments?|lesson|recurring|occurrences?|cancel my|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
   ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],
   ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],
   ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|unmute|louder|quieter|wifi|wi-fi|network|internet|uptime|slow|bluetooth|airpods|headphones|speakers?|microphone|mic|sound|audio|display|displays|monitor|screen|brightness|dark mode|light mode|appearance|focus|do not disturb|dnd|notifications?|permissions?|privacy|settings|preferences|quit|close)\b/i],

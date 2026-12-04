@@ -15,7 +15,7 @@ const CATEGORY: Record<string, Category> = {
   tasks_list: 'productivity', project_overview: 'productivity', tasks_add: 'productivity', tasks_update: 'productivity', tasks_complete: 'productivity', tasks_delete: 'productivity',
   notes_create: 'productivity', notes_search: 'productivity', notes_get: 'productivity', notes_update: 'productivity', notes_delete: 'productivity',
   gmail_priority: 'email', web_search: 'information', web_read: 'information', news_headlines: 'information', weather_get: 'information', daily_briefing: 'information',
-  calendar_list: 'calendar', calendar_create: 'calendar', calendar_update: 'calendar', calendar_conflicts: 'calendar', reminders_list: 'calendar', reminders_create: 'calendar', reminders_complete: 'calendar',
+  calendar_list: 'calendar', calendar_create: 'calendar', update_calendar_event: 'calendar', search_calendar_events: 'calendar', get_calendar_event: 'calendar', list_calendars: 'calendar', delete_calendar_event: 'calendar', calendar_conflicts: 'calendar', reminders_list: 'calendar', reminders_create: 'calendar', reminders_complete: 'calendar',
   system_status: 'system',
   open_app: 'desktop', list_apps: 'desktop', open_url: 'desktop', launch_dev_environment: 'desktop', media_control: 'desktop', reveal_in_finder: 'desktop', run_script: 'desktop', shell_run: 'desktop',
   pick_file: 'files', file_read: 'files', file_list: 'files', file_search: 'files', file_create: 'files', file_move: 'files', file_trash: 'files'

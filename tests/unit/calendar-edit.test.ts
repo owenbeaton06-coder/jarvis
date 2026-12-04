@@ -84,7 +84,11 @@ describe('calendar tools', () => {
       events: async () => events,
       createEvent: async (e) => (created.push(e), ev('n1', e.title, new Date(e.start).toISOString(), new Date(e.end ?? Date.parse(e.start) + 3600e3).toISOString())),
       updateEvent: async (id, p) => (updated.push({ id, ...p }), { ...events.find((x) => x.id === id)!, ...(p.title ? { title: p.title } : {}) }),
-      getEvent: async (id) => events.find((x) => x.id === id) ?? null
+      getEvent: async (id) => events.find((x) => x.id === id) ?? null,
+      deleteEvent: async () => {
+        throw new Error('not used')
+      },
+      calendars: async () => []
     }
     const h = harness()
     ;(h.registry as unknown as { services: { calendar: () => CalendarSource } }).services.calendar = () => src
@@ -105,9 +109,9 @@ describe('calendar tools', () => {
     expect(created).toHaveLength(1)
   })
 
-  it('calendar_update asks with before → after and declining changes nothing', async () => {
+  it('update_calendar_event asks with before → after and declining changes nothing', async () => {
     const { h, updated } = fake()
-    const run = h.registry.execute('calendar_update', { id: 'cal|m1', title: 'Board meeting (moved)', start: '2026-12-04T15:00:00Z' }, { conversationId: 1 })
+    const run = h.registry.execute('update_calendar_event', { id: 'cal|m1', title: 'Board meeting (moved)', start: '2026-12-04T15:00:00Z' }, { conversationId: 1 })
     for (let i = 0; i < 100 && !h.approvals.hasPending; i++) await new Promise((r) => setTimeout(r, 10))
     const card = h.approvals.list()[0]
     expect(card.title).toBe('Edit "Board meeting"')

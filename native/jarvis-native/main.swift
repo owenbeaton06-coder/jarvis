@@ -83,6 +83,17 @@ func request(_ type: EKEntityType) -> String? {
     return failure
 }
 
+func calendarType(_ c: EKCalendar?) -> String {
+    switch c?.type {
+    case .local: return "local"
+    case .calDAV: return "caldav"
+    case .exchange: return "exchange"
+    case .subscription: return "subscription"
+    case .birthday: return "birthday"
+    default: return "unknown"
+    }
+}
+
 func eventJSON(_ e: EKEvent) -> [String: Any] {
     return [
         "id": e.calendarItemIdentifier + "|" + iso.string(from: e.startDate),
@@ -93,6 +104,9 @@ func eventJSON(_ e: EKEvent) -> [String: Any] {
         "location": e.location as Any? ?? NSNull(),
         "calendar": e.calendar?.title ?? "",
         "notes": e.notes as Any? ?? NSNull(),
+        "recurring": e.hasRecurrenceRules || e.isDetached,
+        "writable": e.calendar?.allowsContentModifications ?? false,
+        "calendarType": calendarType(e.calendar),
     ]
 }
 
@@ -157,7 +171,8 @@ case "calendars":
     let def = store.defaultCalendarForNewEvents?.title ?? ""
     var rem: [[String: String]] = []
     if statusString(.reminder) == "granted" { rem = store.calendars(for: .reminder).map { ["title": $0.title, "source": $0.source.title] } }
-    emit(["eventCalendars": ev, "defaultEventCalendar": def, "reminderLists": rem])
+    let all = store.calendars(for: .event).map { ["title": $0.title, "source": $0.source.title, "type": calendarType($0), "writable": $0.allowsContentModifications] as [String: Any] }
+    emit(["eventCalendars": ev, "defaultEventCalendar": def, "reminderLists": rem, "allEventCalendars": all])
 
 case "events":
     requireAccess(.event)
@@ -188,6 +203,11 @@ case "create-event":
         e.calendar = def
     }
     if let mins = args["alertMinutes"] as? Int { e.addAlarm(EKAlarm(relativeOffset: TimeInterval(-60 * mins))) }
+    // Optional repetition {"frequency": "daily"|"weekly", "count": n} (used by the deletion self-test).
+    if let rep = args["repeat"] as? [String: Any], let n = rep["count"] as? Int, n > 1 {
+        let f: EKRecurrenceFrequency = (rep["frequency"] as? String) == "weekly" ? .weekly : .daily
+        e.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: f, interval: 1, end: EKRecurrenceEnd(occurrenceCount: n)))
+    }
     do { try store.save(e, span: .thisEvent, commit: true) } catch { fail("Could not save event: \(error.localizedDescription)") }
     emit(["event": eventJSON(e)])
 
@@ -223,20 +243,49 @@ case "update-event":
     emit(["event": eventJSON(e)])
 
 case "delete-event":
-    // Removes one occurrence ("<calendarItemIdentifier>|<occurrence start>"). JARVIS only calls this
-    // after an explicit approval, and for its own calendar self-test event.
+    // Removes an event the user approved deleting. id = "<calendarItemIdentifier>|<occurrence start>".
+    // span: "occurrence" (default; only that date of a repeating event), "future" (that date onward)
+    // or "series" (every occurrence). Never widens the span on its own. Verifies the removal.
     requireAccess(.event)
     guard let ref = args["id"] as? String, !ref.isEmpty else { fail("id is required") }
+    let span = (args["span"] as? String) ?? "occurrence"
+    guard ["occurrence", "future", "series"].contains(span) else { fail("span must be occurrence, future or series") }
     let dparts = ref.components(separatedBy: "|")
+    let itemId = dparts[0]
+    var occ: Date? = nil
     var victim: EKEvent? = nil
-    if dparts.count > 1, let occ = parseDate(dparts[1]) {
-        let pred = store.predicateForEvents(withStart: occ.addingTimeInterval(-60), end: occ.addingTimeInterval(2 * 86400), calendars: nil)
-        victim = store.events(matching: pred).first { $0.calendarItemIdentifier == dparts[0] && abs($0.startDate.timeIntervalSince(occ)) < 1 }
+    if dparts.count > 1, let o = parseDate(dparts[1]) {
+        occ = o
+        let pred = store.predicateForEvents(withStart: o.addingTimeInterval(-60), end: o.addingTimeInterval(2 * 86400), calendars: nil)
+        victim = store.events(matching: pred).first { $0.calendarItemIdentifier == itemId && abs($0.startDate.timeIntervalSince(o)) < 1 }
     }
-    if victim == nil { victim = store.calendarItem(withIdentifier: dparts[0]) as? EKEvent }
-    guard let ve = victim else { fail("That event no longer exists.") }
-    do { try store.remove(ve, span: .thisEvent, commit: true) } catch { fail("Could not delete event: \(error.localizedDescription)") }
-    emit(["deleted": true])
+    if victim == nil && occ == nil { victim = store.calendarItem(withIdentifier: itemId) as? EKEvent }
+    guard var ve = victim else { fail("That event no longer exists (it may already have been deleted).") }
+    guard let cal = ve.calendar, cal.allowsContentModifications else {
+        let t = calendarType(ve.calendar)
+        fail(t == "subscription"
+            ? "“\(ve.title ?? "This event")” is in the subscribed calendar “\(ve.calendar?.title ?? "")”, which macOS treats as read-only. Its events can only be removed by unsubscribing from that calendar in the Calendar app."
+            : "“\(ve.title ?? "This event")” is in the read-only calendar “\(ve.calendar?.title ?? "")” (\(t)); macOS does not allow deleting its events.")
+    }
+    let recurring = ve.hasRecurrenceRules || ve.isDetached
+    var ekSpan = EKSpan.thisEvent
+    if recurring && span == "future" { ekSpan = .futureEvents }
+    if recurring && span == "series" {
+        // The first occurrence with "future events" removes the whole series.
+        if let first = store.event(withIdentifier: ve.eventIdentifier) { ve = first }
+        ekSpan = .futureEvents
+    }
+    let title = ve.title ?? "(untitled)"
+    let removedFrom = ve.startDate ?? Date()
+    do { try store.remove(ve, span: ekSpan, commit: true) } catch { fail("macOS refused to delete “\(title)”: \(error.localizedDescription)") }
+    // Verify against a fresh store: the occurrence (or, for a series, any later occurrence) must be gone.
+    let fresh = EKEventStore()
+    let from = ekSpan == .futureEvents ? removedFrom.addingTimeInterval(-60) : (occ ?? removedFrom).addingTimeInterval(-60)
+    let to = ekSpan == .futureEvents ? from.addingTimeInterval(365 * 86400) : from.addingTimeInterval(2 * 86400)
+    let left = fresh.events(matching: fresh.predicateForEvents(withStart: from, end: to, calendars: nil)).filter {
+        $0.calendarItemIdentifier == itemId && (ekSpan == .futureEvents || abs($0.startDate.timeIntervalSince(occ ?? removedFrom)) < 1)
+    }
+    emit(["deleted": true, "verified": left.isEmpty, "title": title, "span": recurring ? span : "occurrence", "recurring": recurring, "remaining": left.count])
 
 case "reminders":
     requireAccess(.reminder)

@@ -186,6 +186,8 @@ export class Orchestrator {
       return missing.length ? [...specs, loadToolsSpec(missing)] : specs
     }
     let tools = toolset()
+    // Diagnostics: the route, every tool call and its outcome (names and statuses only, never content).
+    this.d.log?.(`turn c${conversationId}: groups=${[...groups].join(',')} tools=${tools.length} provider=${settings.provider}`)
     const view: ChatMessageView = { id: messageId, role: 'assistant', text: '', tools: [], citations: [], createdAt: new Date().toISOString() }
     speech?.begin()
     let firstToken = true
@@ -205,7 +207,7 @@ export class Orchestrator {
         }
         const result = await provider.run({
           system,
-          messages: fitToBudget(system, [...history, ...turn], tools, requestBudget(settings.provider)),
+          messages: fitToBudget(system, [...history, ...turn], tools, requestBudget(settings.provider), history.length),
           tools,
           signal: controller.signal,
           onRetry: (r) => emit({ type: 'activity-line', text: r.delayMs ? `Provider ${r.reason} — retrying in ${(r.delayMs / 1000).toFixed(1)} s` : `Retrying (${r.reason})` }),
@@ -247,8 +249,10 @@ export class Orchestrator {
               const added = asked.map(asGroup).filter((g): g is ToolGroup => !!g && !groups.has(g))
               added.forEach((g) => groups.add(g))
               tools = toolset()
+              this.d.log?.(`turn c${conversationId}: load_tools ${asked.join(',')} → added ${added.join(',') || 'nothing'}`)
               return { type: 'tool_result' as const, toolUseId: c.id, content: added.length ? `Loaded ${added.join(', ')} tools. They are available now.` : 'Those tools are already loaded.', isError: false }
             }
+            const tStart = Date.now()
             const tv: ToolCallView = { id: c.id, name: c.name, input: c.input, status: 'running' }
             view.tools.push(tv)
             emit({ type: 'chat-tool', conversationId, messageId, tool: { ...tv } })
@@ -260,6 +264,7 @@ export class Orchestrator {
               }
             })
             tv.status = r.status === 'ok' ? 'ok' : r.status === 'denied' ? 'denied' : 'error'
+            this.d.log?.(`turn c${conversationId}: tool ${c.name} → ${r.status} in ${Date.now() - tStart} ms${r.isError ? ` (${r.content.slice(0, 160).replace(/\s+/g, ' ')})` : ''}`)
             tv.summary = r.output?.summary ?? (r.isError ? r.content.slice(0, 160) : undefined)
             if (r.output?.citations) for (const ct of r.output.citations) if (!view.citations!.some((x) => x.url === ct.url)) view.citations!.push(ct)
             emit({ type: 'chat-tool', conversationId, messageId, tool: { ...tv } })
@@ -273,6 +278,17 @@ export class Orchestrator {
         emit({ type: 'assistant-state', state: 'processing' })
         emit({ type: 'activity-line', text: 'Analyzing results' })
       }
+      // A reply must never claim a change that no tool made in this turn.
+      const changed = view.tools.some((t) => t.status === 'ok' && this.d.registry.get(t.name)?.risk !== 'safe')
+      if (!changed && claimsChange(view.text)) {
+        const note = '\n\n(Correction: nothing was actually changed: no tool that modifies anything ran in this reply.)'
+        this.d.log?.(`turn c${conversationId}: reply claimed a change without a successful tool call; flagged`)
+        view.text += note
+        emit({ type: 'chat-delta', conversationId, messageId, text: note })
+        speech?.feed(note)
+        this.persist(conversationId, [{ role: 'assistant', content: [{ type: 'text', text: note.trim() }] }])
+      }
+      this.d.log?.(`turn c${conversationId}: done tools=[${view.tools.map((t) => `${t.name}:${t.status}`).join(' ')}] reply=${view.text.length} chars`)
       speech?.end()
       emit({ type: 'activity-line', text: null })
       emit({ type: 'chat-done', conversationId, messageId, message: { ...view } })
@@ -418,25 +434,38 @@ export function requestBudget(provider: string): number {
  * Fit a request into the budget without touching what is stored: trim older tool results first
  * (the model has already used them), then the oldest history. The latest message is never cut.
  */
-export function fitToBudget(system: string, messages: NeutralMessage[], tools: unknown, budget: number): NeutralMessage[] {
+export function fitToBudget(system: string, messages: NeutralMessage[], tools: unknown, budget: number, protectFrom = Math.max(0, messages.length - 1)): NeutralMessage[] {
   const fixed = estimate(system) + estimate(tools)
   if (fixed + estimate(messages) <= budget) return messages
   const out: NeutralMessage[] = messages.map((m) => ({ ...m, content: m.content.map((b) => ({ ...b })) }))
   const total = () => fixed + estimate(out)
   // 1. Shorten tool results, oldest first; the newest keeps more.
   const results = out.flatMap((m, i) => m.content.map((b, j) => ({ i, j, b }))).filter((x) => x.b.type === 'tool_result')
-  for (const [k, { b }] of results.entries()) {
-    if (total() <= budget) break
-    const r = b as Extract<Block, { type: 'tool_result' }>
-    const keep = k === results.length - 1 ? 2500 : 500
-    if (r.content.length > keep) r.content = `${r.content.slice(0, keep)}\n…(trimmed to stay within the AI provider's per-minute limit)`
+  const trim = (keepLast: number, keepOther: number) => {
+    for (const [k, { b }] of results.entries()) {
+      if (total() <= budget) break
+      const r = b as Extract<Block, { type: 'tool_result' }>
+      const keep = k === results.length - 1 ? keepLast : keepOther
+      if (r.content.length > keep) r.content = `${r.content.slice(0, keep)}\n…(trimmed to stay within the AI provider's per-minute limit)`
+    }
   }
-  // 2. Drop the oldest history (summaries cover it), keeping the request valid.
-  while (total() > budget && out.length > 2) out.shift()
-  return sanitize(out)
+  trim(2500, 500)
+  // 2. Drop the oldest history (summaries cover it). Never drop the current turn (from protectFrom on):
+  //    losing the user's request makes the model answer a tool result with a bare greeting.
+  let keepFrom = protectFrom
+  while (total() > budget && keepFrom > 0) {
+    out.shift()
+    keepFrom--
+  }
+  // 3. Still over: squeeze this turn's tool results harder. The request itself is always sent whole.
+  if (total() > budget) trim(1200, 200)
+  return sanitize(out, true)
 }
 
-export function sanitize(msgs: NeutralMessage[]): NeutralMessage[] {
+/** Repairs stored history into a valid alternating sequence. forRequest: the list is an outgoing request
+ *  whose last message is the user's (request or tool results); it must not be closed with a placeholder
+ *  assistant reply, or the model sees "(no response)" instead of the question and answers with a greeting. */
+export function sanitize(msgs: NeutralMessage[], forRequest = false): NeutralMessage[] {
   const out: NeutralMessage[] = []
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i]
@@ -460,6 +489,11 @@ export function sanitize(msgs: NeutralMessage[]): NeutralMessage[] {
       continue
     }
     if (m.content.length) out.push(m)
+  }
+  if (forRequest) {
+    // A leading orphan (history trimmed mid-exchange) is dropped; the request must start with the user.
+    while (out.length > 1 && out[0].role === 'assistant') out.shift()
+    return out
   }
   const tail = out[out.length - 1]
   if (tail?.role === 'assistant' && tail.content.some((b) => b.type === 'tool_use')) {
@@ -491,4 +525,10 @@ export function toViews(rows: StoredMessage[]): ChatMessageView[] {
     } else if (r.text) cur.text += (cur.text ? '\n\n' : '') + r.text
   }
   return out
+}
+
+/** "I've deleted…", "has now been removed", "is now cancelled", "successfully sent"… */
+const CLAIM_RE = /\b(?:(?:i(?:'|’)ve|i have)\s+(?:now\s+|just\s+)?|(?:has|have)\s+(?:now\s+|just\s+)?been\s+|(?:is|are)\s+now\s+|successfully\s+)(?:deleted|removed|cancell?ed|sent|created|added|moved|rescheduled|updated|scheduled|archived|turned (?:on|off))\b/i
+export function claimsChange(text: string): boolean {
+  return CLAIM_RE.test(text)
 }

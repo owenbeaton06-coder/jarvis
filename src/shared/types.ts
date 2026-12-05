@@ -53,7 +53,7 @@ export interface Settings {
   newsFeeds: string[]
   devEnv: { app: string; path: string }
   allowedFolders: string[]
-  appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'cyan' | 'amber' | 'crimson' | 'custom'; reduceMotion: boolean; intensity: AnimationIntensity; customAccent: string }
+  appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'azure' | 'cyan' | 'amber' | 'crimson' | 'custom'; reduceMotion: boolean; intensity: AnimationIntensity; customAccent: string; /** Home-screen design generation (one-time accent move to Holo blue). */ look?: number }
   /** Transparent Mode: how much of the desktop shows through JARVIS. */
   transparency: TransparencySettings
   /** The floating desktop companion (orb + command center). */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AlertTriangle, Check, ChevronDown, CircleSlash, Copy, ExternalLink, FileText, History, Loader2, Mic, NotebookPen, Paperclip, Pencil, Plus, RefreshCw, Send, Square, Trash2, Volume2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, CircleSlash, Copy, ExternalLink, FileText, History, Loader2, Maximize2, Mic, Minimize2, Minus, NotebookPen, Paperclip, Pencil, Plus, RefreshCw, Send, Square, Trash2, Volume2, Wrench, X } from 'lucide-react'
 import type { OutgoingAttachment, ToolCallView } from '@shared/types'
 import { toolLabel } from '@shared/toolLabels'
 import { Panel } from '../components/Panel'
@@ -141,7 +141,8 @@ function Sessions({ onClose }: { onClose: () => void }) {
   )
 }
 
-export function Comms() {
+export function Comms({ controls = false }: { controls?: boolean } = {}) {
+  const chatView = useStore((s) => s.chatView)
   const messages = useStore((s) => s.messages)
   const assistant = useStore((s) => s.assistant)
   const activity = useStore((s) => s.activity)
@@ -227,10 +228,9 @@ export function Comms() {
 
   return (
     <Panel
-      title="Comms"
-      code="05"
-      className="surface-conversation h-full"
-      bodyClass="relative flex flex-col min-h-0"
+      title="Chat"
+      className={`surface-conversation ${controls && chatView === 'min' ? '' : 'h-full'}`}
+      bodyClass={`relative flex flex-col min-h-0 ${controls && chatView === 'min' ? 'hidden' : ''}`}
       right={
         <div className="flex items-center gap-3">
           <button className="flex items-center gap-1 text-[11px] tracking-wider text-muted uppercase hover:text-accent" onClick={() => (void load.conversations(), setSessions(true))} title="Conversation history">
@@ -239,6 +239,16 @@ export function Comms() {
           <button className="flex items-center gap-1 text-[11px] tracking-wider text-muted uppercase hover:text-accent" onClick={newSession} title="Start a new session (memories are kept)">
             <Plus size={12} /> New
           </button>
+          {controls && (
+            <>
+              <button className="text-muted hover:text-accent" onClick={() => useStore.setState({ chatView: chatView === 'min' ? 'normal' : 'min' })} title={chatView === 'min' ? 'Restore chat' : 'Minimise chat'} aria-label={chatView === 'min' ? 'Restore chat' : 'Minimise chat'}>
+                <Minus size={14} />
+              </button>
+              <button className="text-muted hover:text-accent" onClick={() => useStore.setState({ chatView: chatView === 'max' ? 'normal' : 'max' })} title={chatView === 'max' ? 'Restore' : 'Expand chat'} aria-label={chatView === 'max' ? 'Restore chat size' : 'Expand chat'}>
+                {chatView === 'max' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
+            </>
+          )}
         </div>
       }
     >
@@ -246,16 +256,20 @@ export function Comms() {
       <Banner />
       <div ref={scroller} className="selectable min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3 scroll-thin">
         {messages.length === 0 && (
-          <div className="mt-6 space-y-3 px-2 text-center text-[14px] text-muted">
-            <p className="font-display text-[11px] tracking-[0.2em] text-accent uppercase">At your service</p>
-            <p>{isWeb() ? 'Tap the core or the microphone to talk, or type below. Conversations continue on your Mac and on any signed-in browser.' : 'Say “Hey JARVIS”, click the core, or type below. Drop images or documents here to analyze them.'}</p>
-            <div className="mx-auto grid max-w-xs gap-1.5 pt-2 text-left text-[13px]">
-              {(isWeb() ? ['Good morning — brief me.', 'What are my open tasks?', 'Research Anthropic and summarize their latest news.', 'Remember that I prefer flat whites.', 'What did we decide last time?'] : ['Good morning — brief me.', "What's on my schedule today?", 'Research Anthropic and summarize their latest news.', 'Remember that I prefer flat whites.', "What's happening with my system?"]).map((q) => (
-                <button key={q} onClick={() => useStore.setState({ draft: q })} className="rounded-sm border border-[rgba(var(--accent-rgb),0.12)] px-2.5 py-1.5 text-ink/80 transition hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-ink">
-                  {q}
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-2 text-center">
+            <svg viewBox="-30 -30 60 60" className="h-16 w-16 drop-shadow-[0_0_12px_var(--accent)]" aria-hidden>
+              <circle r="26" fill="rgba(var(--accent-rgb),0.12)" stroke="var(--accent)" strokeWidth="1.6" />
+              <polygon points="-13,-8 13,-8 0,14" fill="rgba(var(--accent-rgb),0.25)" stroke="#e9fbff" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+            <p className="text-[15px] text-ink">Ask me anything…</p>
+            <div className="flex flex-col items-center gap-1.5 text-[13px]">
+              {(isWeb() ? ['Brief me', 'What are my open tasks?', 'Explain black holes'] : ['How are my finances doing?', 'Show me my schedule', 'Explain black holes']).map((q) => (
+                <button key={q} onClick={() => void send(q)} className="rounded-full border border-[rgba(var(--accent-rgb),0.3)] px-3.5 py-1 text-ink/85 transition hover:border-[rgba(var(--accent-rgb),0.7)] hover:text-ink">
+                  “{q}”
                 </button>
               ))}
             </div>
+            <p className="text-[11.5px] text-faint">{isWeb() ? 'Tap the microphone to talk.' : 'Say “Hey JARVIS”, click the globe, or type. Drop files here to analyse them.'}</p>
           </div>
         )}
         {messages.map((m) =>

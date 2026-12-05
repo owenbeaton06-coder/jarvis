@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
-import { openSettings, openWorkspace, setMode, updateSettings, useStore } from '../state/store'
+import { openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
+import { call, errText } from '../lib/rpc'
 import { TRANSPARENCY_LEVELS } from '@shared/appearance'
 import { providerChip, serviceChip } from '../lib/status'
 
@@ -53,10 +54,9 @@ export function TopBar() {
   const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
 
   return (
-    <header className="drag grid h-[54px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 pl-[88px] pr-4">
+    <header className="drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 pl-[88px] pr-4">
       <div className="flex min-w-0 items-baseline gap-3">
-        <h1 className="font-display text-[16px] font-bold tracking-[0.42em] text-accent glow-text">J.A.R.V.I.S.</h1>
-        <span className="hidden truncate text-[10.5px] tracking-[0.18em] text-faint uppercase 2xl:inline">Just A Rather Very Intelligent System</span>
+        <h1 className="font-display text-[19px] font-bold tracking-[0.42em] text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
       </div>
 
       <div className="flex items-center gap-2">
@@ -71,39 +71,40 @@ export function TopBar() {
       </div>
 
       <div className="flex min-w-0 items-center justify-end gap-1.5">
-        <Chip shrink icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
-        <Chip
-          icon={<Mail size={12} />}
-          label={google?.connected && mail ? `${mail.unreadInbox}` : 'Mail'}
-          compact={!(google?.connected && mail)}
-          tone={!google?.connected ? 'off' : google.state === 'error' ? 'bad' : mail?.importantUnread ? 'warn' : 'ok'}
-          title={google?.connected ? `${google.email ?? 'Gmail'} · ${mail?.unreadInbox ?? '?'} unread · ${mail?.importantUnread ?? '?'} important` : (google?.message ?? 'Gmail not connected')}
-          onClick={() => useStore.setState({ mailOpen: true })}
-        />
-        <Chip compact icon={<AudioLines size={12} />} label={tts.label} tone={tts.tone} title={tts.title} onClick={() => openSettings('voice')} />
-        <Chip compact icon={voice.micOn ? <Mic size={12} /> : <MicOff size={12} />} label={voice.micOn ? 'Mic' : 'Mic off'} tone={voice.error ? 'bad' : voice.micOn ? 'ok' : 'off'} title={voice.error ?? (voice.micOn ? 'Microphone live (processed on this Mac)' : 'Microphone off')} onClick={() => openSettings('voice')} />
-        <Chip compact icon={<Radio size={12} />} label="Wake" tone={wakeOn ? 'ok' : voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : 'off'} title={wakeOn ? 'Listening for “Hey JARVIS” on-device' : 'Wake word inactive'} onClick={() => openSettings('voice')} />
-        <Chip compact icon={online === false ? <WifiOff size={12} /> : <Wifi size={12} />} label={online === undefined ? 'Net' : online ? 'Net' : 'Offline'} tone={online === undefined ? 'off' : online ? 'ok' : 'bad'} title={system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : (system?.network.iface ?? '')} />
-        <Chip
-          icon={<BatIcon size={13} />}
-          label={b ? `${b.percent}%` : system ? 'AC' : '—'}
-          tone={!b ? 'off' : !b.charging && b.percent <= 15 ? 'bad' : !b.charging && b.percent <= 30 ? 'warn' : 'ok'}
-          title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
-        />
-        <span className="data ml-2 hidden shrink-0 text-[13px] text-ink/80 xl:inline">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
         <ScreenAwareChip />
         <VisionChip />
-        <button onClick={() => useStore.setState({ financeOverlay: true })} className="no-drag ml-1 flex h-7 items-center gap-1.5 rounded-sm border border-white/15 px-2 font-display text-[9px] tracking-[0.16em] text-muted uppercase transition hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-accent" title="Financial Intelligence: quick view (full workspace from there)" aria-label="Finance">
-          <Wallet size={13} /> Finance
+        {google?.connected && mail && mail.importantUnread > 0 && <IconChip icon={<Mail size={15} />} tone="warn" title={`${mail.importantUnread} important unread email(s)`} onClick={() => useStore.setState({ mailOpen: true })} badge={String(mail.importantUnread)} />}
+        {ai.tone === 'bad' && <IconChip icon={<Brain size={15} />} tone="bad" title={ai.title} onClick={() => openSettings('providers')} />}
+        <IconChip icon={online === false ? <WifiOff size={15} /> : <Wifi size={15} />} tone={online === false ? 'bad' : 'ok'} title={online === false ? 'Offline' : system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : `Online${system?.network.iface ? ` (${system.network.iface})` : ''}`} />
+        <IconChip
+          icon={voice.micOn ? <Radio size={15} /> : <MicOff size={15} />}
+          tone={voice.error ? 'bad' : wakeOn ? 'ok' : voice.micOn ? 'ok' : 'off'}
+          title={`${voice.error ?? (wakeOn ? 'Listening for “Hey JARVIS” (on this Mac)' : voice.micOn ? 'Microphone on' : 'Microphone off')} · ${tts.title}. Click to turn the microphone ${voice.micOn ? 'off' : 'on'}.`}
+          onClick={() => void call(voice.micOn ? 'voice.stop' : 'voice.start').catch((e) => toast(errText(e), 'error'))}
+        />
+        <button
+          className={`no-drag flex h-8 items-center gap-1 rounded-md border px-2 font-display text-[11px] ${!b ? 'border-white/15 text-muted' : !b.charging && b.percent <= 15 ? 'border-crimson/50 text-crimson' : !b.charging && b.percent <= 30 ? 'border-amber/50 text-amber' : 'border-[#3ddc84]/40 text-[#3ddc84]'}`}
+          title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
+          onClick={() => useStore.setState({ centerView: 'system', workspace: null })}
+        >
+          <BatIcon size={14} /> {b ? `${b.percent}%` : 'AC'}
         </button>
-        <button onClick={() => openWorkspace('timeline')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain" aria-label="Workspaces">
-          <LayoutDashboard size={16} />
-        </button>
-        <button onClick={() => openSettings('providers')} className="no-drag rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Settings (⌘,)">
-          <Gear size={16} />
-        </button>
+        <span className="data mx-1.5 shrink-0 text-[16px] text-ink/90">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />
+        <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />
       </div>
     </header>
+  )
+}
+
+/** Square icon button used across the top bar (status colour + text title; never colour alone). */
+function IconChip({ icon, tone, title, onClick, badge }: { icon: React.ReactNode; tone: Tone; title: string; onClick?: () => void; badge?: string }) {
+  const color = tone === 'off' ? 'var(--color-muted)' : TONE[tone]
+  return (
+    <button onClick={onClick} disabled={!onClick} title={title} aria-label={title} className="no-drag relative flex h-8 w-8 items-center justify-center rounded-md border border-white/12 transition hover:border-[rgba(var(--accent-rgb),0.45)] disabled:cursor-default" style={{ color }}>
+      {icon}
+      {badge && <span className="absolute -top-1 -right-1 rounded-full bg-amber px-1 text-[9px] text-black">{badge}</span>}
+    </button>
   )
 }
 

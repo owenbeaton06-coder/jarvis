@@ -6,7 +6,6 @@ import { ClockWeather } from './panels/ClockWeather'
 import { Diagnostics } from './panels/Diagnostics'
 import { Agenda } from './panels/Agenda'
 import { CenterStage } from './panels/CenterStage'
-import { IntelCentre } from './panels/IntelCentre'
 import { CommandConsole } from './panels/CommandConsole'
 import { Comms } from './panels/Comms'
 import { BriefingPanel } from './panels/BriefingPanel'
@@ -16,7 +15,9 @@ import { Workspaces } from './workspaces/Workspaces'
 import { BranchGrid } from './branches/Branches'
 import { BRANCH_IDS, type BranchId } from '@shared/branches'
 import { FinanceOverlay, openFinance } from './finance/FinanceCard'
-import { AutomationTile, FinanceTile, SystemTile, openSystem } from './home/HomeTiles'
+import { openSystem } from './home/HomeTiles'
+import { HomeDeck } from './home/HomeDeck'
+import { SystemStatus } from './home/SystemStatus'
 import { CenterView } from './home/CenterView'
 import { MemoryUniverse } from './memory/MemoryUniverse'
 import { VisionPanel } from './panels/VisionPanel'
@@ -37,6 +38,8 @@ export function App() {
   const mode = settings?.mode ?? 'standby'
   const centerView = useStore((s) => s.centerView)
   const memoryUniverse = useStore((s) => s.memoryUniverse)
+  const deckExpanded = useStore((s) => s.deckExpanded)
+  const chatView = useStore((s) => s.chatView)
 
   // boot
   useEffect(() => {
@@ -158,20 +161,18 @@ export function App() {
       <>
         <aside className="flex min-h-0 flex-col gap-3">
           <ClockWeather />
-          <BranchGrid className="shrink-0" />
-          <Agenda />
+          <BranchGrid className="min-h-0 flex-1" />
         </aside>
         <section className="flex min-h-0 flex-col gap-3">
-          <CenterStage />
-          <div className="grid h-[min(320px,34vh)] shrink-0 grid-cols-[minmax(0,1fr)_minmax(240px,300px)] gap-3">
-            <IntelCentre className="min-h-0" />
-            <div className="flex min-h-0 flex-col gap-2 overflow-y-auto scroll-thin">
-              <SystemTile />
-              <FinanceTile />
-              <AutomationTile />
-            </div>
-          </div>
+          {!deckExpanded && <CenterStage holo />}
+          <HomeDeck className={deckExpanded ? 'min-h-0 flex-1' : 'h-[min(470px,45vh)] shrink-0'} />
         </section>
+        <aside className="flex min-h-0 flex-col gap-3">
+          {chatView !== 'max' && <SystemStatus className={chatView === 'min' ? 'min-h-0 flex-1' : 'shrink-0'} />}
+          <div className={chatView === 'min' ? 'shrink-0' : 'min-h-0 flex-1'}>
+            <Comms controls />
+          </div>
+        </aside>
       </>
     ),
     voice: (
@@ -189,7 +190,7 @@ export function App() {
           <div className="flex h-[38%] min-h-[240px] shrink-0">
             <CenterStage compact />
           </div>
-          <IntelCentre className="min-h-0 flex-1" />
+          <HomeDeck className="min-h-0 flex-1" />
         </section>
       </>
     ),
@@ -231,9 +232,11 @@ export function App() {
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
           {centerView ? <CenterView view={centerView} /> : layouts[mode]}
-          <aside className="min-h-0">
-            <Comms />
-          </aside>
+          {(centerView || mode !== 'standby') && (
+            <aside className="min-h-0">
+              <Comms />
+            </aside>
+          )}
         </motion.main>
       </AnimatePresence>
         </>

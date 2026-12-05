@@ -1,7 +1,7 @@
 // Branches: JARVIS's intelligence systems. Home-screen grid (live state from real health checks) and
 // the detail workspace (overview, capabilities, activity, connections, settings, logs, performance).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AudioLines, Bot, BrainCircuit, Cable, Eye, Globe, Library, Wallet } from 'lucide-react'
+import { AudioLines, Box, BrainCircuit, Cpu, Database, LineChart, Link2, Zap } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import type { PermissionMode } from '@shared/types'
@@ -13,21 +13,21 @@ import { openMemoryUniverse } from '../memory/MemoryUniverse'
 
 export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
   brain: (s) => <BrainCircuit size={s} />,
-  finance: (s) => <Wallet size={s} />,
+  finance: (s) => <LineChart size={s} />,
   voice: (s) => <AudioLines size={s} />,
-  intelligence: (s) => <Globe size={s} />,
-  memory: (s) => <Library size={s} />,
-  spatial: (s) => <Eye size={s} />,
-  automation: (s) => <Bot size={s} />,
-  integrations: (s) => <Cable size={s} />
+  intelligence: (s) => <Cpu size={s} />,
+  memory: (s) => <Database size={s} />,
+  spatial: (s) => <Box size={s} />,
+  automation: (s) => <Zap size={s} />,
+  integrations: (s) => <Link2 size={s} />
 }
 
 /** State colour + text label (never colour alone). */
 const STATE: Record<BranchState, { label: string; color: string }> = {
-  online: { label: 'Online', color: 'var(--accent)' },
+  online: { label: 'Online', color: '#3ddc84' },
   idle: { label: 'Idle', color: 'var(--color-faint)' },
   processing: { label: 'Processing', color: 'var(--color-amber)' },
-  degraded: { label: 'Degraded', color: 'var(--color-amber)' },
+  degraded: { label: 'Degraded', color: '#ff9f43' },
   offline: { label: 'Offline', color: 'var(--color-crimson)' },
   attention: { label: 'Needs attention', color: 'var(--color-crimson)' }
 }
@@ -97,15 +97,17 @@ export function BranchGrid({ className = '' }: { className?: string }) {
       {!list ? (
         <div className="p-2 text-[12px] text-muted">Checking branches…</div>
       ) : (
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid h-full min-h-0 auto-rows-fr grid-cols-2 gap-1.5">
           {list.map((b) => (
-            <button key={b.id} onClick={() => openBranch(b.id)} title={`${b.description}\n\n${b.activity}`} className="branch-card group flex min-w-0 flex-col gap-0.5 rounded-sm border border-white/[0.06] px-2 py-1.5 text-left transition hover:border-[rgba(var(--accent-rgb),0.35)]">
-              <div className="flex items-center gap-1.5 text-[12px] text-ink">
-                <span className="text-accent">{BRANCH_ICON[b.id](12)}</span>
-                <span className="truncate">{b.id === 'finance' ? 'Finance' : b.id === 'spatial' ? 'Spatial' : b.id === 'voice' ? 'Voice' : b.name}</span>
-              </div>
-              <StateBadge state={b.state} />
-              <div className="truncate text-[10.5px] text-faint">{b.activity}</div>
+            <button key={b.id} onClick={() => openBranch(b.id)} title={`${b.description}\n\n${b.activity}`} className="branch-card group flex min-w-0 items-center gap-2.5 rounded-sm border border-white/[0.07] bg-[rgba(var(--accent-rgb),0.025)] px-2.5 py-2 text-left transition hover:border-[rgba(var(--accent-rgb),0.4)]">
+              <span className="shrink-0 text-accent drop-shadow-[0_0_6px_rgba(var(--accent-rgb),0.6)]">{BRANCH_ICON[b.id](24)}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] text-ink">{b.id === 'finance' ? 'Finance' : b.id === 'spatial' ? 'Spatial' : b.id === 'voice' ? 'Voice' : b.name}</span>
+                <span className={`block font-display text-[10.5px] tracking-[0.08em] uppercase ${b.state === 'processing' ? 'animate-pulse' : ''}`} style={{ color: STATE[b.state].color }}>
+                  {STATE[b.state].label}
+                </span>
+                <span className="block truncate text-[10px] text-faint">{b.activity}</span>
+              </span>
             </button>
           ))}
         </div>

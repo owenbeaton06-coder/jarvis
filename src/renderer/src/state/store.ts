@@ -35,7 +35,7 @@ import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
 export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
-export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
+export type DeckTab = 'financial' | 'automations' | 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
   id: number
   level: 'info' | 'warn' | 'error'
@@ -47,6 +47,8 @@ export interface MetricPoint {
   mem: number
   rx: number
   tx: number
+  battery?: number | null
+  thermal?: number | null
 }
 
 type Msg = ChatMessageView & { error?: string; streaming?: boolean }
@@ -121,6 +123,9 @@ interface State {
   financeOverlay: boolean
   /** The 3D Memory Universe (full-screen). */
   memoryUniverse: boolean
+  /** Home: Intelligence Centre expanded over the globe; chat minimised / expanded. */
+  deckExpanded: boolean
+  chatView: 'normal' | 'min' | 'max'
   /** A search to run when the Memory Universe opens (e.g. "show me memories about…"). */
   universeQuery: string | null
   libraryProgress: { done: number; total: number } | null
@@ -186,7 +191,7 @@ export const useStore = create<State>(() => ({
   briefingLoading: false,
   settingsOpen: false,
   settingsSection: 'providers',
-  deckTab: 'tasks',
+  deckTab: 'financial',
   intelKindRequest: null,
   inputFocusTick: 0,
   draft: '',
@@ -198,6 +203,8 @@ export const useStore = create<State>(() => ({
   centerView: null,
   financeOverlay: false,
   memoryUniverse: false,
+  deckExpanded: false,
+  chatView: 'normal',
   universeQuery: null,
   libraryProgress: null,
   browserTick: 0,
@@ -380,7 +387,7 @@ export function handleEvent(e: MainEvent): void {
     case 'system-sample': {
       // Live samples from the main-process monitor (one sampler for every window).
       const s = e.snapshot
-      const point: MetricPoint = { t: e.sample.t, cpu: e.sample.cpu, mem: e.sample.mem, rx: e.sample.rx, tx: e.sample.tx }
+      const point: MetricPoint = { t: e.sample.t, cpu: e.sample.cpu, mem: e.sample.mem, rx: e.sample.rx, tx: e.sample.tx, battery: e.sample.battery, thermal: e.sample.thermal }
       set((st) => ({ system: s, history: [...st.history, point].slice(-HISTORY_LEN) }))
       break
     }

@@ -136,6 +136,25 @@ function lockDownSession(): void {
   }
 }
 
+/** Startup/stall trace (JARVIS_TRACE=<file>), written synchronously so it survives crashes. */
+function trace(msg: string): void {
+  const f = process.env.JARVIS_TRACE
+  if (f) require('node:fs').appendFileSync(f, `${new Date().toISOString()} ${msg}\n`)
+  else if (/blocked/.test(msg)) console.warn(`[jarvis] ${msg}`)
+}
+
+// Main-thread stalls make the window and second launches unresponsive (macOS may then treat JARVIS
+// as hung); log any stall over 1 s so its cause can be found.
+{
+  let last = Date.now()
+  setInterval(() => {
+    const now = Date.now()
+    const lag = now - last - 500
+    if (lag > 1000) trace(`main thread blocked for ${lag} ms (ended at ${process.uptime().toFixed(1)} s)`)
+    last = now
+  }, 500).unref()
+}
+
 const single = app.requestSingleInstanceLock()
 if (!single) app.quit()
 app.on('second-instance', (_e, argv) => {
@@ -257,6 +276,21 @@ app.on('second-instance', (_e, argv) => {
     })()
     return
   }
+  // `--snap`: home screen snapshot of the JARVIS window only (checks/snap.png).
+  if (argv.includes('--snap')) {
+    void (async () => {
+      const j = jarvis
+      if (!j) return
+      showWindow()
+      j.emit({ type: 'navigate', target: 'home' })
+      await new Promise((r) => setTimeout(r, 3500))
+      const { mkdirSync, writeFileSync } = await import('node:fs')
+      const dir = join(j.paths.dataDir, 'checks')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'snap.png'), (await win!.webContents.capturePage()).toPNG())
+    })()
+    return
+  }
   if (argv.includes('--ui-check')) {
     void uiCheck()
     return
@@ -306,7 +340,10 @@ app.on('second-instance', (_e, argv) => {
 app.whenReady().then(async () => {
   if (process.env.JARVIS_SELFTEST) return selfTest()
   lockDownSession()
+  const tApp = Date.now()
+  trace(`ready at ${process.uptime().toFixed(1)} s`)
   jarvis = new JarvisApp(resolvePaths())
+  trace(`core constructed in ${Date.now() - tApp} ms`)
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
   const allowed = new Set<string>(RPC_METHODS)
   ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {

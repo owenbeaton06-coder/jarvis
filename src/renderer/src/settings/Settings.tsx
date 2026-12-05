@@ -984,7 +984,7 @@ function Appearance({ s }: { s: S }) {
         <Seg value={a.theme} options={[{ id: 'arc', label: 'Arc lab' }, { id: 'mark', label: 'Mark armor' }, { id: 'stealth', label: 'Stealth' }]} onChange={(v) => set({ theme: v })} />
       </Row>
       <Row label="Accent">
-        <Seg value={a.accent} options={[{ id: 'cyan', label: 'Arc cyan' }, { id: 'amber', label: 'Gold titanium' }, { id: 'crimson', label: 'Hot rod red' }]} onChange={(v) => set({ accent: v })} />
+        <Seg value={a.accent} options={[{ id: 'azure', label: 'Holo blue' }, { id: 'cyan', label: 'Arc cyan' }, { id: 'amber', label: 'Gold titanium' }, { id: 'crimson', label: 'Hot rod red' }]} onChange={(v) => set({ accent: v })} />
       </Row>
       <Row label="Animation intensity" hint="Low renders the core at 30 fps without particles — gentler on battery.">
         <Seg value={a.intensity} options={[{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }]} onChange={(v) => set({ intensity: v })} />

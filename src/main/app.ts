@@ -144,7 +144,15 @@ export class JarvisApp {
     this.vault = new SecretVault(this.repos.db, {
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encrypt: (s) => safeStorage.encryptString(s),
-      decrypt: (b) => safeStorage.decryptString(b)
+      decrypt: (b) => {
+        const t0 = Date.now()
+        try {
+          return safeStorage.decryptString(b)
+        } finally {
+          const ms = Date.now() - t0
+          if (ms > 1000) console.warn(`[jarvis] Keychain decrypt took ${ms} ms`)
+        }
+      }
     })
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)

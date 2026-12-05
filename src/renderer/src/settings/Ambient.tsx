@@ -67,7 +67,7 @@ export function AppearanceSection({ s }: { s: S }) {
       </Row>
       <Row label="Accent">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Seg value={a.accent} options={[{ id: 'cyan', label: 'Arc cyan' }, { id: 'amber', label: 'Gold titanium' }, { id: 'crimson', label: 'Hot rod red' }, { id: 'custom', label: 'Custom' }]} onChange={(v) => setA({ accent: v })} />
+          <Seg value={a.accent} options={[{ id: 'azure', label: 'Holo blue' }, { id: 'cyan', label: 'Arc cyan' }, { id: 'amber', label: 'Gold titanium' }, { id: 'crimson', label: 'Hot rod red' }, { id: 'custom', label: 'Custom' }]} onChange={(v) => setA({ accent: v })} />
           {a.accent === 'custom' && <input type="color" value={a.customAccent} onChange={(e) => setA({ customAccent: e.target.value })} className="h-8 w-10 cursor-pointer rounded-sm border border-white/10 bg-transparent" aria-label="Custom accent colour" />}
         </div>
       </Row>

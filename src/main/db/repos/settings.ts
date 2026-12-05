@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   devEnv: { app: 'Cursor', path: '' },
   allowedFolders: [],
-  appearance: { theme: 'arc', accent: 'cyan', reduceMotion: false, intensity: 'medium', customAccent: '#3fe6ff' },
+  appearance: { theme: 'arc', accent: 'azure', reduceMotion: false, intensity: 'medium', customAccent: '#3fe6ff', look: 2 },
   transparency: {
     mode: 'standard',
     level: 'glass',
@@ -134,6 +134,10 @@ function migrateLegacy(raw: Record<string, unknown>): Record<string, unknown> {
     }
   }
   delete out.openaiBaseUrl
+  // Home-screen redesign (look 2): the old default accent (cyan) moves to Holo blue once; a choice
+  // made after that is kept.
+  const ap = out.appearance as Record<string, unknown> | undefined
+  if (ap && !ap.look) out.appearance = { ...ap, accent: ap.accent === 'cyan' ? 'azure' : ap.accent, look: 2 }
   // Groq retired llama-3.1-8b-instant (model_not_found), which silently broke memory extraction.
   if (out.groqUtilityModel === 'llama-3.1-8b-instant') out.groqUtilityModel = 'openai/gpt-oss-20b'
   // calendar_update was renamed update_calendar_event; keep the user's choice for it.

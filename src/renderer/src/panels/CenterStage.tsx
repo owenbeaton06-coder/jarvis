@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Activity, Camera, Mail, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
 import { Core } from '../hud/Core'
+import { HoloGlobe } from '../hud/HoloGlobe'
 import { PlaybackBar } from '../components/PlaybackBar'
 import { load, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -8,7 +9,7 @@ import type { ReportKind } from '@shared/types'
 
 const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Processing', speaking: 'Speaking', executing: 'Executing', error: 'Attention' } as const
 
-export function CenterStage({ compact = false }: { compact?: boolean }) {
+export function CenterStage({ compact = false, holo = false }: { compact?: boolean; holo?: boolean }) {
   const assistant = useStore((s) => s.assistant)
   const system = useStore((s) => s.system)
   const voice = useStore((s) => s.voice)
@@ -84,6 +85,37 @@ export function CenterStage({ compact = false }: { compact?: boolean }) {
       { icon: <Brain size={14} />, label: 'Running apps', run: () => void send('Which applications are open right now?') }
     ]
   }
+
+  if (holo)
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col items-center">
+        <div className="relative min-h-0 w-full flex-1">
+          <HoloGlobe state={assistant} reduceMotion={!!settings?.appearance.reduceMotion} onClick={talk} />
+          <div className="pointer-events-none absolute inset-x-0 bottom-[2%] flex flex-col items-center gap-0.5">
+            <div className="font-display text-[clamp(18px,2vw,30px)] font-bold tracking-[0.32em] text-[#dff6ff] glow-text">J.A.R.V.I.S.</div>
+            <motion.div key={assistant} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className={`font-display text-[12px] tracking-[0.32em] uppercase ${assistant === 'error' ? 'text-crimson' : assistant === 'executing' ? 'text-amber' : 'text-ink/85'}`}>
+              {assistant === 'idle' ? (blocked ? 'Attention needed' : 'Systems online') : STATE_TEXT[assistant]}
+            </motion.div>
+            <div className="h-[2px] w-48">{(assistant === 'processing' || assistant === 'executing') && <div className="activity-bar" />}</div>
+            <div className="max-w-[70%] truncate text-center text-[12px] text-muted">{generating && assistant !== 'speaking' ? 'Generating voice…' : sub}</div>
+            <div className="h-6 max-w-[80%] truncate text-center text-[14px] text-ink/90">
+              <AnimatePresence mode="wait">
+                {(caption || transcript) && (
+                  <motion.span key={caption || transcript} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                    {caption ? caption : `“${transcript}”`}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+          {(assistant === 'speaking' || assistant === 'processing' || assistant === 'executing') && (
+            <button className="hud-btn danger absolute right-3 bottom-3 flex items-center gap-1.5" onClick={() => call('chat.cancel')}>
+              <Square size={12} /> Stop
+            </button>
+          )}
+        </div>
+      </div>
+    )
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center">

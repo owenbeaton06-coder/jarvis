@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -16,6 +16,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   email: 'Gmail: inbox, search, threads, priority mail, drafts and sending',
   information: 'web search, reading web pages, news headlines, weather and the daily briefing',
   system: 'Mac settings and status: Wi-Fi, Bluetooth, sound devices and volume, displays, light/dark mode, Focus, battery, storage, CPU, running apps, quitting apps, privacy permissions, System Settings pages',
+  finance: 'the user’s money: net worth, balances, spending, budgets, subscriptions, affordability, savings forecasts, recording ledger entries',
   visual: 'interactive visual explanations: 3D models, simulations, graphs, timelines, flowcharts, tables, globes; camera, components, parameters, lessons',
   accessibility: 'operate other apps’ interfaces through macOS Accessibility: read buttons/labels/fields, press controls, type into fields, choose menu items',
   desktop: 'open apps and websites, dev environment, media controls, scripts and shell commands',
@@ -30,6 +31,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],
   ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],
   ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|unmute|louder|quieter|wifi|wi-fi|network|internet|uptime|slow|bluetooth|airpods|headphones|speakers?|microphone|mic|sound|audio|display|displays|monitor|screen|brightness|dark mode|light mode|appearance|focus|do not disturb|dnd|notifications?|permissions?|privacy|settings|preferences|quit|close)\b/i],
+  ['finance', /\b(money|cash|spend|spent|spending|budget|budgets|afford|net worth|savings?|save (?:up|for|each|every|per)|invest\w*|portfolio|subscriptions?|expenses?|income|salary|bank|balances?|debt|loan|mortgage|credit card|financ\w*|how much (?:do i have|did i|should i save)|tfsa|rrsp|fhsa|transactions?|bills?)\b/i],
   ['visual', /\b(visuali[sz]e|visual|3d|model|simulat\w*|graph|plot|diagram|timeline|flowchart|animate|animation|teach me|lesson|explain how|how do(?:es)? .{0,40}work|black holes?|neutron stars?|solar system|orbits?|planets?|quadratic|parabola|projectile)\b/i],
   ['accessibility', /\b(click|press|button|menu|menu bar|toggle|checkbox|text field|type (?:in|into)|fill in|interface|accessibility|in (?:the )?(?:app|window)|system settings)\b/i],
   ['desktop', /\b(open|launch|start|quit|close|app|application|play|pause|skip|music|spotify|song|cursor|vs ?code|xcode|terminal|shell|command|run|script|install|dev environment|browser|safari|chrome)\b/i],

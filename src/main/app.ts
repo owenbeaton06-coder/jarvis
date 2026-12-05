@@ -52,6 +52,7 @@ import { DesktopAwareness } from './desktop/awareness'
 import { VisualEngine } from './visual/engine'
 import { BACKGROUND_PREFIX } from './db/repos/conversations'
 import { JobEngine } from './jobs/engine'
+import { FinanceService } from './finance/service'
 import { BACKGROUND_INSTRUCTIONS, backgroundToolFilter } from './jobs/background'
 import { hostname } from 'node:os'
 import type { Companion } from './desktop/companion'
@@ -117,6 +118,7 @@ export class JarvisApp {
   readonly awareness: DesktopAwareness
   readonly visual: VisualEngine
   readonly jobs: JobEngine
+  readonly finance: FinanceService
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
   /** Shows (and focuses) the main window; set by index.ts. */
@@ -171,6 +173,7 @@ export class JarvisApp {
       show: () => this.showMain?.(),
       remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
     })
+    this.finance = new FinanceService(this.repos.db)
     let jobsTimer: NodeJS.Timeout | null = null
     this.jobs = new JobEngine({
       repos: this.repos,
@@ -201,7 +204,16 @@ export class JarvisApp {
           if (!(await this.morningBriefing(true))) throw new Error('JARVIS is signed out; the briefing was not delivered.')
           return { result: 'Morning briefing delivered.', verified: true }
         },
-        agent: (job, ctx) => this.runAgentJob(job, ctx)
+        agent: (job, ctx) => this.runAgentJob(job, ctx),
+        // Built-in housekeeping, by name (no code from the job itself is ever run).
+        system: async (job) => {
+          if (job.payload.task === 'finance.snapshot') {
+            if (!this.finance.ledger.accounts().length) return { result: 'No financial accounts yet; nothing to record.', verified: true }
+            this.finance.snapshot()
+            return { result: 'Net worth snapshot recorded.', verified: true }
+          }
+          throw new Error(`Unknown system task ${String(job.payload.task)}`)
+        }
       }
     })
     const approvals = new ApprovalBroker(emit)
@@ -227,6 +239,7 @@ export class JarvisApp {
         permissions: this.permissions,
         visual: this.visual,
         jobs: this.jobs,
+        finance: this.finance,
         screen: {
           capture: () => this.awareness.captureFront(),
           analyze: (frames, question) => this.vision.analyze(frames, question, undefined, 'screen'),
@@ -317,7 +330,59 @@ export class JarvisApp {
     this.libraryTimer = setInterval(indexLibrary, 30 * 60_000)
     // One scheduler for everything JARVIS does on its own: the morning briefing is a recurring job.
     this.ensureBriefingJob()
+    this.jobs.ensure('system:finance-snapshot', { kind: 'system', title: 'Net worth snapshot', objective: 'Records today’s net worth for the history chart.', recur: 'daily@23:50', payload: { task: 'finance.snapshot' }, priority: 4 }, true)
     this.jobs.start()
+  }
+
+  /** Finance RPCs: the dashboard's only way to the ledger (validated here; every write is audited). */
+  private financeHandlers() {
+    const f = this.finance
+    const L = f.ledger
+    const changed = () => this.emit({ type: 'data-changed', entity: 'finance' })
+    const w = <T,>(fn: () => T): T => {
+      const r = fn()
+      changed()
+      return r
+    }
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+    const month = z.string().regex(/^\d{4}-\d{2}$/)
+    const minor = z.number().int().refine(Number.isSafeInteger)
+    const kind = z.enum(['chequing', 'savings', 'credit_card', 'line_of_credit', 'loan', 'mortgage', 'investment', 'tfsa', 'rrsp', 'fhsa', 'resp', 'cash', 'other'])
+    return {
+      'finance.overview': () => {
+        const today = new Date().toISOString().slice(0, 10)
+        return { netWorth: f.netWorth(), month: f.month(), budget: f.budget(), recurring: f.recurring(), goals: L.goals(), history: L.snapshots(), unusual: f.unusual(31).map((u) => ({ ...u.tx, reason: u.reason })), today }
+      },
+      'finance.accounts': () => L.accounts(true),
+      'finance.createAccount': (a: unknown) => w(() => L.createAccount(z.object({ name: z.string().min(1).max(80), kind, currency: z.string().length(3).optional(), institution: z.string().max(80).nullable().optional(), balance: minor.nullable().optional(), mask: z.string().max(20).nullable().optional() }).parse(a))),
+      'finance.updateAccount': (id: number, p: unknown) => w(() => L.updateAccount(id, z.object({ name: z.string().min(1).max(80).optional(), kind: kind.optional(), archived: z.boolean().optional(), verified: z.boolean().optional() }).parse(p))),
+      'finance.setBalance': (id: number, balance: number) => w(() => L.setBalance(id, minor.parse(balance))),
+      'finance.deleteAccount': (id: number) => w(() => L.deleteAccount(id)),
+      'finance.categories': () => L.categories(),
+      'finance.createCategory': (name: string, k?: 'expense' | 'income' | 'transfer') => w(() => L.createCategory(z.string().min(1).max(40).parse(name), k)),
+      'finance.transactions': (o?: { accountId?: number; from?: string; to?: string; q?: string; categoryId?: number | null; limit?: number }) => L.transactions({ ...o, limit: Math.min(o?.limit ?? 500, 5000) }),
+      'finance.addTransaction': (t: unknown) => w(() => f.addTransaction(z.object({ accountId: z.number().int(), date: day, amount: minor, description: z.string().min(1).max(300), merchant: z.string().max(120).nullable().optional(), categoryId: z.number().int().nullable().optional(), notes: z.string().max(500).nullable().optional() }).parse(t))),
+      'finance.updateTransaction': (id: number, p: unknown) => w(() => L.updateTransaction(id, z.object({ categoryId: z.number().int().nullable().optional(), merchant: z.string().max(120).nullable().optional(), notes: z.string().max(500).nullable().optional(), verified: z.boolean().optional() }).parse(p))),
+      'finance.deleteTransaction': (id: number) => w(() => L.deleteTransaction(id)),
+      'finance.stageImport': (accountId: number, fileName: string, text: string) => f.stageImport(accountId, z.string().max(200).parse(fileName), z.string().max(5_000_000).parse(text)),
+      'finance.importPreview': (id: number) => f.importPreview(id),
+      'finance.setImportRow': (rowId: number, include: boolean) => f.setImportRow(rowId, include),
+      'finance.commitImport': (id: number) => w(() => f.commitImport(id)),
+      'finance.discardImport': (id: number) => f.discardImport(id),
+      'finance.budget': (m?: string) => f.budget(m ? month.parse(m) : undefined),
+      'finance.setBudgetLine': (m: string, categoryId: number, limit: number | null) => w(() => L.setBudgetLine(month.parse(m), categoryId, limit === null ? null : minor.parse(limit))),
+      'finance.copyBudget': (from: string, to: string) => w(() => L.copyBudget(month.parse(from), month.parse(to))),
+      'finance.saveGoal': (g: unknown) => w(() => L.saveGoal(z.object({ id: z.number().int().optional(), name: z.string().min(1).max(80), target: minor.positive(), currency: z.string().length(3).optional(), targetDate: day.nullable().optional(), accountId: z.number().int().nullable().optional(), saved: minor.min(0).optional(), status: z.enum(['active', 'done', 'archived']).optional() }).parse(g))),
+      'finance.deleteGoal': (id: number) => w(() => L.deleteGoal(id)),
+      'finance.setRecurring': (key: string, accountId: number, status: 'confirmed' | 'dismissed') => w(() => L.setRecurringStatus(key, accountId, z.enum(['confirmed', 'dismissed']).parse(status))),
+      'finance.holdings': () => L.holdings(),
+      'finance.saveHolding': (h: unknown) => w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional() }).parse(h))),
+      'finance.deleteHolding': (id: number) => w(() => L.deleteHolding(id)),
+      'finance.addQuote': (q: unknown) => w(() => L.addQuote({ ...z.object({ symbol: z.string().min(1).max(15), exchange: z.string().max(10), price: minor.positive(), currency: z.string().length(3), asOf: day }).parse(q), source: 'entered by you', delayed: true })),
+      'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
+      'finance.audit': () => L.auditLog(300),
+      'finance.export': () => L.exportAll()
+    }
   }
 
   private ensureBriefingJob(): void {
@@ -1549,6 +1614,7 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      ...this.financeHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

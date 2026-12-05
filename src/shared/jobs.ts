@@ -4,7 +4,7 @@
 export const JOB_STATUSES = ['created', 'planned', 'awaiting_approval', 'scheduled', 'queued', 'running', 'waiting_mac', 'waiting_external', 'completed', 'failed', 'cancelled'] as const
 export type JobStatus = (typeof JOB_STATUSES)[number]
 export const OPEN_STATUSES: JobStatus[] = ['created', 'planned', 'awaiting_approval', 'scheduled', 'queued', 'running', 'waiting_mac', 'waiting_external']
-export const JOB_KINDS = ['reminder', 'briefing', 'agent'] as const
+export const JOB_KINDS = ['reminder', 'briefing', 'agent', 'system'] as const
 export type JobKind = (typeof JOB_KINDS)[number]
 /** Where a job can run: the cloud runtime, this Mac, or either. */
 export type JobTarget = 'cloud' | 'mac' | 'any'

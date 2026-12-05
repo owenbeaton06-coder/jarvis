@@ -239,6 +239,37 @@ export interface Rpc {
 
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'finance.overview': () => { netWorth: import('./finance/types').NetWorth; month: import('./finance/types').MonthSummary; budget: { categoryId: number; name: string; limit: number; spent: number; remaining: number; used: number | null; projected: number; overPace: boolean }[]; recurring: (import('./finance/analysis').Recurring & { status: 'detected' | 'confirmed' })[]; goals: import('./finance/types').FinGoal[]; history: { date: string; currency: string; assets: number; liabilities: number; net: number }[]; unusual: (import('./finance/analysis').Tx & { reason: string })[]; today: string }
+  'finance.accounts': () => import('./finance/types').FinAccount[]
+  'finance.createAccount': (a: { name: string; kind: import('./finance/types').AccountKind; currency?: string; institution?: string | null; balance?: number | null; mask?: string | null }) => import('./finance/types').FinAccount
+  'finance.updateAccount': (id: number, p: { name?: string; kind?: import('./finance/types').AccountKind; archived?: boolean; verified?: boolean }) => import('./finance/types').FinAccount
+  'finance.setBalance': (id: number, balanceMinor: number) => import('./finance/types').FinAccount
+  'finance.deleteAccount': (id: number) => boolean
+  'finance.categories': () => import('./finance/types').FinCategory[]
+  'finance.createCategory': (name: string, kind?: 'expense' | 'income' | 'transfer') => import('./finance/types').FinCategory
+  'finance.transactions': (o?: { accountId?: number; from?: string; to?: string; q?: string; categoryId?: number | null; limit?: number }) => import('./finance/types').FinTransaction[]
+  'finance.addTransaction': (t: { accountId: number; date: string; amount: number; description: string; merchant?: string | null; categoryId?: number | null; notes?: string | null }) => import('./finance/types').FinTransaction
+  'finance.updateTransaction': (id: number, p: { categoryId?: number | null; merchant?: string | null; notes?: string | null; verified?: boolean }) => import('./finance/types').FinTransaction
+  'finance.deleteTransaction': (id: number) => boolean
+  /** Parse a CSV into a staged import for review; nothing is added until it is committed. */
+  'finance.stageImport': (accountId: number, fileName: string, text: string) => import('./finance/types').ImportPreview
+  'finance.importPreview': (importId: number) => import('./finance/types').ImportPreview
+  'finance.setImportRow': (rowId: number, include: boolean) => void
+  'finance.commitImport': (importId: number) => { added: number; skipped: number }
+  'finance.discardImport': (importId: number) => void
+  'finance.budget': (month?: string) => { categoryId: number; name: string; limit: number; spent: number; remaining: number; used: number | null; projected: number; overPace: boolean }[]
+  'finance.setBudgetLine': (month: string, categoryId: number, limitMinor: number | null) => void
+  'finance.copyBudget': (from: string, to: string) => number
+  'finance.saveGoal': (g: { id?: number; name: string; target: number; currency?: string; targetDate?: string | null; accountId?: number | null; saved?: number; status?: 'active' | 'done' | 'archived' }) => import('./finance/types').FinGoal
+  'finance.deleteGoal': (id: number) => boolean
+  'finance.setRecurring': (key: string, accountId: number, status: 'confirmed' | 'dismissed') => void
+  'finance.holdings': () => import('./finance/types').FinHolding[]
+  'finance.saveHolding': (h: { id?: number; accountId: number; symbol: string; exchange?: string; name?: string; assetClass?: import('./finance/types').FinHolding['assetClass']; quantityMicro: number; cost?: number | null }) => import('./finance/types').FinHolding
+  'finance.deleteHolding': (id: number) => boolean
+  'finance.addQuote': (q: { symbol: string; exchange: string; price: number; currency: string; asOf: string }) => void
+  'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => void
+  'finance.audit': () => { id: number; at: string; actor: string; action: string; entity: string; entityId: number | null; detail: string }[]
+  'finance.export': () => Record<string, unknown[]>
   'jobs.list': (statuses?: import('./jobs').JobStatus[]) => import('./jobs').Job[]
   'jobs.get': (id: string) => { job: import('./jobs').Job; events: import('./jobs').JobEvent[] }
   'jobs.timeline': (limit?: number) => (import('./jobs').JobEvent & { title: string; kind: string })[]
@@ -330,7 +361,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'finance.overview', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'

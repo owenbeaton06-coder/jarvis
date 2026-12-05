@@ -48,6 +48,7 @@ import { z } from 'zod'
 import { MacSystemController } from './system/controller'
 import { PermissionManager } from './system/permissions'
 import { DesktopAwareness } from './desktop/awareness'
+import { VisualEngine } from './visual/engine'
 import type { Companion } from './desktop/companion'
 import type { BluetoothStatus, SystemControl } from '@shared/types'
 
@@ -109,6 +110,7 @@ export class JarvisApp {
   readonly mac: MacSystemController
   readonly permissions: PermissionManager
   readonly awareness: DesktopAwareness
+  readonly visual: VisualEngine
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
   /** Shows (and focuses) the main window; set by index.ts. */
@@ -156,6 +158,13 @@ export class JarvisApp {
         this.log(`screen capture: ${appName} window (one frame, sent to the vision model)`)
       }
     })
+    this.visual = new VisualEngine({
+      repos: this.repos,
+      emit,
+      log: this.log,
+      show: () => this.showMain?.(),
+      remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
+    })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -177,6 +186,7 @@ export class JarvisApp {
         camera: this.camera(),
         mac: this.mac,
         permissions: this.permissions,
+        visual: this.visual,
         screen: {
           capture: () => this.awareness.captureFront(),
           analyze: (frames, question) => this.vision.analyze(frames, question, undefined, 'screen'),
@@ -216,8 +226,9 @@ export class JarvisApp {
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log,
       memory: this.memory,
-      alwaysGroups: () => (this.visionSession.active || this.settings.awareness.mode === 'screen' ? ['vision'] : []),
-      desktop: () => this.awareness.context()
+      alwaysGroups: () => [...(this.visionSession.active || this.settings.awareness.mode === 'screen' ? (['vision'] as const) : []), ...(this.visual.session ? (['visual'] as const) : [])],
+      // What JARVIS can see of your context right now: the active app (if allowed) and the open lesson.
+      desktop: () => [this.awareness.context(), this.visual.context()].filter(Boolean).join('\n') || null
     })
     this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
     this.intel = new IntelService({
@@ -1443,6 +1454,20 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      'visual.session': () => this.visual.session,
+      'visual.create': (spec) => this.visual.create(spec),
+      'visual.command': (cmd, target) => this.visual.command(cmd, target ?? 'main'),
+      'visual.closeCompare': () => this.visual.closeCompare(),
+      'visual.close': () => this.visual.close(),
+      'visual.save': (title) => this.visual.save(title),
+      'visual.lessons': () => this.repos.visual.list(100),
+      'visual.open': (id) => this.visual.open(id),
+      'visual.duplicate': (id) => {
+        const l = this.repos.visual.duplicate(id)
+        if (!l) throw new Error(`There is no saved lesson #${id}.`)
+        return { id: l.id, title: l.title, kind: l.kind, createdAt: l.createdAt, updatedAt: l.updatedAt }
+      },
+      'visual.delete': (id) => this.visual.delete(id),
       'companion.state': () => this.companion?.state() ?? { visible: false, expanded: false, displayId: null, displays: [], hiddenBy: null, dimmed: false },
       'companion.drag': (phase) => {
         if (phase === 'start') {

@@ -544,6 +544,7 @@ export interface IntegrationStatus {
 export type MainEvent =
   | { type: 'assistant-state'; state: AssistantState }
   | { type: 'companion-state'; state: CompanionState }
+  | { type: 'visual-session'; session: import('./visual/doc').VisualSession | null }
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'navigate'; target: 'workspace:system' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar' }

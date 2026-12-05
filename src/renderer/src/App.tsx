@@ -14,6 +14,7 @@ import { MailPanel } from './panels/MailPanel'
 import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
 import { VisionPanel } from './panels/VisionPanel'
+import { VisualWorkspace } from './visual/VisualWorkspace'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
 import { startCapture, stopCapture } from './audio/capture'
@@ -46,7 +47,7 @@ export function App() {
       await load.google().catch(() => undefined) // calendar source depends on it
       const loaders = { chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, projects: load.projects, notifications: load.notifications, account: load.account, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
       await Promise.all(Object.entries(loaders).map(([name, f]) => f().catch((e) => toast(`${name} failed to load: ${errText(e)}`, 'warn'))))
-      useStore.setState({ voice: await call('voice.status') })
+      useStore.setState({ voice: await call('voice.status'), visualSession: await call('visual.session').catch(() => null) })
       if (useStore.getState().settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))
     })()
     const timers = [setInterval(load.google, 5 * 60 * 1000), setInterval(load.system, 3000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
@@ -116,7 +117,8 @@ export function App() {
       }
       if (e.key === 'Escape') {
         const st = useStore.getState()
-        if (st.visionOpen) useStore.setState({ visionOpen: false })
+        if (st.visualSession) void call('visual.close')
+        else if (st.visionOpen) useStore.setState({ visionOpen: false })
         else if (st.workspace) useStore.setState({ workspace: null })
         else if (st.settingsOpen) useStore.setState({ settingsOpen: false })
         else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
@@ -215,6 +217,7 @@ export function App() {
       <MailPanel />
       <Workspaces />
       <VisionPanel />
+      <VisualWorkspace />
       <Settings />
       <Toasts />
     </div>

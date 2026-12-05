@@ -173,6 +173,11 @@ app.on('second-instance', (_e, argv) => {
     if (j) void j.batchDeleteSelfTest().then((r) => j.writeResult('batch-delete-selftest.json', r), (e) => j.writeResult('batch-delete-selftest.json', { error: String(e) }))
     return
   }
+  if (argv.includes('--visual-check')) {
+    const j = jarvis
+    if (j) void visualCheck().then((r) => j.writeResult('visual-check.json', r), (e) => j.writeResult('visual-check.json', { error: String(e) }))
+    return
+  }
   if (argv.includes('--companion-check')) {
     const j = jarvis
     if (j) void companionCheck().then((r) => j.writeResult('companion-check.json', r), (e) => j.writeResult('companion-check.json', { error: String(e) }))
@@ -379,5 +384,52 @@ async function companionCheck(): Promise<Record<string, unknown>> {
   out.vibrancy = j.useVibrancy()
   out.reduceTransparency = nativeTheme.prefersReducedTransparency
   out.snapshots = dir
+  return out
+}
+
+/** Runs the Visual workspace for real in the main window: each demo is opened, driven through the same
+ *  validated commands JARVIS uses, snapshotted (JARVIS's own window only) and timed. */
+async function visualCheck(): Promise<Record<string, unknown>> {
+  const j = jarvis
+  if (!j || !win) return { error: 'not running' }
+  const w = win
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  const dir = join(j.paths.dataDir, 'checks')
+  mkdirSync(dir, { recursive: true })
+  showWindow()
+  const out: Record<string, unknown> = {}
+  const snap = async (name: string) => {
+    await wait(1800)
+    const stats = await w.webContents.executeJavaScript('JSON.stringify(window.__visualStats || null)').catch(() => 'null')
+    writeFileSync(join(dir, `visual-${name}.png`), (await w.webContents.capturePage()).toPNG())
+    const errors = await w.webContents.executeJavaScript('document.querySelector(".text-amber.grid") ? document.querySelector(".text-amber.grid").textContent : null').catch(() => null)
+    out[name] = { stats: JSON.parse(stats), stageError: errors, labels: await w.webContents.executeJavaScript('document.querySelectorAll(".vlabel").length') }
+  }
+  const run = async (label: string, f: () => unknown) => {
+    try {
+      await f()
+    } catch (e) {
+      out[`${label}-error`] = e instanceof Error ? e.message : String(e)
+    }
+  }
+  await run('bh', () => j.visual.create({ format: 'template', template: 'black-hole', level: 'beginner' }))
+  await snap('black-hole')
+  await run('bh-select', () => j.visual.command({ kind: 'select', component: 'photon-sphere' }))
+  await run('bh-mass', () => j.visual.command({ kind: 'param', id: 'mass', value: 4300000 }))
+  await snap('black-hole-selected')
+  await run('compare', () => j.visual.compare({ format: 'template', template: 'neutron-star' }))
+  await snap('compare')
+  await run('solar', () => j.visual.create({ format: 'template', template: 'solar-system' }))
+  await run('solar-speed', () => j.visual.command({ kind: 'param', id: 'years', value: 2 }))
+  await snap('solar-system')
+  await run('quad', () => j.visual.create({ format: 'template', template: 'quadratic' }))
+  await run('quad-a', () => j.visual.command({ kind: 'param', id: 'a', value: -0.5 }))
+  await run('quad-k', () => j.visual.command({ kind: 'param', id: 'k', value: 4 }))
+  await run('quad-sel', () => j.visual.command({ kind: 'select', component: 'roots' }))
+  await snap('quadratic')
+  out.context = j.visual.context()
+  j.visual.close()
+  out.dir = dir
   return out
 }

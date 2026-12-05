@@ -235,6 +235,17 @@ export interface Rpc {
 
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'visual.session': () => import('./visual/doc').VisualSession | null
+  /** Open a built-in or generic visualization (validated; throws with the problems). */
+  'visual.create': (spec: unknown) => import('./visual/doc').VisualSession
+  'visual.command': (cmd: import('./visual/doc').VisualCommand, target?: 'main' | 'compare') => import('./visual/doc').VisualSession
+  'visual.closeCompare': () => void
+  'visual.close': () => void
+  'visual.save': (title?: string) => import('./visual/doc').VisualLesson
+  'visual.lessons': () => import('./visual/doc').VisualLessonSummary[]
+  'visual.open': (id: number) => import('./visual/doc').VisualSession
+  'visual.duplicate': (id: number) => import('./visual/doc').VisualLessonSummary
+  'visual.delete': (id: number) => boolean
   /** Dragging is done by the main process following the cursor; the renderer only signals start/end. */
   'companion.drag': (phase: 'start' | 'end') => { moved: boolean }
   /** undefined toggles. */
@@ -308,7 +319,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'

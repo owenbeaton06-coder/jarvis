@@ -33,7 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
@@ -116,6 +116,7 @@ interface State {
   libraryProgress: { done: number; total: number } | null
   browserTick: number
   visionOpen: boolean
+  visualSession: import('@shared/visual/doc').VisualSession | null
   visionActive: boolean
   projects: Project[]
   notifications: JarvisNotification[]
@@ -185,6 +186,7 @@ export const useStore = create<State>(() => ({
   libraryProgress: null,
   browserTick: 0,
   visionOpen: false,
+  visualSession: null,
   visionActive: false,
   projects: [],
   notifications: []
@@ -403,6 +405,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'approval-resolved':
       set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) }))
+      break
+    case 'visual-session':
+      set({ visualSession: e.session, ...(e.session ? { workspace: null } : {}) })
       break
     case 'vision-open':
       set({ visionOpen: true })

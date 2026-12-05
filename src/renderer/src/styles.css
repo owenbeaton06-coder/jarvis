@@ -719,3 +719,35 @@ select.hud-input option {
 :root[data-surface='command'][data-vibrancy='on'] #root {
   background: rgba(4, 12, 20, calc(var(--alpha-command) * 0.6));
 }
+
+/* ===================== Visual workspace ===================== */
+.vlabel {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  color: var(--color-ink);
+  background: rgba(4, 12, 20, 0.72);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateY(-14px);
+}
+.vlabel:hover,
+.vlabel.is-lit {
+  border-color: rgba(var(--accent-rgb), 0.8);
+  color: var(--accent);
+}
+.vlabel.is-selected {
+  background: rgba(var(--accent-rgb), 0.22);
+  color: #fff;
+}
+.katex-host .katex {
+  font-size: 1.05em;
+  color: var(--color-ink);
+}
+.katex-host .katex-display {
+  margin: 0.35em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

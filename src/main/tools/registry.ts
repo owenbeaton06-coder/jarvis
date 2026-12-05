@@ -38,6 +38,8 @@ export interface ToolServices {
   /** macOS system control and the permission manager (Mac only). */
   mac?: import('../system/controller').MacSystemController
   permissions?: import('../system/permissions').PermissionManager
+  /** Visual Intelligence Engine (the open lesson and saved lessons). */
+  visual?: import('../visual/engine').VisualEngine
   /** Screen awareness (Mac only): one capture of the front window, then the vision model. */
   screen?: {
     capture(): Promise<{ frame: import('@shared/types').VisionFrame; app: string }>
@@ -85,7 +87,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */

@@ -1,7 +1,7 @@
 // The command center: the same conversation, tools, approvals and voice as the main window, in a
 // compact floating panel. Opening it never starts anything; every action goes through the shared JARVIS.
 import { useEffect, useState, type ReactNode } from 'react'
-import { AlertTriangle, AppWindow, BrainCircuit, CalendarDays, CalendarSearch, Check, CircleSlash, Cpu, Eye, ListTodo, Loader2, Mail, Maximize2, Mic, MicOff, Minus, Plus, ScanEye, Sparkles, VolumeX, X } from 'lucide-react'
+import { AlertTriangle, AppWindow, BrainCircuit, CalendarDays, CalendarSearch, Check, CircleSlash, Cpu, Eye, ListTodo, Loader2, Mail, Maximize2, Mic, MicOff, Minus, Plus, ScanEye, Sparkles, VolumeX, Wallet, X } from 'lucide-react'
 import type { QuickActionId } from '@shared/types'
 import { toolLabel } from '@shared/toolLabels'
 import { handleEvent, load, send, toast, useStore } from '../state/store'
@@ -20,6 +20,7 @@ export const QUICK_ACTIONS: Record<QuickActionId, { label: string; icon: ReactNo
   'open-calendar': { label: 'Open Calendar', icon: <CalendarDays size={15} />, hint: 'Opens the Calendar app' },
   gmail: { label: 'Search Gmail', icon: <Mail size={15} />, hint: 'Starts a Gmail search' },
   'open-app': { label: 'Open an app', icon: <AppWindow size={15} />, hint: 'Type the app to open' },
+  finance: { label: 'Finance', icon: <Wallet size={15} />, hint: 'Opens Finance in JARVIS' },
   system: { label: 'System controls', icon: <Cpu size={15} />, hint: 'Opens the System dashboard' },
   'new-chat': { label: 'New conversation', icon: <Plus size={15} />, hint: 'Starts a fresh session' },
   memory: { label: 'Memory', icon: <BrainCircuit size={15} />, hint: 'Opens Memory in JARVIS' },

@@ -570,7 +570,7 @@ export type MainEvent =
   | { type: 'visual-session'; session: import('./visual/doc').VisualSession | null }
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
-  | { type: 'navigate'; target: 'workspace:system' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar' }
+  | { type: 'navigate'; target: 'workspace:system' | 'workspace:finance' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar' }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -925,7 +925,7 @@ export interface CompanionSettings {
   smartHide: { games: SmartHideAction; video: SmartHideAction; presentations: SmartHideAction; fullscreen: SmartHideAction }
   quickActions: QuickActionId[]
 }
-export type QuickActionId = 'open-calendar' | 'schedule' | 'gmail' | 'open-app' | 'system' | 'new-chat' | 'memory' | 'tasks' | 'look'
+export type QuickActionId = 'open-calendar' | 'schedule' | 'gmail' | 'open-app' | 'system' | 'new-chat' | 'memory' | 'tasks' | 'look' | 'finance'
 export type AwarenessMode = 'off' | 'app' | 'screen'
 export interface AwarenessSettings {
   mode: AwarenessMode

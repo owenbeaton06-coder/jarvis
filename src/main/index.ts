@@ -217,6 +217,23 @@ app.on('second-instance', (_e, argv) => {
       })()
     return
   }
+  // `--open=finance` / `--open=system`: bring the main window forward on that section (used to check the UI).
+  const open = argv.find((a) => a.startsWith('--open='))?.slice('--open='.length)
+  if (open === 'finance' || open === 'system') {
+    showWindow()
+    jarvis?.emit({ type: 'navigate', target: `workspace:${open}` })
+    // Snapshot of the JARVIS window only (its own contents; no screen recording) for checking the layout.
+    setTimeout(() => {
+      const w = win
+      if (w && !w.isDestroyed()) void w.webContents.capturePage().then(async (img) => {
+        const { mkdirSync, writeFileSync } = await import('node:fs')
+        const dir = join(jarvis!.paths.dataDir, 'checks')
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, `open-${open}.png`), img.toPNG())
+      })
+    }, 2500)
+    return
+  }
   if (argv.includes('--jobs-check')) {
     const j = jarvis
     if (j) j.writeResult('jobs-check.json', { status: j.jobs.status(), jobs: j.repos.jobs.list({ limit: 50 }), timeline: j.repos.jobs.timeline(40) })

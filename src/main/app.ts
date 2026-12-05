@@ -1663,14 +1663,14 @@ export class JarvisApp {
       'companion.dismissSuggestion': () => this.awareness.dismissSuggestion(),
       'companion.level': (level) => this.emit({ type: 'tts-level', level: Math.max(0, Math.min(1, Number(level) || 0)) }),
       'companion.action': async (id) => {
-        const a = z.enum(['open-calendar', 'system', 'memory', 'tasks', 'appearance', 'main']).parse(id)
+        const a = z.enum(['open-calendar', 'system', 'finance', 'memory', 'tasks', 'appearance', 'main']).parse(id)
         if (a === 'open-calendar') {
           const err = await shell.openPath('/System/Applications/Calendar.app')
           if (err) throw new Error(err)
           return
         }
         this.showMain?.()
-        const target = { system: 'workspace:system', memory: 'deck:memory', tasks: 'deck:tasks', appearance: 'settings:appearance', main: null }[a]
+        const target = { system: 'workspace:system', finance: 'workspace:finance', memory: 'deck:memory', tasks: 'deck:tasks', appearance: 'settings:appearance', main: null }[a]
         if (target) this.emit({ type: 'navigate', target: target as Extract<MainEvent, { type: 'navigate' }>['target'] })
       },
       'appearance.env': () => ({ reduceTransparency: process.platform === 'darwin' && nativeTheme.prefersReducedTransparency, vibrancy: this.useVibrancy() }),

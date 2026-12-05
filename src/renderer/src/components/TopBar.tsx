@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wallet, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, openWorkspace, setMode, useStore } from '../state/store'
 import { providerChip, serviceChip } from '../lib/status'
@@ -89,6 +89,9 @@ export function TopBar() {
         <span className="data ml-2 hidden shrink-0 text-[13px] text-ink/80 xl:inline">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
         <ScreenAwareChip />
         <VisionChip />
+        <button onClick={() => openWorkspace('finance')} className="no-drag ml-1 flex h-7 items-center gap-1.5 rounded-sm border border-white/15 px-2 font-display text-[9px] tracking-[0.16em] text-muted uppercase transition hover:border-[rgba(var(--accent-rgb),0.4)] hover:text-accent" title="Finance: accounts, spending, budgets, subscriptions, forecasts" aria-label="Finance">
+          <Wallet size={13} /> Finance
+        </button>
         <button onClick={() => openWorkspace('timeline')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain" aria-label="Workspaces">
           <LayoutDashboard size={16} />
         </button>

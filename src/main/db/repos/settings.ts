@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
     positions: {},
     panel: { width: 440, height: 620 },
     smartHide: { games: 'hide', video: 'hide', presentations: 'hide', fullscreen: 'dim' },
-    quickActions: ['schedule', 'open-calendar', 'gmail', 'tasks', 'open-app', 'system', 'memory', 'new-chat']
+    quickActions: ['schedule', 'open-calendar', 'gmail', 'tasks', 'open-app', 'system', 'finance', 'memory', 'new-chat']
   },
   awareness: { mode: 'off', suggestions: 'occasional', excluded: [] },
   autonomy: { level: 2, paused: false, dailyAgentRuns: 20, concurrency: 2 },

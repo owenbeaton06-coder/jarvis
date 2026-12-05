@@ -298,7 +298,7 @@ export interface Rpc {
   'companion.dismissSuggestion': () => void
   /** The main window relays the speech output level so the orb can move with JARVIS's voice. */
   'companion.level': (level: number) => void
-  'companion.action': (id: 'open-calendar' | 'system' | 'memory' | 'tasks' | 'appearance' | 'main') => void
+  'companion.action': (id: 'open-calendar' | 'system' | 'finance' | 'memory' | 'tasks' | 'appearance' | 'main') => void
   /** The orb's native right-click menu. */
   'companion.menu': () => void
   'appearance.env': () => { reduceTransparency: boolean; vibrancy: boolean }

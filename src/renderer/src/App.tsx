@@ -86,6 +86,7 @@ export function App() {
       window.jarvis.on((e) => {
         if (e.type !== 'navigate') return
         if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
+        else if (e.target === 'workspace:finance') useStore.setState({ workspace: 'finance' })
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
         else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
         else if (e.target === 'settings:appearance') openSettings('appearance')

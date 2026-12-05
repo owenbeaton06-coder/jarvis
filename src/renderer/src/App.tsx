@@ -18,6 +18,8 @@ import { handleEvent, load, openSettings, toast, useStore } from './state/store'
 import { call, errText } from './lib/rpc'
 import { startCapture, stopCapture } from './audio/capture'
 import { onPlaybackChange, setCaptionListener } from './audio/player'
+import { levels } from './audio/levels'
+import { useAppearance } from './lib/appearance'
 
 export function App() {
   const ready = useStore((s) => s.ready)
@@ -72,12 +74,34 @@ export function App() {
     }
   }, [micOn, micDevice])
 
+  useAppearance(settings)
   useEffect(() => {
-    const root = document.documentElement
-    root.dataset.accent = settings?.appearance.accent ?? 'cyan'
-    root.dataset.theme = settings?.appearance.theme ?? 'arc'
-    root.dataset.mode = mode
-  }, [settings?.appearance.accent, settings?.appearance.theme, mode])
+    document.documentElement.dataset.mode = mode
+  }, [mode])
+
+  // Requests from the companion ("show me my tasks", "system controls") open the right place here.
+  useEffect(
+    () =>
+      window.jarvis.on((e) => {
+        if (e.type !== 'navigate') return
+        if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
+        else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
+        else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
+        else if (e.target === 'settings:appearance') openSettings('appearance')
+      }),
+    []
+  )
+
+  // The orb moves with JARVIS's voice: relay the speech level (only while speaking, ~15 times a second).
+  const speaking = useStore((s) => s.playback.playing)
+  useEffect(() => {
+    if (!speaking) return
+    const t = setInterval(() => void call('companion.level', levels.tts).catch(() => undefined), 66)
+    return () => {
+      clearInterval(t)
+      void call('companion.level', 0).catch(() => undefined)
+    }
+  }, [speaking])
 
   // Intelligence mode opens the Intel workspace.
   useEffect(() => {

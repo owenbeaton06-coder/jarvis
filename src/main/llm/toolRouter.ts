@@ -31,7 +31,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['system', /\b(cpu|ram|memory usage|battery|disk|storage|system|running apps|apps are running|volume|mute|unmute|louder|quieter|wifi|wi-fi|network|internet|uptime|slow|bluetooth|airpods|headphones|speakers?|microphone|mic|sound|audio|display|displays|monitor|screen|brightness|dark mode|light mode|appearance|focus|do not disturb|dnd|notifications?|permissions?|privacy|settings|preferences|quit|close)\b/i],
   ['accessibility', /\b(click|press|button|menu|menu bar|toggle|checkbox|text field|type (?:in|into)|fill in|interface|accessibility|in (?:the )?(?:app|window)|system settings)\b/i],
   ['desktop', /\b(open|launch|start|quit|close|app|application|play|pause|skip|music|spotify|song|cursor|vs ?code|xcode|terminal|shell|command|run|script|install|dev environment|browser|safari|chrome)\b/i],
-  ['vision', /\b(camera|webcam|vision|look at|see this|you see|showing you|holding|in front of me|what am i|read this|this document|this diagram|this label|where is the|what changed)\b/i],
+  ['vision', /\b(my screen|the screen|on screen|this window|this code|this email|this spreadsheet|this document|look at|camera|webcam|vision|look at|see this|you see|showing you|holding|in front of me|what am i|read this|this document|this diagram|this label|where is the|what changed)\b/i],
   ['browser', /\b(safari|browser|tab|tabs|web ?page|this page|the page|this site|website|webpage|click|fill (?:in|out)|form|log ?in to|sign ?in to|dashboard|download|navigate)\b/i],
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]

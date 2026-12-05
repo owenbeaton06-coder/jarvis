@@ -1,5 +1,5 @@
 // Composition root: builds every service and exposes the RPC handlers.
-import { app, BrowserWindow, dialog, globalShortcut, safeStorage, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, nativeTheme, safeStorage, shell, systemPreferences } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -47,6 +47,8 @@ import { execFile } from 'node:child_process'
 import { z } from 'zod'
 import { MacSystemController } from './system/controller'
 import { PermissionManager } from './system/permissions'
+import { DesktopAwareness } from './desktop/awareness'
+import type { Companion } from './desktop/companion'
 import type { BluetoothStatus, SystemControl } from '@shared/types'
 
 const osascript = (script: string) => new Promise<void>((res, rej) => execFile('/usr/bin/osascript', ['-e', script], { timeout: 120000 }, (e) => (e ? rej(e) : res())))
@@ -106,6 +108,11 @@ export class JarvisApp {
   readonly vision: VisionService
   readonly mac: MacSystemController
   readonly permissions: PermissionManager
+  readonly awareness: DesktopAwareness
+  /** The floating companion (created by index.ts once the app is ready). */
+  companion: Companion | null = null
+  /** Shows (and focuses) the main window; set by index.ts. */
+  showMain: (() => void) | null = null
   private voice: VoiceController | null = null
   private voiceStatus: VoiceStatus = { micOn: false, mode: 'off', wakeWord: 'disabled', stt: 'loading', error: null }
   private stt: SpeechToText | null = null
@@ -114,6 +121,7 @@ export class JarvisApp {
   private grantedPaths = new Set<string>()
   private lastConversation: number | null = null
   private idleTimer: NodeJS.Timeout | null = null
+  private hotkeyRegistered = ''
 
   constructor(readonly paths: Paths) {
     this.repos = createRepos(join(paths.dataDir, 'jarvis.db'))
@@ -136,6 +144,18 @@ export class JarvisApp {
       pingSystemEvents: () => osascript('tell application "System Events" to get name'),
       openExternal: (url) => shell.openExternal(url)
     })
+    this.awareness = new DesktopAwareness({
+      bin: paths.nativeBin,
+      settings: () => this.settings,
+      log: this.log,
+      screenStatus: () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted'),
+      captureWindow: (id) => this.captureWindow(id),
+      onSuggestion: (suggestion) => this.emit({ type: 'companion-suggestion', suggestion }),
+      onCapture: (appName) => {
+        this.emit({ type: 'screen-capture', app: appName, destination: this.vision.destination() })
+        this.log(`screen capture: ${appName} window (one frame, sent to the vision model)`)
+      }
+    })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -156,7 +176,13 @@ export class JarvisApp {
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
-        permissions: this.permissions
+        permissions: this.permissions,
+        screen: {
+          capture: () => this.awareness.captureFront(),
+          analyze: (frames, question) => this.vision.analyze(frames, question, undefined, 'screen'),
+          destination: () => this.vision.destination(),
+          enabled: () => this.settings.awareness.mode === 'screen'
+        }
       },
       approvals
     ).register(...ALL_TOOLS)
@@ -190,7 +216,8 @@ export class JarvisApp {
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log,
       memory: this.memory,
-      alwaysGroups: () => (this.visionSession.active ? ['vision'] : [])
+      alwaysGroups: () => (this.visionSession.active || this.settings.awareness.mode === 'screen' ? ['vision'] : []),
+      desktop: () => this.awareness.context()
     })
     this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
     this.intel = new IntelService({
@@ -293,6 +320,7 @@ export class JarvisApp {
     if (locked === this.wasLocked) return
     const first = this.wasLocked === null
     this.wasLocked = locked
+    this.companion?.refreshVisibility()
     if (locked) {
       this.stopVoice()
       this.orchestrator.cancel()
@@ -490,6 +518,34 @@ export class JarvisApp {
   emit(e: MainEvent): void {
     const w = this.window
     if (w && !w.isDestroyed()) w.webContents.send('event', e)
+    // The companion windows share the same state: every event reaches them too.
+    for (const c of this.companion?.windows ?? []) c.webContents.send('event', e)
+  }
+
+  /** Native blur (vibrancy) is used for Glass/Crystal unless macOS "Reduce transparency" is on. */
+  useVibrancy(): boolean {
+    const t = this.settings.transparency
+    return process.platform === 'darwin' && t.mode !== 'standard' && t.nativeBlur && !nativeTheme.prefersReducedTransparency
+  }
+
+  /** The main window's material follows Transparent Mode. */
+  applyWindowMaterial(w: BrowserWindow | null = this.window): void {
+    if (!w || w.isDestroyed() || process.platform !== 'darwin') return
+    if (this.useVibrancy()) {
+      w.setVibrancy('under-window')
+      w.setBackgroundColor('#00000000')
+    } else {
+      w.setVibrancy(null)
+      w.setBackgroundColor('#020509')
+    }
+  }
+
+  /** One window, by CGWindowID, as JPEG (Screen awareness only; the caller has done every check). */
+  private async captureWindow(windowId: number): Promise<string | null> {
+    const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1600, height: 1600 }, fetchWindowIcons: false })
+    const src = sources.find((x) => x.id.startsWith(`window:${windowId}:`))
+    if (!src || src.thumbnail.isEmpty()) return null
+    return src.thumbnail.toJPEG(80).toString('base64')
   }
 
   calendar() {
@@ -545,6 +601,8 @@ export class JarvisApp {
     if (this.libraryTimer) clearInterval(this.libraryTimer)
     this.account.stop()
     this.notifier.stop()
+    this.awareness.stop()
+    this.companion?.destroy()
     if (this.lastConversation) {
       try {
         await Promise.race([this.orchestrator.maybeExtract(this.lastConversation, this.provider(), true), new Promise((r) => setTimeout(r, 8000))])
@@ -993,11 +1051,14 @@ export class JarvisApp {
 
   registerHotkey(onTrigger: () => void): void {
     this.hotkeyHandler = onTrigger
-    globalShortcut.unregisterAll()
+    // Only our own shortcut: the companion registers its own.
+    if (this.hotkeyRegistered) globalShortcut.unregister(this.hotkeyRegistered)
+    this.hotkeyRegistered = ''
     const accel = this.settings.hotkey
     if (!accel) return
     try {
       if (!globalShortcut.register(accel, onTrigger)) this.emit({ type: 'toast', level: 'warn', text: `The shortcut ${accel} is in use by another app.` })
+      else this.hotkeyRegistered = accel
     } catch {
       this.emit({ type: 'toast', level: 'warn', text: `Invalid shortcut: ${accel}` })
     }
@@ -1017,6 +1078,11 @@ export class JarvisApp {
         if (before.provider !== next.provider || before.groqModel !== next.groqModel || before.groqUtilityModel !== next.groqUtilityModel || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
           void this.providers.refresh()
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
+        if (patch.companion || patch.transparency || patch.awareness) {
+          this.companion?.apply(before, next)
+          this.awareness.sync()
+          if (patch.transparency) this.applyWindowMaterial()
+        }
         if (before.launchAtLogin !== next.launchAtLogin) this.applyLoginItem()
         if (this.voice && before.voice.wakeWordEnabled !== next.voice.wakeWordEnabled) this.setVoiceStatus({ wakeWord: next.voice.wakeWordEnabled ? 'ready' : 'disabled' })
         if (before.memory.retentionDays !== next.memory.retentionDays && r.conversations.prune(next.memory.retentionDays)) changed('conversations')
@@ -1305,6 +1371,40 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      'companion.state': () => this.companion?.state() ?? { visible: false, expanded: false, displayId: null, displays: [], hiddenBy: null, dimmed: false },
+      'companion.drag': (phase) => {
+        if (phase === 'start') {
+          this.companion?.dragStart()
+          return { moved: false }
+        }
+        return this.companion?.dragEnd() ?? { moved: false }
+      },
+      'companion.expand': (open) => {
+        if (open === undefined) this.companion?.toggleExpanded()
+        else if (open) this.companion?.expand()
+        else this.companion?.collapse()
+      },
+      'companion.visible': (show) => {
+        if (show) this.companion?.show()
+        else this.companion?.hide()
+      },
+      'companion.moveToDisplay': (id) => this.companion?.moveToDisplay(z.number().int().parse(id)),
+      'companion.menu': () => this.companion?.menu(),
+      'companion.suggestion': () => this.awareness.suggestion,
+      'companion.dismissSuggestion': () => this.awareness.dismissSuggestion(),
+      'companion.level': (level) => this.emit({ type: 'tts-level', level: Math.max(0, Math.min(1, Number(level) || 0)) }),
+      'companion.action': async (id) => {
+        const a = z.enum(['open-calendar', 'system', 'memory', 'tasks', 'appearance', 'main']).parse(id)
+        if (a === 'open-calendar') {
+          const err = await shell.openPath('/System/Applications/Calendar.app')
+          if (err) throw new Error(err)
+          return
+        }
+        this.showMain?.()
+        const target = { system: 'workspace:system', memory: 'deck:memory', tasks: 'deck:tasks', appearance: 'settings:appearance', main: null }[a]
+        if (target) this.emit({ type: 'navigate', target: target as Extract<MainEvent, { type: 'navigate' }>['target'] })
+      },
+      'appearance.env': () => ({ reduceTransparency: process.platform === 'darwin' && nativeTheme.prefersReducedTransparency, vibrancy: this.useVibrancy() }),
       'app.openPrivacy': async (pane) => {
         const anchor = { microphone: 'Privacy_Microphone', calendars: 'Privacy_Calendars', reminders: 'Privacy_Reminders', automation: 'Privacy_Automation', screen: 'Privacy_ScreenCapture', camera: 'Privacy_Camera' }[pane]
         await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)

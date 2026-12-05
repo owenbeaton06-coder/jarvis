@@ -34,7 +34,7 @@ export function IntelCentre({ className = '' }: { className?: string }) {
     <Panel
       title="Intelligence centre"
       code="04"
-      className={className}
+      className={`${className ?? ''} ${tab === 'alerts' ? 'surface-notifications' : ''}`}
       bodyClass="min-h-0 flex flex-col"
       right={
         <nav className="flex min-w-0 gap-0.5 overflow-x-auto scroll-thin">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, openWorkspace, setMode, useStore } from '../state/store'
 import { providerChip, serviceChip } from '../lib/status'
@@ -87,6 +87,7 @@ export function TopBar() {
           title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
         />
         <span className="data ml-2 hidden shrink-0 text-[13px] text-ink/80 xl:inline">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <ScreenAwareChip />
         <VisionChip />
         <button onClick={() => openWorkspace('timeline')} className="no-drag ml-1 rounded-sm p-1.5 text-muted transition hover:bg-white/5 hover:text-accent" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain" aria-label="Workspaces">
           <LayoutDashboard size={16} />
@@ -111,6 +112,17 @@ function VisionChip() {
     >
       <Camera size={12} />
       {active && 'Camera on'}
+    </button>
+  )
+}
+
+/** Always visible while Screen awareness is on; click to change it. */
+function ScreenAwareChip() {
+  const on = useStore((s) => s.settings?.awareness.mode === 'screen')
+  if (!on) return null
+  return (
+    <button onClick={() => openSettings('companion')} className="no-drag flex h-7 items-center gap-1.5 rounded-sm border border-amber/60 px-2 font-display text-[9px] tracking-[0.16em] text-amber uppercase" title="Screen awareness is on: JARVIS may take one screenshot of your front window when answering, after asking you. Click to change.">
+      <Eye size={12} /> Screen aware
     </button>
   )
 }

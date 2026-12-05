@@ -37,6 +37,13 @@ export interface ToolServices {
   /** macOS system control and the permission manager (Mac only). */
   mac?: import('../system/controller').MacSystemController
   permissions?: import('../system/permissions').PermissionManager
+  /** Screen awareness (Mac only): one capture of the front window, then the vision model. */
+  screen?: {
+    capture(): Promise<{ frame: import('@shared/types').VisionFrame; app: string }>
+    analyze(frames: import('@shared/types').VisionFrame[], question: string): Promise<import('@shared/types').VisionAnswer>
+    destination(): string
+    enabled(): boolean
+  }
 }
 
 export interface CameraControl {

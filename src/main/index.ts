@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, session, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { RPC_METHODS, type RpcMethod } from '@shared/api'
 import { JarvisApp, resolvePaths } from './app'
+import { Companion } from './desktop/companion'
 
 app.setName('JARVIS')
 // Test/isolation hook: run against a separate data directory (used by the e2e suite).
@@ -10,6 +11,7 @@ if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USE
 let jarvis: JarvisApp | null = null
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
+let companion: Companion | null = null
 let quitting = false
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
@@ -36,7 +38,21 @@ function createWindow(): BrowserWindow {
     }
   })
   w.once('ready-to-show', () => w.show())
-  // External links open in the user's browser; the app window never navigates away.
+  guard(w)
+  jarvis?.applyWindowMaterial(w)
+  w.on('close', (e) => {
+    // Closing the window hides JARVIS to the menu bar; Quit from the tray or ⌘Q exits.
+    if (!quitting && process.platform === 'darwin') {
+      e.preventDefault()
+      w.hide()
+    }
+  })
+  loadRenderer(w)
+  return w
+}
+
+/** External links open in the user's browser; JARVIS windows never navigate away. */
+function guard(w: BrowserWindow): void {
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -48,16 +64,12 @@ function createWindow(): BrowserWindow {
       if (/^https?:/.test(url)) void shell.openExternal(url)
     }
   })
-  w.on('close', (e) => {
-    // Closing the window hides JARVIS to the menu bar; Quit from the tray or ⌘Q exits.
-    if (!quitting && process.platform === 'darwin') {
-      e.preventDefault()
-      w.hide()
-    }
-  })
-  if (isDev) void w.loadURL(process.env.ELECTRON_RENDERER_URL!)
-  else void w.loadFile(join(__dirname, '../renderer/index.html'))
-  return w
+}
+
+/** The same renderer for every window; the hash picks the surface (#orb, #command, or the app). */
+function loadRenderer(w: BrowserWindow, hash = ''): void {
+  if (isDev) void w.loadURL(process.env.ELECTRON_RENDERER_URL! + (hash ? `#${hash}` : ''))
+  else void w.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
 }
 
 function showWindow(): void {
@@ -70,9 +82,11 @@ function showWindow(): void {
 }
 
 /** Summon JARVIS and start listening (global hotkey / tray). Starts the microphone if needed. */
-function talk(): void {
-  showWindow()
-  win?.webContents.send('event', { type: 'focus-input' })
+function talk(show = true): void {
+  if (show) {
+    showWindow()
+    win?.webContents.send('event', { type: 'focus-input' })
+  }
   const j = jarvis
   if (!j || j.locked || process.env.JARVIS_NO_MIC) return
   j.startVoice()
@@ -91,7 +105,8 @@ function createTray(): void {
   tray.setToolTip('J.A.R.V.I.S.')
   const menu = Menu.buildFromTemplate([
     { label: 'Show JARVIS', click: showWindow },
-    { label: 'Talk (push-to-talk)', click: talk },
+    { label: 'Talk (push-to-talk)', click: () => talk() },
+    { label: 'Show / Hide Companion', click: () => companion?.toggle() },
     { type: 'separator' },
     { label: 'Quit JARVIS', click: () => ((quitting = true), app.quit()) }
   ])
@@ -146,6 +161,11 @@ app.on('second-instance', (_e, argv) => {
       })().catch((e) => j.writeResult('system-check.json', { error: String(e) }))
     return
   }
+  if (argv.includes('--companion-check')) {
+    const j = jarvis
+    if (j) void companionCheck().then((r) => j.writeResult('companion-check.json', r), (e) => j.writeResult('companion-check.json', { error: String(e) }))
+    return
+  }
   if (argv.includes('--vision-check')) {
     const j = jarvis
     if (j) void j.vision.resolve().then((r) => j.writeResult('vision-check.json', { permission: j.cameraPermission(), ...r }), (e) => j.writeResult('vision-check.json', { error: String(e) }))
@@ -180,7 +200,8 @@ app.whenReady().then(async () => {
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
   const allowed = new Set<string>(RPC_METHODS)
   ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {
-    if (!win || event.sender !== win.webContents) throw new Error('Unauthorized sender')
+    const fromCompanion = companion?.windows.some((w) => w.webContents === event.sender) ?? false
+    if (!fromCompanion && (!win || event.sender !== win.webContents)) throw new Error('Unauthorized sender')
     if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
     const a = Array.isArray(args) ? args : []
     // Signed out: only signing in works (enforced here, not just hidden behind the login screen).
@@ -196,7 +217,40 @@ app.whenReady().then(async () => {
   powerMonitor.on('suspend', () => jarvis?.stopCamera('Your Mac went to sleep'))
   powerMonitor.on('lock-screen', () => jarvis?.stopCamera('The screen was locked'))
   createTray()
-  jarvis.registerHotkey(talk)
+  jarvis.registerHotkey(() => talk())
+  jarvis.showMain = showWindow
+  const j0 = jarvis
+  companion = new Companion({
+    settings: () => j0.settings,
+    update: (patch) => {
+      j0.repos.settings.update(patch)
+      j0.emit({ type: 'data-changed', entity: 'settings' })
+    },
+    preload: join(__dirname, '../preload/index.cjs'),
+    load: loadRenderer,
+    awareness: j0.awareness,
+    locked: () => j0.locked,
+    onState: (state) => j0.emit({ type: 'companion-state', state }),
+    log: j0.log,
+    useVibrancy: () => j0.useVibrancy(),
+    secureWindow: guard,
+    // From the companion: listen without bringing the main window forward (it keeps running hidden).
+    talk: () => talk(false),
+    openMain: showWindow,
+    openAppearance: () => {
+      showWindow()
+      j0.emit({ type: 'navigate', target: 'settings:appearance' })
+    }
+  })
+  jarvis.companion = companion
+  companion.start()
+  jarvis.awareness.sync()
+  // macOS "Reduce transparency" changes take effect live.
+  nativeTheme.on('updated', () => {
+    j0.applyWindowMaterial()
+    companion?.refreshMaterial()
+    j0.emit({ type: 'data-changed', entity: 'settings' })
+  })
   jarvis.applyLoginItem()
   // Verify the AI provider with a real (token-free) request at startup, then keep the status honest.
   void jarvis.providers.refresh()
@@ -262,4 +316,56 @@ async function selfTest(): Promise<void> {
   }
   process.stdout.write(`SELFTEST ${JSON.stringify(report)}\n`)
   app.exit(report.ok ? 0 : 1)
+}
+
+/** Exercises the companion inside the running app and records what macOS reports, plus snapshots of
+ *  the orb and command center (their own web contents only; no screen capture). */
+async function companionCheck(): Promise<Record<string, unknown>> {
+  const c = companion
+  const j = jarvis
+  if (!c || !j) return { error: 'companion not running' }
+  const { screen } = await import('electron')
+  const { snap, companionSize } = await import('./desktop/logic')
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const out: Record<string, unknown> = { settings: j.settings.companion, transparency: j.settings.transparency, awareness: j.settings.awareness }
+  c.show()
+  await wait(800)
+  const orb = c.orb
+  if (!orb) return { ...out, error: 'no orb window' }
+  out.orb = { bounds: orb.getBounds(), visible: orb.isVisible(), alwaysOnTop: orb.isAlwaysOnTop(), allSpaces: orb.isVisibleOnAllWorkspaces(), focusable: orb.isFocusable() }
+  out.state = c.state()
+  out.displays = screen.getAllDisplays().map((d) => ({ id: d.id, label: d.label, bounds: d.bounds, workArea: d.workArea }))
+  // Snapping on the real work area: drop near the top-left corner, expect the corner.
+  const d = screen.getDisplayMatching(orb.getBounds())
+  const size = companionSize(j.settings.companion.style, j.settings.companion.size)
+  const snapped = snap({ x: d.workArea.x + 30, y: d.workArea.y + 40 }, size, d.workArea)
+  orb.setBounds({ ...snapped, ...size })
+  await wait(200)
+  out.snapTopLeft = { expected: { x: d.workArea.x + 10, y: d.workArea.y + 10 }, actual: orb.getBounds() }
+  c.place()
+  await wait(300)
+  out.restored = orb.getBounds()
+  const img = await orb.webContents.capturePage()
+  const dir = join(j.paths.dataDir, 'checks')
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'orb.png'), img.toPNG())
+  c.expand()
+  await wait(2500)
+  const panel = c.panel
+  if (panel) {
+    out.panel = { bounds: panel.getBounds(), visible: panel.isVisible(), alwaysOnTop: panel.isAlwaysOnTop() }
+    writeFileSync(join(dir, 'command.png'), (await panel.webContents.capturePage()).toPNG())
+  }
+  c.collapse()
+  await wait(300)
+  out.collapsed = !c.panel?.isVisible()
+  out.frontmost = j.awareness.current
+  out.lastExternal = j.awareness.lastExternal
+  out.context = j.awareness.context()
+  out.watcherNeeded = j.awareness.needed()
+  out.vibrancy = j.useVibrancy()
+  out.reduceTransparency = nativeTheme.prefersReducedTransparency
+  out.snapshots = dir
+  return out
 }

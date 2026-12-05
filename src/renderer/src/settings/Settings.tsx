@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Activity, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
+import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react'
 import type { FishVoice, GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -9,6 +9,7 @@ import { providerChip } from '../lib/status'
 import { DiagnosticsSection } from './Diagnostics'
 import { MacAccessCard } from '../components/MacAccessCard'
 import { AccountSection, isWeb } from './Account'
+import { AppearanceSection, CompanionSection } from './Ambient'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'account', label: 'Account', icon: <CloudCog size={15} /> },
@@ -17,6 +18,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'system', label: 'System', icon: <Cog size={15} /> },
   { id: 'memory', label: 'Memory', icon: <Brain size={15} /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette size={15} /> },
+  { id: 'companion', label: 'Companion', icon: <Orbit size={15} /> },
   { id: 'diagnostics', label: 'Diagnostics', icon: <Activity size={15} /> },
   { id: 'about', label: 'About', icon: <Info size={15} /> }
 ]
@@ -32,7 +34,7 @@ export function Settings() {
   const close = () => useStore.setState({ settingsOpen: false })
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="hud-panel flex h-[100dvh] w-full flex-col md:h-[min(800px,90vh)] md:w-[min(1080px,94vw)] md:flex-row">
+      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="hud-panel surface-settings flex h-[100dvh] w-full flex-col md:h-[min(800px,90vh)] md:w-[min(1080px,94vw)] md:flex-row">
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin">
           <div className="hud-label mb-4 hidden px-2 pt-1 md:block">System config</div>
           {SECTIONS.filter((s) => !isWeb() || WEB_SECTIONS.has(s.id)).map((s) => (
@@ -51,7 +53,8 @@ export function Settings() {
           {section === 'voice' && <Voice s={settings} />}
           {section === 'system' && <System s={settings} />}
           {section === 'memory' && <MemorySettings s={settings} />}
-          {section === 'appearance' && <Appearance s={settings} />}
+          {section === 'appearance' && (isWeb() ? <Appearance s={settings} /> : <AppearanceSection s={settings} />)}
+          {section === 'companion' && <CompanionSection s={settings} />}
           {section === 'diagnostics' && <DiagnosticsSection />}
           {section === 'about' && <About />}
         </div>
@@ -94,7 +97,7 @@ export function Toggle(props: { value: boolean; onChange: (v: boolean) => void; 
     </button>
   )
 }
-function Seg<T extends string>(props: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+export function Seg<T extends string>(props: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="flex flex-wrap gap-2 pt-1">
       {props.options.map((o) => (

@@ -22,6 +22,7 @@ export const TOOL_LABEL: Record<string, string> = {
   get_calendar_event: 'Reading the event',
   list_calendars: 'Listing calendars',
   delete_calendar_event: 'Deleting calendar events',
+  look_at_screen: 'Looking at your screen',
   update_calendar_event: 'Editing the event',
   calendar_create: 'Creating calendar event',
   reminders_list: 'Reading reminders',

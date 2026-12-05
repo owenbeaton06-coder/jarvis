@@ -229,7 +229,7 @@ export function Comms() {
     <Panel
       title="Comms"
       code="05"
-      className="h-full"
+      className="surface-conversation h-full"
       bodyClass="relative flex flex-col min-h-0"
       right={
         <div className="flex items-center gap-3">

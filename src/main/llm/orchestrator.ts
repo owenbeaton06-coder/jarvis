@@ -38,6 +38,8 @@ export interface OrchestratorDeps {
   surface?: string
   /** Tool groups to include on every turn right now (e.g. vision while the camera is open). */
   alwaysGroups?: () => ToolGroup[]
+  /** Desktop Awareness: the active app line (null when off or private). */
+  desktop?: () => string | null
 }
 
 export interface Attachments {
@@ -144,7 +146,7 @@ export class Orchestrator {
       memories = repos.memories.search(text, 6).map((m) => m.content)
     }
     const tz = settings.location?.timezone ?? this.d.timezone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice, surface: this.d.surface })
+    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice, surface: this.d.surface, desktop: this.d.desktop?.() ?? null })
     const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]
     const meta: RowMeta = { voice, ...(att?.views.length ? { attachments: att.views } : {}) }
     const row = repos.conversations.addMessage(conversationId, { role: 'user', text, content, meta })

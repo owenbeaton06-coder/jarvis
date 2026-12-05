@@ -64,7 +64,10 @@ import type {
   PermissionId,
   SettingsPane,
   SystemControl,
-  BluetoothStatus
+  BluetoothStatus,
+  CompanionState,
+  CompanionSuggestion,
+  ApprovalRequest
 } from './types'
 
 export interface DiagStepView {
@@ -120,6 +123,8 @@ export interface Rpc {
   'chat.deleteConversation': (id: number) => void
   'chat.renameConversation': (id: number, title: string) => void
   'approval.respond': (id: string, approved: boolean) => void
+  /** Approvals waiting right now (for a window that opens after they were requested). */
+  'approval.pending': () => ApprovalRequest[]
 
   'memory.list': () => Memory[]
   'memory.search': (q: string) => Memory[]
@@ -229,6 +234,21 @@ export interface Rpc {
   'notifications.delete': (id: number) => boolean
 
   'system.snapshot': () => SystemSnapshot
+  'companion.state': () => CompanionState
+  /** Dragging is done by the main process following the cursor; the renderer only signals start/end. */
+  'companion.drag': (phase: 'start' | 'end') => { moved: boolean }
+  /** undefined toggles. */
+  'companion.expand': (open?: boolean) => void
+  'companion.visible': (show: boolean) => void
+  'companion.moveToDisplay': (id: number) => void
+  'companion.suggestion': () => CompanionSuggestion | null
+  'companion.dismissSuggestion': () => void
+  /** The main window relays the speech output level so the orb can move with JARVIS's voice. */
+  'companion.level': (level: number) => void
+  'companion.action': (id: 'open-calendar' | 'system' | 'memory' | 'tasks' | 'appearance' | 'main') => void
+  /** The orb's native right-click menu. */
+  'companion.menu': () => void
+  'appearance.env': () => { reduceTransparency: boolean; vibrancy: boolean }
   'system.mac': () => MacSystemOverview
   'system.permissions': () => PermissionInfo[]
   /** Shows macOS's prompt when it can, otherwise opens System Settings; never grants anything. */
@@ -277,7 +297,7 @@ export type RpcMethod = keyof Rpc
 
 export const RPC_METHODS: RpcMethod[] = [
   'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.status', 'provider.test', 'provider.models',
-  'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond',
+  'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond', 'approval.pending',
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats', 'memory.pending', 'memory.approve', 'memory.episodes', 'memory.engine',
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
@@ -288,7 +308,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'

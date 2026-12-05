@@ -59,6 +59,7 @@ export function coreHandlers(c: Core) {
       changed('conversations')
     },
     'approval.respond': (id, approved) => c.registry.approvals.respond(id, approved),
+    'approval.pending': () => c.registry.approvals.list(),
 
     'memory.list': () => r.memories.list(),
     'memory.search': async (q) => (q.trim() ? (await c.memory.recall(q, { limit: 50, episodes: 0, touch: false })).memories.map(({ score: _s, ...m }) => m) : r.memories.list()),

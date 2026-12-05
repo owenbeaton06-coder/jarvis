@@ -53,7 +53,13 @@ export interface Settings {
   newsFeeds: string[]
   devEnv: { app: string; path: string }
   allowedFolders: string[]
-  appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'cyan' | 'amber' | 'crimson'; reduceMotion: boolean; intensity: AnimationIntensity }
+  appearance: { theme: 'arc' | 'mark' | 'stealth'; accent: 'cyan' | 'amber' | 'crimson' | 'custom'; reduceMotion: boolean; intensity: AnimationIntensity; customAccent: string }
+  /** Transparent Mode: how much of the desktop shows through JARVIS. */
+  transparency: TransparencySettings
+  /** The floating desktop companion (orb + command center). */
+  companion: CompanionSettings
+  /** Desktop Awareness: what JARVIS may know about what you are doing on the Mac. */
+  awareness: AwarenessSettings
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
   memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
@@ -535,6 +541,10 @@ export interface IntegrationStatus {
 // Events pushed from main to renderer.
 export type MainEvent =
   | { type: 'assistant-state'; state: AssistantState }
+  | { type: 'companion-state'; state: CompanionState }
+  | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
+  | { type: 'screen-capture'; app: string; destination: string }
+  | { type: 'navigate'; target: 'workspace:system' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar' }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -847,3 +857,84 @@ export type SystemControl =
   | { kind: 'activate'; app: string }
   | { kind: 'quit'; app: string }
   | { kind: 'focus'; name: string }
+
+// ---- Ambient desktop: Transparent Mode, companion, Desktop Awareness ----
+export type InterfaceMode = 'standard' | 'glass' | 'crystal'
+export type Surface = 'orb' | 'command' | 'conversation' | 'settings' | 'notifications' | 'tools'
+export interface TransparencySettings {
+  mode: InterfaceMode
+  /** Background opacity per surface, 0.1–1, applied on top of the mode. */
+  opacity: Record<Surface, number>
+  /** Native macOS blur behind the windows (vibrancy) on/off, and in-window blur radius in px (0–40). */
+  nativeBlur: boolean
+  blur: number
+  /** 0–1 multipliers. */
+  glow: number
+  shadow: number
+  /** Panel corner radius in px (0–24). */
+  radius: number
+}
+export type CompanionStyle = 'orb' | 'minimal' | 'pill' | 'icon'
+export type SmartHideAction = 'none' | 'dim' | 'hide'
+export interface CompanionSettings {
+  enabled: boolean
+  style: CompanionStyle
+  /** Orb diameter in px (40–160). */
+  size: number
+  alwaysOnTop: boolean
+  /** Also show on every Space (never over other apps' fullscreen Spaces). */
+  allSpaces: boolean
+  showOnLaunch: boolean
+  rememberPosition: boolean
+  snap: boolean
+  /** Global shortcut that shows/hides the companion. */
+  hotkey: string
+  /** Preferred display id (null = the main display). */
+  display: number | null
+  followCursor: boolean
+  /** Last position per display id, relative to that display's work area. */
+  positions: Record<string, { x: number; y: number }>
+  /** Command center size. */
+  panel: { width: number; height: number }
+  smartHide: { games: SmartHideAction; video: SmartHideAction; presentations: SmartHideAction; fullscreen: SmartHideAction }
+  quickActions: QuickActionId[]
+}
+export type QuickActionId = 'open-calendar' | 'schedule' | 'gmail' | 'open-app' | 'system' | 'new-chat' | 'memory' | 'tasks' | 'look'
+export type AwarenessMode = 'off' | 'app' | 'screen'
+export interface AwarenessSettings {
+  mode: AwarenessMode
+  suggestions: 'off' | 'occasional' | 'frequent'
+  /** Bundle ids JARVIS never observes or captures. */
+  excluded: string[]
+}
+/** What is in front of the user (outside JARVIS), as macOS reports it. */
+export interface FrontmostInfo {
+  name: string
+  bundleId: string
+  pid: number
+  windowTitle: string | null
+  windowId: number | null
+  /** The front window covers its whole display (native fullscreen, borderless game, presentation). */
+  fullscreen: boolean
+  displayId: number | null
+  category: string | null
+  /** A password field has keyboard focus somewhere (macOS Secure Input). */
+  secureInput: boolean
+}
+export type CompanionVisual = 'idle' | 'listening' | 'thinking' | 'speaking' | 'working' | 'success' | 'error' | 'attention'
+export interface CompanionSuggestion {
+  id: string
+  app: string
+  bundleId: string
+  text: string
+  prompt: string
+  at: string
+}
+export interface CompanionState {
+  visible: boolean
+  expanded: boolean
+  displayId: number | null
+  displays: { id: number; label: string; primary: boolean }[]
+  hiddenBy: string | null
+  dimmed: boolean
+}

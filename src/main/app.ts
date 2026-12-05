@@ -54,6 +54,7 @@ import { JobEngine } from './jobs/engine'
 import { BrainRuns } from './brain/runs'
 import { SystemMonitor } from './system/monitor'
 import { PluginManager } from './plugins/manager'
+import { PersonalityService } from './personality/service'
 import { BranchService } from './brain/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import { PLUGIN_IDS } from '@shared/plugins'
@@ -126,6 +127,7 @@ export class JarvisApp {
   readonly finance: FinanceService
   readonly brainRuns: BrainRuns
   readonly monitor: SystemMonitor
+  personality!: PersonalityService
   plugins!: PluginManager
   branches!: BranchService
   /** The floating companion (created by index.ts once the app is ready). */
@@ -304,6 +306,14 @@ export class JarvisApp {
     this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
+    this.personality = new PersonalityService({
+      repos: this.repos,
+      settings: () => this.settings.personality,
+      system: () => {
+        const s = this.monitor.latestSnapshot()
+        return s ? { cpu: s.cpuLoad, apps: s.apps?.length ?? null } : null
+      }
+    })
     this.orchestrator = new Orchestrator({
       repos: this.repos,
       registry: this.registry,
@@ -316,6 +326,9 @@ export class JarvisApp {
         if (e.type === 'chat-tool' && e.tool.name.startsWith('browser_') && e.tool.status === 'running') this.browser.setTask(this.lastRequest)
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleIdleExtraction(e.conversationId)
         if (e.type === 'chat-done' && e.message.text) this.notifier.reply(e.message.text)
+        // Personality: learn from reactions to JARVIS's tone; remember openings to avoid repeating them.
+        if (e.type === 'chat-user' && e.message.text) this.personality.observeUser(e.message.text)
+        if (e.type === 'chat-done' && e.message.text) this.personality.observeReply(e.message.text)
       },
       speech: (voice) => {
         const v = this.settings.voice
@@ -331,7 +344,8 @@ export class JarvisApp {
       desktop: () => [this.awareness.context(), this.visual.context()].filter(Boolean).join('\n') || null,
       // The Brain: record planned/used branches per turn, and tell the model which planned ones are unavailable.
       trace: this.brainRuns,
-      branchNote: (groups) => this.branches?.noteFor(groups) ?? null
+      branchNote: (groups) => this.branches?.noteFor(groups) ?? null,
+      toneNote: (t) => this.personality.note(t)
     })
     this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
     this.branches = new BranchService({
@@ -366,7 +380,8 @@ export class JarvisApp {
       settings: () => this.settings,
       show: () => this.window?.show(),
       windowVisible: () => !!this.window && this.window.isVisible() && this.window.isFocused(),
-      stored: () => this.emit({ type: 'data-changed', entity: 'notifications' })
+      stored: () => this.emit({ type: 'data-changed', entity: 'notifications' }),
+      line: (kind, vars) => this.personality.line(kind, vars)
     })
     this.account = new AccountService({
       db: this.repos.db.$raw,
@@ -447,7 +462,15 @@ export class JarvisApp {
       'finance.holdings': () => L.holdings(),
       'finance.saveHolding': (h: unknown) => w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional(), currency: z.string().length(3).optional() }).parse(h))),
       'finance.deleteHolding': (id: number) => w(() => L.deleteHolding(id)),
-      'finance.addQuote': (q: unknown) => w(() => L.addQuote({ ...z.object({ symbol: z.string().min(1).max(15), exchange: z.string().max(10), price: minor.positive(), currency: z.string().length(3), asOf: day }).parse(q), source: 'entered by you', delayed: true })),
+      'finance.addQuote': (q: unknown) =>
+        w(() => {
+          const v = z
+            .object({ symbol: z.string().min(1).max(15), exchange: z.string().max(10), price: minor.positive().optional(), priceMicro: z.number().int().positive().max(1e15).optional(), currency: z.string().length(3), asOf: day })
+            .refine((x) => x.price !== undefined || x.priceMicro !== undefined, 'price required')
+            .parse(q)
+          const micro = v.priceMicro ?? v.price! * 10_000
+          return L.addQuote({ symbol: v.symbol, exchange: v.exchange, price: Math.round(micro / 10_000), priceMicro: micro, currency: v.currency, asOf: v.asOf, source: 'entered by you', delayed: true })
+        }),
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
       'finance.audit': () => L.auditLog(300),
       'finance.export': () => L.exportAll()

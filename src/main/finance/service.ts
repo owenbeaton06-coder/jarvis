@@ -38,6 +38,12 @@ const RULES: [RegExp, string][] = [
   [/transfer|e-?transfer to own|to savings|from savings|payment - thank you|payment received/i, 'Transfer']
 ]
 
+/** quantity × price in minor units, exact: price in millionths × quantity in millionths → cents (half up). */
+export function valueMinor(q: { price: number; priceMicro?: number }, quantityMicro: number): number {
+  const p = BigInt(q.priceMicro ?? q.price * 10_000)
+  return Number((p * BigInt(quantityMicro) + 5_000_000_000n) / 10_000_000_000n)
+}
+
 export class FinanceService {
   readonly ledger: Ledger
   constructor(db: Db, private displayCurrency: () => string = () => 'CAD') {
@@ -193,7 +199,7 @@ export class FinanceService {
     for (const h of hs) {
       const q = this.ledger.latestQuote(h.symbol, h.exchange)
       if (!q) return null // a holding without any price: the account value is unknown, not guessed
-      let v = Number((BigInt(q.price) * BigInt(h.quantityMicro) + 500_000n) / 1_000_000n)
+      let v = valueMinor(q, h.quantityMicro)
       if (q.currency !== a.currency) {
         // A holding priced in another currency counts only with a dated exchange rate you recorded.
         const r = this.ledger.rate(q.currency, a.currency)
@@ -368,7 +374,7 @@ export class FinanceService {
     const accounts = new Map(this.ledger.accounts(true).map((a) => [a.id, a]))
     const rows = this.ledger.holdings().map((h) => {
       const q = this.ledger.latestQuote(h.symbol, h.exchange)
-      const value = q ? Number((BigInt(q.price) * BigInt(h.quantityMicro) + 500_000n) / 1_000_000n) : null
+      const value = q ? valueMinor(q, h.quantityMicro) : null
       const valueCcy = q?.currency ?? h.currency
       const conv = value !== null ? this.toDisplay({ minor: value, currency: valueCcy }) : null
       const avgCost = h.cost !== null && h.quantityMicro > 0 ? Math.round((h.cost * 1e6) / h.quantityMicro) : null

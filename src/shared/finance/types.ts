@@ -83,7 +83,10 @@ export interface FinHolding {
 export interface FinQuote {
   symbol: string
   exchange: string
+  /** Price per unit in minor units (cents), rounded. */
   price: number
+  /** Exact price per unit in millionths of the currency (up to 6 decimals). */
+  priceMicro?: number
   currency: string
   asOf: string
   source: string

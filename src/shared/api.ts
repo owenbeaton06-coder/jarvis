@@ -273,7 +273,7 @@ export interface Rpc {
   'finance.holdings': () => import('./finance/types').FinHolding[]
   'finance.saveHolding': (h: { id?: number; accountId: number; symbol: string; exchange?: string; name?: string; assetClass?: import('./finance/types').FinHolding['assetClass']; quantityMicro: number; cost?: number | null; currency?: string }) => import('./finance/types').FinHolding
   'finance.deleteHolding': (id: number) => boolean
-  'finance.addQuote': (q: { symbol: string; exchange: string; price: number; currency: string; asOf: string }) => void
+  'finance.addQuote': (q: { symbol: string; exchange: string; price?: number; priceMicro?: number; currency: string; asOf: string }) => void
   'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => void
   'finance.audit': () => { id: number; at: string; actor: string; action: string; entity: string; entityId: number | null; detail: string }[]
   'finance.export': () => Record<string, unknown[]>

@@ -63,6 +63,8 @@ export interface Settings {
   /** How much JARVIS may do on its own in the background. */
   autonomy: import('./jobs').AutonomySettings
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
+  /** JARVIS's personality: humour, sarcasm, formality, initiative, teasing, context, professional mode. */
+  personality: import('./personality').PersonalitySettings
   /** Plugins: non-secret configuration (secrets live in the vault). */
   plugins: { canva: { clientId: string; redirect: string }; notion: { clientId: string; redirect: string }; gmailVia: 'mac' | null }
   /** System Intelligence: sampling interval, pause, alert thresholds. */

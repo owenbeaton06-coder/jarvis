@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Activity, Camera, Mail, Brain, Building2, CalendarDays, Code2, FileSearch, FileText, Globe, Mic, MicOff, Newspaper, Scale, Search, Square, Terminal, Volume2 } from 'lucide-react'
-import { Core } from '../hud/Core'
 import { HoloCore } from '../hud/HoloCore'
 import { PlaybackBar } from '../components/PlaybackBar'
 import { load, send, toast, useStore } from '../state/store'
@@ -120,19 +119,8 @@ export function CenterStage({ compact = false, holo = false }: { compact?: boole
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center">
       <div className="relative min-h-0 w-full flex-1">
-        <Core
-          state={assistant}
-          mode={mode}
-          cpu={system?.cpuLoad ?? null}
-          mem={memPct}
-          battery={system?.battery?.percent ?? null}
-          micOn={voice.micOn}
-          generating={generating}
-          wakeFlash={wakeFlash}
-          intensity={settings?.appearance.intensity ?? 'medium'}
-          reduceMotion={!!settings?.appearance.reduceMotion}
-          onClick={talk}
-        />
+        {/* The same holographic core in every mode (standby, voice, intelligence, command). */}
+        <HoloCore state={assistant} mode={mode} reduceMotion={!!settings?.appearance.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches} onActivate={talk} />
       </div>
       <div className="flex w-full flex-col items-center gap-1.5 pb-1">
         <motion.div key={assistant} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className={`font-display text-[13px] tracking-[0.55em] uppercase glow-text ${assistant === 'error' ? 'text-crimson' : assistant === 'executing' ? 'text-amber' : ''}`} style={assistant === 'error' || assistant === 'executing' ? undefined : { color: 'rgb(var(--mode-rgb))' }}>

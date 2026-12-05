@@ -12,7 +12,7 @@ export class Notifier {
   private timer: NodeJS.Timeout | null = null
 
   constructor(
-    private d: { repos: Repos; native: NativeBridge; settings: () => Settings; show: () => void; windowVisible: () => boolean; stored?: () => void }
+    private d: { repos: Repos; native: NativeBridge; settings: () => Settings; show: () => void; windowVisible: () => boolean; stored?: () => void; line?: (kind: 'battery-low' | 'task-due' | 'task-overdue', vars: Record<string, string>) => string }
   ) {}
 
   start(): void {
@@ -50,7 +50,8 @@ export class Notifier {
         if (this.notifiedTasks.has(t.id)) continue
         this.notifiedTasks.add(t.id)
         const overdue = Date.parse(t.dueAt!) < Date.now()
-        this.notify(overdue ? 'Task overdue' : 'Task due soon', `${t.title}${t.priority === 'critical' || t.priority === 'high' ? ` (${t.priority})` : ''}`, 'task-due', overdue ? 'warn' : 'info')
+        const title = `${t.title}${t.priority === 'critical' || t.priority === 'high' ? ` (${t.priority})` : ''}`
+        this.notify(overdue ? 'Task overdue' : 'Task due soon', this.d.line?.(overdue ? 'task-overdue' : 'task-due', { title }) ?? title, 'task-due', overdue ? 'warn' : 'info')
       }
     }
     if (n.lowBattery) {
@@ -59,7 +60,7 @@ export class Notifier {
       const at = this.d.settings().monitor?.alerts.battery ?? 15
       if (b && !b.charging && b.percent <= at && !this.lowBatteryWarned) {
         this.lowBatteryWarned = true
-        this.notify('Battery low', `${b.percent}% remaining. I would suggest finding a charger.`, 'battery', 'warn')
+        this.notify('Battery low', this.d.line?.('battery-low', { pct: String(b.percent) }) ?? `${b.percent}% remaining.`, 'battery', 'warn')
       }
       if (b && (b.charging || b.percent > at + 5)) this.lowBatteryWarned = false
     }

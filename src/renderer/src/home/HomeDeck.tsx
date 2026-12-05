@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, MoreHorizontal, Plus, Trash2, Wallet } from 'lucide-react'
 import type { Job } from '@shared/jobs'
-import { format, parseAmount } from '@shared/finance/money'
+import { format, formatMicro, parseAmount, parseMicro } from '@shared/finance/money'
 import type { AccountKind, FinAccount, Portfolio } from '@shared/finance/types'
 import type { DeckTab } from '../state/store'
 import { toast, useStore } from '../state/store'
@@ -217,7 +217,7 @@ function FinancialSummary() {
           {pf?.holdings.map((h) => (
             <div key={h.id} className="flex items-center gap-2 border-b border-white/[0.05] py-1 text-[12.5px]">
               <span className="w-16 font-medium text-ink">{h.symbol}</span>
-              <span className="data text-muted">{(h.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 4 })} × {h.quote ? money(h.quote.price, false, h.quote.currency) : '—'}</span>
+              <span className="data text-muted">{(h.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 6 })} × {h.quote ? (mask ? '•••' : formatMicro(h.quote.priceMicro ?? h.quote.price * 10_000, h.quote.currency)) : '—'}</span>
               <span className="data ml-auto text-ink">{h.value !== null ? money(h.value, false, h.valueCurrency) : '—'}</span>
               {h.gain !== null && !mask && <span className={`data w-16 text-right text-[11.5px] ${h.gain >= 0 ? 'text-[#3ddc84]' : 'text-crimson'}`}>{h.gainPct !== null ? `${h.gain >= 0 ? '+' : ''}${(h.gainPct * 100).toFixed(1)}%` : ''}</span>}
               <UpdatePrice symbol={h.symbol} exchange={h.exchange} currency={h.quote?.currency ?? h.currency} />
@@ -304,9 +304,10 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
   const [f, setF] = useState({ symbol: '', shares: '', price: '', cost: '', currency: 'CAD' as 'CAD' | 'USD', account: '' as string, rate: '' })
   const add = async () => {
     try {
-      const qty = Number(f.shares.replace(/,/g, ''))
-      if (!(qty > 0)) throw new Error('Enter how many shares (a number).')
-      const price = Math.abs(parseAmount(f.price, f.currency))
+      const qtyMicro = parseMicro(f.shares)
+      if (!(qtyMicro > 0)) throw new Error('Enter how many shares (a number, up to 6 decimals).')
+      const priceMicro = Math.abs(parseMicro(f.price))
+      if (!priceMicro) throw new Error('Enter the price per share.')
       const symbol = f.symbol.trim().toUpperCase()
       const exchange = f.currency === 'USD' ? 'US' : 'TSX'
       let accountId = Number(f.account)
@@ -315,8 +316,8 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
         const created = await call('finance.createAccount', { name: kind === 'investment' ? 'Investments' : kind.toUpperCase(), kind, currency: f.currency })
         accountId = created.id
       }
-      await call('finance.saveHolding', { accountId, symbol, exchange, quantityMicro: Math.round(qty * 1e6), cost: f.cost.trim() ? Math.abs(parseAmount(f.cost, f.currency)) : null, currency: f.currency, assetClass: 'stock' })
-      await call('finance.addQuote', { symbol, exchange, price, currency: f.currency, asOf: today() })
+      await call('finance.saveHolding', { accountId, symbol, exchange, quantityMicro: qtyMicro, cost: f.cost.trim() ? Math.abs(parseAmount(f.cost, f.currency)) : null, currency: f.currency, assetClass: 'stock' })
+      await call('finance.addQuote', { symbol, exchange, priceMicro, currency: f.currency, asOf: today() })
       if (f.currency === 'USD' && f.rate.trim()) await call('finance.setRate', 'USD', 'CAD', Math.round(Number(f.rate) * 1e6), today())
       setF({ ...f, symbol: '', shares: '', price: '', cost: '' })
       onDone()
@@ -371,7 +372,7 @@ function UpdatePrice({ symbol, exchange, currency }: { symbol: string; exchange:
     )
   const save = async () => {
     try {
-      await call('finance.addQuote', { symbol, exchange, price: Math.abs(parseAmount(v, currency)), currency, asOf: today() })
+      await call('finance.addQuote', { symbol, exchange, priceMicro: Math.abs(parseMicro(v)), currency, asOf: today() })
       setV(null)
     } catch (e) {
       toast(errText(e), 'error')

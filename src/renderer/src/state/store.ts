@@ -34,7 +34,7 @@ import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
 export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches'
-export type SettingsSection = 'account' | 'providers' | 'voice' | 'plugins' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
+export type SettingsSection = 'account' | 'providers' | 'voice' | 'personality' | 'plugins' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
 export type DeckTab = 'financial' | 'automations' | 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
   id: number

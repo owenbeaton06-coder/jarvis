@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Download, FileUp, Plus, Trash2, X } from 'lucide-react'
 import type { AccountKind, FinAccount, FinCategory, FinGoal, FinReport, FinTransaction, Figure, ImportPreview, Portfolio } from '@shared/finance/types'
-import { format, parseAmount } from '@shared/finance/money'
+import { format, formatMicro, parseAmount, parseMicro } from '@shared/finance/money'
 import { contributionFor, scenarios, yearly } from '@shared/finance/analysis'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
@@ -733,10 +733,10 @@ function InvestmentsTab({ tick }: { tick: number }) {
               className="hud-btn primary"
               disabled={!h.accountId || !h.symbol || !h.quantity}
               onClick={async () => {
-                const qty = Number(h.quantity)
-                if (!(qty >= 0)) return toast('Quantity must be a number.', 'error')
                 try {
-                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: Math.round(qty * 1e6), cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), 'Holding saved')
+                  const qtyMicro = parseMicro(h.quantity)
+                  if (qtyMicro < 0) throw new Error('Quantity must be positive.')
+                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: qtyMicro, cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), 'Holding saved')
                   setH({ ...h, symbol: '', quantity: '', cost: '' })
                 } catch (e) {
                   toast(errText(e), 'error')
@@ -767,9 +767,9 @@ function InvestmentsTab({ tick }: { tick: number }) {
                   <td className="py-1">
                     <span className="font-medium">{x.symbol}</span> <span className="text-faint">{x.exchange} · {x.account}</span>
                   </td>
-                  <td className="data">{(x.quantityMicro / 1e6).toLocaleString('en-CA')}</td>
-                  <td className="data">{x.avgCost !== null ? m(x.avgCost, x.currency) : '—'}</td>
-                  <td className="text-muted">{x.quote ? `${m(x.quote.price, x.quote.currency)} · ${x.quote.asOf} · ${x.quote.source === 'entered by you' || x.quote.source === 'manual' ? 'entered by you' : `${x.quote.source}, ${x.quote.delayed ? 'delayed' : 'real-time'}`}` : 'no price recorded'}</td>
+                  <td className="data">{(x.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 6 })}</td>
+                  <td className="data">{x.cost !== null && x.quantityMicro > 0 ? formatMicro(Math.round((x.cost * 1e10) / x.quantityMicro), x.currency) : '—'}</td>
+                  <td className="text-muted">{x.quote ? `${formatMicro(x.quote.priceMicro ?? x.quote.price * 10_000, x.quote.currency)} · ${x.quote.asOf} · ${x.quote.source === 'entered by you' || x.quote.source === 'manual' ? 'entered by you' : `${x.quote.source}, ${x.quote.delayed ? 'delayed' : 'real-time'}`}` : 'no price recorded'}</td>
                   <td className="data text-right">{x.value !== null ? m(x.value, x.valueCurrency) : '—'}</td>
                   <td className={`data text-right ${x.gain === null ? '' : x.gain >= 0 ? 'text-ok' : 'text-crimson'}`}>{x.gain !== null ? `${x.gain >= 0 ? '+' : ''}${m(x.gain, x.currency)}${x.gainPct !== null ? ` (${(x.gainPct * 100).toFixed(1)}%)` : ''}` : '—'}</td>
                   <td className="data text-right">{x.allocation !== null ? `${(x.allocation * 100).toFixed(1)}%` : '—'}</td>
@@ -811,7 +811,7 @@ function InvestmentsTab({ tick }: { tick: number }) {
             disabled={!q.symbol || !q.price}
             onClick={async () => {
               try {
-                await run(() => call('finance.addQuote', { symbol: q.symbol, exchange: q.exchange, price: toMinor(q.price, q.currency), currency: q.currency, asOf: q.asOf }), 'Price recorded')
+                await run(() => call('finance.addQuote', { symbol: q.symbol, exchange: q.exchange, priceMicro: Math.abs(parseMicro(q.price)), currency: q.currency, asOf: q.asOf }), 'Price recorded')
               } catch (e) {
                 toast(errText(e), 'error')
               }

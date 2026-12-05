@@ -52,6 +52,8 @@ export interface OrchestratorDeps {
   origin?: string
   /** Availability of the branches planned for this turn (e.g. "Gmail is not connected"), or null. */
   branchNote?: (groups: ReadonlySet<string>) => string | null
+  /** Personality: a short tone note for this turn from the situation (no model call), or null. */
+  toneNote?: (t: { text: string; groups: ReadonlySet<string>; voice: boolean; conversationId: number; beforeId: number }) => string | null
 }
 
 export interface Attachments {
@@ -197,8 +199,8 @@ export class Orchestrator {
     // only (not stored), so the model says "Gmail isn't connected" instead of trying and failing.
     const runId = this.d.trace?.start({ conversationId, groups, origin: this.d.origin ?? (voice ? 'voice' : 'chat') })
     let traceOutcome: { status: 'ok' | 'error' | 'cancelled'; error?: string } | null = null
-    const note = this.d.branchNote?.(groups)
-    if (note) turn[0] = { role: 'user', content: [...turn[0].content, { type: 'text', text: note }] }
+    const extra = [this.d.branchNote?.(groups), this.d.toneNote?.({ text: userRow.text, groups, voice, conversationId, beforeId: userRow.id })].filter((x): x is string => !!x)
+    if (extra.length) turn[0] = { role: 'user', content: [...turn[0].content, ...extra.map((text) => ({ type: 'text' as const, text }))] }
     const toolset = () => {
       const available = this.d.registry.groups(settings.mode).map(asGroup).filter((g): g is ToolGroup => !!g)
       const missing = TOOL_GROUPS.filter((g) => available.includes(g) && !groups.has(g))

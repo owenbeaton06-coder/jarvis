@@ -86,6 +86,11 @@ export class SystemMonitor {
     this.timer = setTimeout(() => void this.tick().finally(() => this.timer !== null && this.schedule()), this.history.length ? ms : 0)
   }
 
+  /** The most recent snapshot, if any (no new reading). */
+  latestSnapshot(): SystemSnapshot | null {
+    return this.latest
+  }
+
   /** Latest snapshot (taking one if the monitor has none yet, e.g. while paused). */
   async snapshot(): Promise<SystemSnapshot> {
     return this.latest ?? (this.latest = await systemSnapshot(this.d.native))

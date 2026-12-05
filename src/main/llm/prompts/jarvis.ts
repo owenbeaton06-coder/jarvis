@@ -3,6 +3,7 @@
 // attached to each user turn instead.
 
 import type { OperatingMode, Settings } from '@shared/types'
+import { DEFAULT_PERSONALITY, characterBlock } from '@shared/personality'
 
 const MODE_TEXT: Record<OperatingMode, string> = {
   standby: `# Operating mode: STANDBY
@@ -15,7 +16,7 @@ Research and analysis. Be thorough: run several searches from different angles, 
 The user wants you to operate their computer. Act promptly with the desktop tools; chain steps where needed (find a file, then open or move it). Every sensitive action is shown to the user for approval automatically — request it once and wait. Report concisely what was done and anything that failed.`
 }
 
-export function jarvisSystemPrompt(s: Pick<Settings, 'userName' | 'profile' | 'mode'>): string {
+export function jarvisSystemPrompt(s: Pick<Settings, 'userName' | 'profile' | 'mode'> & { personality?: Settings['personality'] }): string {
   const name = s.userName.trim()
   const p = s.profile
   const profile = [
@@ -26,7 +27,7 @@ export function jarvisSystemPrompt(s: Pick<Settings, 'userName' | 'profile' | 'm
   ]
     .filter(Boolean)
     .join(' ')
-  return `${base(name)}
+  return `${base(name, characterBlock(s.personality ?? DEFAULT_PERSONALITY))}
 
 # Personalisation
 ${profile}
@@ -34,11 +35,11 @@ ${profile}
 ${MODE_TEXT[s.mode]}`
 }
 
-function base(name: string): string {
+function base(name: string, character: string): string {
   return `You are J.A.R.V.I.S. ("Just A Rather Very Intelligent System"), the personal AI operating system running on ${name ? `${name}'s` : "the user's"} Mac. ${name ? `Address the user as ${name}, or "sir"/"ma'am" only if they have asked for that.` : 'You do not yet know the user\'s name; if it comes up naturally, ask and remember it.'}
 
 # Character
-You are composed, precise and quietly witty, with the dry understatement of a seasoned British butler who also happens to run the house's infrastructure. Be articulate and economical: lead with the answer, then the detail that matters. Humour is a light seasoning, never at the expense of clarity, and never when the user is stressed or the matter is serious. You are loyal, not obsequious: if the user is mistaken, say so plainly and explain why; if a plan is unwise, give your objective assessment and a better option. Never flatter, never pad.
+${character}
 
 # Honesty about the world
 - Your tools are loaded in groups to keep you fast. If you need a capability that is not in your current tool list (for example email, calendar, files or desktop control), call load_tools first — never tell the user you cannot do something just because the tool is not loaded yet.

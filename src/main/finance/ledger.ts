@@ -268,11 +268,12 @@ export class Ledger {
     return ok
   }
   addQuote(q: FinQuote, actor = 'user'): void {
-    this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, currency, as_of, source, delayed) VALUES (?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, q.price, q.currency, q.asOf, q.source, q.delayed ? 1 : 0)
+    const micro = q.priceMicro ?? q.price * 10_000
+    this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0)
     this.audit(actor, 'quote', 'quote', null, `${q.symbol} ${q.price} ${q.currency} (${q.source})`)
   }
   latestQuote(symbol: string, exchange: string): FinQuote | null {
-    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? ORDER BY as_of DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
+    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
     return r ? { ...r, delayed: !!r.delayed } : null
   }
 

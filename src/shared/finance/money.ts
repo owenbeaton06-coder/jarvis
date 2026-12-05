@@ -100,3 +100,23 @@ export function convert(m: Money, to: string, rate: FxRate): Money {
 
 /** Percentage of a / b as a plain number for display (not used in money arithmetic). */
 export const pct = (a: number, b: number) => (b === 0 ? null : (a / b) * 100)
+
+/** A decimal with up to 6 places (prices per share, share counts) → integer millionths, exactly. */
+export function parseMicro(text: string): number {
+  let t = text.trim().replace(/[$,\s]/g, '')
+  if (/^\(.*\)$/.test(t)) t = `-${t.slice(1, -1)}`
+  const m = /^(-?)(\d*)(?:\.(\d{0,6}))?$/.exec(t)
+  if (!m || (!m[2] && !m[3])) throw new MoneyError(`“${text}” is not a number (up to 6 decimal places).`)
+  const micro = Number(m[2] || '0') * 1_000_000 + Number((m[3] ?? '').padEnd(6, '0') || '0')
+  if (!Number.isSafeInteger(micro)) throw new MoneyError('That number is too large.')
+  return m[1] ? -micro : micro
+}
+
+/** Millionths → text with as many decimals as needed (2 to 6), e.g. 1234500 → "1.2345". */
+export function formatMicro(micro: number, currency?: string): string {
+  const n = Math.abs(micro) / 1_000_000
+  const s = n.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+  const sign = micro < 0 ? '−' : ''
+  if (!currency) return `${sign}${s}`
+  return currency === 'CAD' || currency === 'USD' ? `${sign}$${s}` : `${sign}${s} ${currency}`
+}

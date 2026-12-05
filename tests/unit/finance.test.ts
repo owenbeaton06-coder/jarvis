@@ -263,3 +263,29 @@ describe('typed-in finances (no connection)', () => {
     expect(nw.accounts.find((a) => a.name === 'TFSA')?.note).toMatch(/converted at USD\/CAD 1\.4000/)
   })
 })
+
+describe('prices and shares with more decimals', () => {
+  it('parses up to 6 decimals exactly and values holdings without float error', async () => {
+    const { parseMicro, formatMicro } = await import('../../src/shared/finance/money')
+    const { valueMinor } = await import('../../src/main/finance/service')
+    expect(parseMicro('0.1234')).toBe(123_400)
+    expect(parseMicro('1,234.567891')).toBe(1_234_567_891)
+    expect(parseMicro('$12.5')).toBe(12_500_000)
+    expect(() => parseMicro('1.2345678')).toThrow(/6 decimal/)
+    expect(formatMicro(123_400, 'CAD')).toBe('$0.1234')
+    expect(formatMicro(9_880_000, 'USD')).toBe('$9.88')
+    // 17.5 shares × $9.8765 = $172.84 (172.83875 rounds half up)
+    expect(valueMinor({ price: 988, priceMicro: 9_876_500 }, 17_500_000)).toBe(17284)
+    // Old quotes (cents only) still work
+    expect(valueMinor({ price: 988 }, 17_000_000)).toBe(16796)
+  })
+
+  it('stores and reads back a sub-cent quote', () => {
+    const { finance: f } = harness()
+    const a = f.ledger.createAccount({ name: 'TFSA', kind: 'tfsa', currency: 'CAD' })
+    f.ledger.saveHolding({ accountId: a.id, symbol: 'PENNY', exchange: 'TSXV', quantityMicro: 10_000_000_000, cost: null, currency: 'CAD' }) // 10,000 shares
+    f.ledger.addQuote({ symbol: 'PENNY', exchange: 'TSXV', price: 1, priceMicro: 12_340, currency: 'CAD', asOf: '2026-12-05', source: 'entered by you', delayed: true }) // $0.01234
+    expect(f.ledger.latestQuote('PENNY', 'TSXV')).toMatchObject({ priceMicro: 12_340, price: 1 })
+    expect(f.netWorth().investments.amount).toBe(12_340) // $123.40, not $100.00 from the rounded cent
+  })
+})

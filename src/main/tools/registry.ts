@@ -8,6 +8,7 @@ import type { NativeBridge } from '../integrations/native'
 import type { GmailClient } from '../integrations/google/gmail'
 import type { CalendarSource } from '../integrations/calendarSource'
 import type { ToolSpec } from '../llm/provider'
+import { validateTools } from '../llm/validate'
 import type { MemoryService } from '../memory/service'
 
 export interface ToolServices {
@@ -183,8 +184,14 @@ export class ToolRegistry {
     readonly approvals: ApprovalBroker
   ) {}
 
+  /** Rejects malformed or duplicate tool definitions up front, so none can reach a provider. */
   register(...tools: Tool[]): this {
-    for (const t of tools) this.tools.set(t.name, t)
+    for (const t of tools) {
+      if (this.tools.has(t?.name)) throw new Error(`Tool ${t.name} is registered twice.`)
+      const problems = validateTools([t ? toSpec(t) : t])
+      if (problems.length) throw new Error(`Invalid tool definition: ${problems.join('; ')}`)
+      this.tools.set(t.name, t)
+    }
     return this
   }
 

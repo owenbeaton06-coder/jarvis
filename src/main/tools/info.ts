@@ -31,16 +31,32 @@ function cal(ctx: ToolContext): CalendarSource {
   return ctx.calendar ? ctx.calendar() : nativeCalendarSource(ctx.native)
 }
 
+/** Models sometimes drop part of an event id (e.g. the "|occurrence" suffix). Resolve a partial id to
+ *  the one event it can mean in the coming year; refuse when it is ambiguous (a repeating event). */
+export async function resolveEventId(src: CalendarSource, id: string): Promise<string> {
+  if ((await src.getEvent(id).catch(() => null)) !== null) return id
+  const from = new Date(Date.now() - 31 * 86400000)
+  const all = await src.events(from, new Date(Date.now() + 400 * 86400000))
+  const hits = all.filter((e) => e.id === id || e.id.startsWith(`${id}|`) || e.id.endsWith(`|${id}`))
+  if (hits.length === 1) return hits[0].id
+  if (hits.length > 1) throw new Error(`“${hits[0].title}” repeats (${hits.length} occurrences); use the full id of the occurrence, e.g. ${hits[0].id}`)
+  return id
+}
+
 const flags = (e: CalendarEvent) => `${e.recurring ? ' [repeats]' : ''}${e.writable === false ? ` [read-only${e.calendarType === 'subscription' ? ': subscribed calendar' : ''}]` : ''}`
 
 /** Case- and accent-insensitive: every word of the query appears in the title, location, calendar or notes. */
 export function matchEvents(events: CalendarEvent[], query: string, calendar?: string): CalendarEvent[] {
   const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  const words = norm(query).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0 && !['the', 'my', 'a', 'an', 'event', 'events', 'with', 'on', 'at', 'called'].includes(w))
+  // "formula 1 | f1 | grand prix": an event matches when every word of any one alternative appears.
+  const alternatives = query
+    .split(/\s*\|\s*|\s+or\s+/i)
+    .map((q) => norm(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0 && !['the', 'my', 'a', 'an', 'event', 'events', 'with', 'on', 'at', 'called'].includes(w)))
+    .filter((ws, i, all) => ws.length || all.length === 1)
   return events.filter((e) => {
     if (calendar && norm(e.calendar) !== norm(calendar)) return false
     const hay = norm([e.title, e.location ?? '', e.calendar, e.notes ?? ''].join(' '))
-    return words.every((w) => hay.includes(w))
+    return alternatives.some((ws) => ws.every((w) => hay.includes(w)))
   })
 }
 
@@ -265,7 +281,7 @@ export const infoTools: Tool[] = [
     defaultMode: 'ask',
     describe: async (i, ctx) => {
       const src = cal(ctx)
-      const cur = await src.getEvent(i.id)
+      const cur = await src.getEvent(await resolveEventId(src, i.id).catch(() => i.id))
       if (!cur) return { title: 'Edit calendar event', detail: `Event ${i.id} (could not be loaded)` }
       const start = i.start ?? cur.start
       const end = i.end ?? (i.start ? new Date(Date.parse(i.start) + Date.parse(cur.end) - Date.parse(cur.start)).toISOString() : cur.end)
@@ -279,9 +295,10 @@ export const infoTools: Tool[] = [
       return { title: `Edit "${cur.title}"`, detail: `${changes.join('\n') || 'No changes'}${clashNote(c)}`, danger: c.length > 0 }
     },
     run: async (i, ctx) => {
-      const { id, ...patch } = i
+      const { id: given, ...patch } = i
       if (!Object.values(patch).some((v) => v !== undefined)) return 'Error: nothing to change.'
       const src = cal(ctx)
+      const id = await resolveEventId(src, given)
       const e = await src.updateEvent(id, patch)
       const c = i.start || i.end ? await clashes(src, e.start, e.end, e.allDay, e.id) : []
       ctx.emit({ type: 'data-changed', entity: 'calendar' })
@@ -308,7 +325,7 @@ export const infoTools: Tool[] = [
   }),
   defineTool({
     name: 'search_calendar_events',
-    description: 'Find calendar events by words in the title, location, calendar or notes (e.g. "formula 1", "hockey practice", "John") within a date range (default: today through the next 60 days). Use this before deleting or editing an event the user describes. Shows whether each event repeats or is read-only.',
+    description: 'Find calendar events by words in the title, location, calendar or notes (e.g. "hockey practice", "John") within a date range (default: today through the next 60 days). Separate alternative names with | to catch every way an event may be written (e.g. "formula 1 | f1 | grand prix"). Use this before deleting or editing an event the user describes. Shows whether each event repeats or is read-only.',
     schema: z.object({
       query: z.string().max(200).default('').describe('words to match; empty lists every event in the range'),
       start: isoInput.optional(),
@@ -338,7 +355,8 @@ export const infoTools: Tool[] = [
     risk: 'safe',
     describe: (i) => ({ title: 'Read calendar event', detail: i.id }),
     run: async (i, ctx) => {
-      const e = await cal(ctx).getEvent(i.id)
+      const src = cal(ctx)
+      const e = await src.getEvent(await resolveEventId(src, i.id))
       if (!e) throw new Error('No event with that id (it may have been deleted or moved). Search again.')
       return `${fmtEvent(e)}${flags(e)} id=${e.id}${e.notes ? `\nNotes: ${e.notes.slice(0, 1500)}` : ''}`
     }
@@ -367,7 +385,7 @@ export const infoTools: Tool[] = [
     risk: 'always-confirm',
     describe: async (i, ctx) => {
       const src = cal(ctx)
-      const rows = await Promise.all(i.ids.map((id) => src.getEvent(id).catch(() => null)))
+      const rows = await Promise.all(i.ids.map(async (id) => src.getEvent(await resolveEventId(src, id).catch(() => id)).catch(() => null)))
       const lines = rows.map((e, n) => (e ? `${fmtEvent(e)}${flags(e)}${e.recurring ? (i.scope === 'series' ? '  → EVERY occurrence of this series' : i.scope === 'future' ? '  → this and all later occurrences' : '  → only this date; the rest of the series stays') : ''}` : `• (not found: ${i.ids[n]})`))
       const readOnly = rows.filter((e) => e?.writable === false).length
       const series = i.scope !== 'occurrence' && rows.some((e) => e?.recurring)
@@ -385,7 +403,14 @@ export const infoTools: Tool[] = [
       const src = cal(ctx)
       const done: string[] = []
       const failed: string[] = []
-      for (const id of i.ids) {
+      for (const given of i.ids) {
+        let id = given
+        try {
+          id = await resolveEventId(src, given)
+        } catch (err) {
+          failed.push(`✗ ${given}: ${err instanceof Error ? err.message : String(err)}`)
+          continue
+        }
         const e = await src.getEvent(id).catch(() => null)
         if (!e) {
           failed.push(`✗ ${id}: not found (already deleted, or the id is stale; search again)`)

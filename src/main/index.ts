@@ -161,6 +161,11 @@ app.on('second-instance', (_e, argv) => {
       })().catch((e) => j.writeResult('system-check.json', { error: String(e) }))
     return
   }
+  if (argv.includes('--batch-delete-selftest')) {
+    const j = jarvis
+    if (j) void j.batchDeleteSelfTest().then((r) => j.writeResult('batch-delete-selftest.json', r), (e) => j.writeResult('batch-delete-selftest.json', { error: String(e) }))
+    return
+  }
   if (argv.includes('--companion-check')) {
     const j = jarvis
     if (j) void companionCheck().then((r) => j.writeResult('companion-check.json', r), (e) => j.writeResult('companion-check.json', { error: String(e) }))

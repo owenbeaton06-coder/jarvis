@@ -6,6 +6,7 @@ import type { StoredMessage } from '../db/repos/conversations'
 import type { ToolRegistry } from '../tools/registry'
 import { ProviderError, textOf, type Block, type LLMProvider, type NeutralMessage } from './provider'
 import { jarvisSystemPrompt, turnContext } from './prompts/jarvis'
+import { describeRequest, validateMessages, validateTools } from './validate'
 import { LOAD_TOOLS, TOOL_GROUPS, asGroup, loadToolsSpec, routeGroups, type ToolGroup } from './toolRouter'
 import { summarize } from '../memory/summarizer'
 import { extractMemories } from '../memory/extractor'
@@ -207,9 +208,17 @@ export class Orchestrator {
           view.text += '\n\n'
           emit({ type: 'chat-delta', conversationId, messageId, text: '\n\n' })
         }
+        // The previous exchange stays with the request when history must be trimmed: a reply such as
+        // "all of them" only means something next to the question it answers.
+        const request = fitToBudget(system, [...history, ...turn], tools, requestBudget(settings.provider), previousExchangeStart(history))
+        const invalid = [...validateTools(tools), ...validateMessages(request)]
+        if (invalid.length) {
+          this.d.log?.(`turn c${conversationId}: invalid request not sent: ${invalid.join('; ')} :: ${describeRequest(request, tools)}`)
+          throw new ProviderError(`JARVIS built an invalid AI request and did not send it (${invalid[0]}). Your message is saved; try again, or start a new session if it repeats.`, 'unknown')
+        }
         const result = await provider.run({
           system,
-          messages: fitToBudget(system, [...history, ...turn], tools, requestBudget(settings.provider), history.length),
+          messages: request,
           tools,
           signal: controller.signal,
           onRetry: (r) => emit({ type: 'activity-line', text: r.delayMs ? `Provider ${r.reason} — retrying in ${(r.delayMs / 1000).toFixed(1)} s` : `Retrying (${r.reason})` }),
@@ -222,6 +231,10 @@ export class Orchestrator {
             emit({ type: 'chat-delta', conversationId, messageId, text: delta })
             speech?.feed(delta)
           }
+        }).catch((err: unknown) => {
+          // Which request the provider refused, without content: roles, block kinds, tool names.
+          this.d.log?.(`turn c${conversationId}: provider rejected step ${step} :: ${describeRequest(request, tools)}`)
+          throw err
         })
         if (controller.signal.aborted) return
         if (step === 0) this.d.report?.({ ok: true, latencyMs: Date.now() - t0 })
@@ -436,6 +449,12 @@ export function requestBudget(provider: string): number {
  * Fit a request into the budget without touching what is stored: trim older tool results first
  * (the model has already used them), then the oldest history. The latest message is never cut.
  */
+/** Index of the last user message with text in the history (the previous exchange's start). */
+export function previousExchangeStart(history: NeutralMessage[]): number {
+  for (let i = history.length - 1; i >= 0; i--) if (history[i].role === 'user' && history[i].content.some((b) => b.type === 'text')) return i
+  return history.length
+}
+
 export function fitToBudget(system: string, messages: NeutralMessage[], tools: unknown, budget: number, protectFrom = Math.max(0, messages.length - 1)): NeutralMessage[] {
   const fixed = estimate(system) + estimate(tools)
   if (fixed + estimate(messages) <= budget) return messages
@@ -493,8 +512,12 @@ export function sanitize(msgs: NeutralMessage[], forRequest = false): NeutralMes
     if (m.content.length) out.push(m)
   }
   if (forRequest) {
-    // A leading orphan (history trimmed mid-exchange) is dropped; the request must start with the user.
-    while (out.length > 1 && out[0].role === 'assistant') out.shift()
+    // History trimmed mid-exchange: the request must start with a user message that is not a tool
+    // result. Dropping a leading assistant also drops the results that answered its calls (an
+    // orphaned result has no tool name, which Groq's Harmony renderer rejects: "Tools should have a name!").
+    while (out.length > 1 && (out[0].role === 'assistant' || out[0].content.every((b) => b.type === 'tool_result'))) out.shift()
+    // A user message can still lead with orphaned results merged before its text.
+    if (out[0]?.role === 'user') out[0] = { ...out[0], content: out[0].content.filter((b) => b.type !== 'tool_result') }
     return out
   }
   const tail = out[out.length - 1]

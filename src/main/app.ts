@@ -426,6 +426,78 @@ export class JarvisApp {
    * CLI: `JARVIS --ask "<question>"` runs one real turn (on its own, temporary conversation) and
    * writes the reply plus every tool call and result status to ask.json. Used to verify fixes end to end.
    */
+  /** Live check of multi-turn batch deletion with the configured AI provider, on throwaway events only:
+   *  1. replays the user's longest conversation (copied, then removed) to prove trimmed history is accepted;
+   *  2. "Delete my Zephyr Rally events" → (clarify) "All of them" → (confirm) on three disposable rally
+   *     events plus one unrelated disposable event that must survive. The approval card is approved only
+   *     if it lists exactly the three test events. Everything created is removed afterwards. */
+  async batchDeleteSelfTest(): Promise<Record<string, unknown>> {
+    const report: Record<string, unknown> = { provider: this.settings.provider, model: this.settings.provider === 'groq' ? this.settings.groqModel : null }
+    const events: MainEvent[] = []
+    const o = new Orchestrator({ repos: this.repos, registry: this.registry, provider: () => this.provider(), settings: () => this.settings, emit: (e) => events.push(e), speech: () => null, gate: () => this.providers.canSend(), log: this.log, memory: this.memory })
+    const outcome = (from: number) => {
+      const slice = events.slice(from)
+      const final = slice.filter((e) => e.type === 'chat-done' || e.type === 'chat-error').at(-1)
+      const tools = new Map<string, string>()
+      for (const e of slice) if (e.type === 'chat-tool') tools.set(e.tool.id, `${e.tool.name}:${e.tool.status}${e.tool.summary ? ` (${e.tool.summary.slice(0, 120)})` : ''}`)
+      return { error: final?.type === 'chat-error' ? final.error : null, reply: final?.type === 'chat-done' ? final.message.text.slice(0, 600) : null, tools: [...tools.values()] }
+    }
+
+    // 1. The user's longest conversation, copied.
+    const longest = this.repos.conversations.list(200).map((c) => ({ c, n: this.repos.conversations.messages(c.id).length })).sort((a, b) => b.n - a.n)[0]
+    if (longest) {
+      const copy = this.repos.conversations.create('Diagnostics: history replay').id
+      for (const m of this.repos.conversations.messages(longest.c.id)) this.repos.conversations.addMessage(copy, { role: m.role as 'user' | 'assistant', text: m.text, content: JSON.parse(m.content), meta: m.meta ? JSON.parse(m.meta) : undefined })
+      const from = events.length
+      await o.send('Without changing anything: which calendar are the events you listed most recently in?', { conversationId: copy }).done
+      report.historyReplay = { messages: longest.n, ...outcome(from) }
+      this.repos.episodes.deleteForConversation(copy)
+      this.repos.conversations.delete(copy)
+    }
+
+    // 2. Batch deletion on disposable events.
+    const day = new Date(Date.now() + 3 * 86400000)
+    day.setHours(21, 0, 0, 0)
+    const at = (h: number) => new Date(day.getTime() + h * 3600000).toISOString()
+    const created: CalendarEvent[] = []
+    const watch = setInterval(() => {
+      for (const a of this.registry.approvals.list()) {
+        if (a.tool !== 'delete_calendar_event') continue
+        const lines = a.detail.split('\n').filter((l) => l.startsWith('•'))
+        const exact = lines.length === 3 && lines.every((l) => /Zephyr Rally heat \d — JARVIS test/.test(l))
+        this.registry.approvals.respond(a.id, exact)
+        report.approval = { approved: exact, title: a.title, lines }
+      }
+    }, 200)
+    try {
+      for (const [i, h] of [[1, 0], [2, 1], [3, 2]] as const) created.push(await this.native.createEvent({ title: `Zephyr Rally heat ${i} — JARVIS test (safe to delete)`, start: at(h), end: at(h + 0.5) }))
+      created.push(await this.native.createEvent({ title: 'Zephyr picnic — JARVIS control (safe to delete)', start: at(3), end: at(3.5) }))
+      const conv = this.repos.conversations.create('Diagnostics: batch delete').id
+      const turns: unknown[] = []
+      const deleted = () => events.some((e) => e.type === 'chat-tool' && e.tool.name === 'delete_calendar_event' && e.tool.status !== 'running')
+      for (const say of ['Delete my Zephyr Rally events.', 'All of them.', 'Confirm.']) {
+        const from = events.length
+        await o.send(say, { conversationId: conv }).done
+        turns.push({ user: say, ...outcome(from) })
+        if (deleted()) break
+      }
+      report.turns = turns
+      const left = (await this.native.events(new Date(day.getTime() - 3600000), new Date(day.getTime() + 6 * 3600000))).filter((e) => created.some((c) => c.id.split('|')[0] === e.id.split('|')[0]))
+      report.remaining = left.map((e) => e.title)
+      report.ok = left.length === 1 && left[0].title.startsWith('Zephyr picnic')
+      this.repos.episodes.deleteForConversation(conv)
+      this.repos.conversations.delete(conv)
+    } catch (e) {
+      report.ok = false
+      report.error = e instanceof Error ? e.message : String(e)
+    } finally {
+      clearInterval(watch)
+      // Remove whatever is left of the throwaway events.
+      for (const c of created) await this.native.deleteEvent(c.id).catch(() => undefined)
+    }
+    return report
+  }
+
   async askToFile(prompt: string, opts: { extract?: boolean } = {}): Promise<string> {
     const events: MainEvent[] = []
     const o = new Orchestrator({

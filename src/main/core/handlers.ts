@@ -10,6 +10,7 @@ import type { Orchestrator } from '../llm/orchestrator'
 import type { MemoryService } from '../memory/service'
 import type { ToolRegistry } from '../tools/registry'
 import { fetchWeather, geocode } from '../integrations/weather'
+import { memoryUniverse } from '../memory/universe'
 import { fetchHeadlines } from '../integrations/news'
 import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
 
@@ -89,6 +90,7 @@ export function coreHandlers(c: Core) {
     'memory.episodes': () => r.episodes.list(200),
     'memory.timeline': (o) => r.memories.timeline({ limit: 300, projectId: o?.projectId }),
     'memory.history': (id) => ({ memory: r.memories.get(id), revisions: r.memories.revisions(id) }),
+    'memory.universe': () => memoryUniverse(r),
     'memory.engine': async () => ({ semantic: await c.memory.semanticAvailable(), error: c.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
     'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
 

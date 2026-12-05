@@ -119,6 +119,10 @@ interface State {
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
   centerView: 'system' | 'finance' | null
   financeOverlay: boolean
+  /** The 3D Memory Universe (full-screen). */
+  memoryUniverse: boolean
+  /** A search to run when the Memory Universe opens (e.g. "show me memories about…"). */
+  universeQuery: string | null
   libraryProgress: { done: number; total: number } | null
   browserTick: number
   visionOpen: boolean
@@ -193,6 +197,8 @@ export const useStore = create<State>(() => ({
   financeTab: null,
   centerView: null,
   financeOverlay: false,
+  memoryUniverse: false,
+  universeQuery: null,
   libraryProgress: null,
   browserTick: 0,
   visionOpen: false,

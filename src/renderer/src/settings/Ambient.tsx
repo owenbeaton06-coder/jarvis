@@ -48,7 +48,7 @@ export function AppearanceSection({ s }: { s: S }) {
           macOS “Reduce transparency” is on, so JARVIS stays opaque (Standard) until you turn it off in System Settings → Accessibility → Display.
         </div>
       )}
-      <Row label="Native blur" hint="Uses macOS’s own frosted-glass material behind JARVIS windows (Glass and Crystal). Off shows the desktop unblurred where the window allows it.">
+      <Row label="Native blur" hint="Subtle and Balanced: frost the desktop behind JARVIS with macOS’s own material. Off shows the desktop sharp behind a light tint. High always shows it unblurred.">
         <Toggle value={t.nativeBlur} onChange={(v) => setT({ nativeBlur: v })} label="macOS vibrancy" />
       </Row>
       <Row label="Panel blur" hint="Blur radius inside JARVIS (panels over the HUD). macOS’s native blur has a fixed strength; this controls JARVIS’s own layers.">

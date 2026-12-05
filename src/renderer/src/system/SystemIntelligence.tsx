@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pause, Play, RefreshCw } from 'lucide-react'
 import type { MonitorSettings, ProcessRow, SystemDetail, SystemSample } from '@shared/system'
+import { THERMAL_LEVELS, toUnit } from '@shared/system'
 import { LineChart, SERIES } from '../finance/charts'
 import { fmtBytes, fmtRate } from '../lib/format'
 import { call, errText } from '../lib/rpc'
@@ -127,10 +128,14 @@ export function SystemIntelligence() {
           )}
           <Row k="Read · write" v={d.storage.readSec !== null ? `${fmtRate(d.storage.readSec)} · ${fmtRate(d.storage.writeSec ?? 0)}` : '—'} />
         </Card>
-        <Card title="Thermal" big={d.thermal.state === 'warning' ? 'Warning' : d.thermal.state === 'nominal' ? 'Normal' : '—'} tone={d.thermal.state === 'warning' ? 'warn' : undefined}>
-          <Row k="macOS state" v={d.thermal.detail ?? '—'} />
-          <Row k="CPU / GPU temperature" v={<span className="text-faint">not available (private sensors)</span>} />
-          <Row k="Fans" v={<span className="text-faint">{i.model && /MacBook Air/i.test(i.model) ? 'none (fanless model)' : 'not available'}</span>} />
+        <Card title="Thermal" big={d.thermal.pressure ? d.thermal.pressure[0].toUpperCase() + d.thermal.pressure.slice(1) : '—'} sub="thermal pressure (macOS)" tone={d.thermal.pressure === 'heavy' || d.thermal.pressure === 'trapping' || d.thermal.pressure === 'sleeping' ? 'bad' : d.thermal.pressure === 'moderate' ? 'warn' : undefined}>
+          <Row k="Throttling" v={d.thermal.throttling.state === 'none' ? 'none' : d.thermal.throttling.state === 'likely' ? 'likely' : d.thermal.throttling.state === 'limited' ? 'limited' : '—'} />
+          {d.thermal.sensors
+            .filter((x) => x.celsius !== null)
+            .map((x) => (
+              <Row key={x.name} k={`${x.name} temperature`} v={`${toUnit(x.celsius!, mon.tempUnit)} °${mon.tempUnit}`} />
+            ))}
+          <Row k="Sensors" v={`${d.thermal.sensors.filter((x) => x.status === 'available').length} of ${d.thermal.sensors.length} readable`} />
         </Card>
         <Card title="Network" big={d.network.online ? 'Online' : 'Offline'} tone={d.network.online ? undefined : 'bad'}>
           <Row k="Interface" v={`${d.network.type ?? ''} ${d.network.iface ?? '—'}${d.network.ssid ? ` · ${d.network.ssid}` : ''}`} />
@@ -179,6 +184,20 @@ export function SystemIntelligence() {
               formatY={fmtRate}
             />
           </Panel>
+          <Panel title="Thermal pressure">
+            {shown.some((p) => p.thermal !== null) ? (
+              <LineChart
+                title="0 nominal · 1 moderate · 2 heavy · 3 trapping · 4 sleeping"
+                height={170}
+                series={[{ id: 'thermal', label: 'Thermal pressure', color: SERIES[1], points: shown.filter((p) => p.thermal !== null).map((p) => ({ x: p.t, y: p.thermal! })) }]}
+                formatX={time}
+                formatY={(y) => THERMAL_LEVELS[Math.max(0, Math.min(4, Math.round(y)))]}
+              />
+            ) : (
+              <p className="text-[12.5px] text-muted">Thermal pressure is not available.</p>
+            )}
+            <TempHistory shown={shown} unit={mon.tempUnit} hasBattery={d.thermal.sensors.some((x) => x.name === 'Battery' && x.celsius !== null)} />
+          </Panel>
           <Panel title="Disk">
             {shown.some((p) => p.diskR !== null) ? (
               <LineChart
@@ -208,6 +227,30 @@ export function SystemIntelligence() {
           <Procs rows={d.processes.byMemory} by="mem" />
         </Panel>
       </div>
+
+      <Panel title="Temperature sensors">
+        <div className="mb-2 flex items-center gap-2 text-[12px]">
+          <span className="text-muted">Units</span>
+          {(['C', 'F'] as const).map((u) => (
+            <button key={u} className={`rounded-sm px-2 py-0.5 ${mon.tempUnit === u ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`} onClick={() => setMon({ tempUnit: u })}>
+              °{u}
+            </button>
+          ))}
+          <span className="ml-auto text-faint">{d.thermal.throttling.detail}</span>
+        </div>
+        <table className="w-full text-[12.5px]">
+          <tbody>
+            {d.thermal.sensors.map((x) => (
+              <tr key={x.name} className="border-b border-white/5 align-top">
+                <td className="w-24 py-1 text-ink">{x.name}</td>
+                <td className="data w-28 py-1">{x.celsius !== null ? `${toUnit(x.celsius, mon.tempUnit)} °${mon.tempUnit}` : <span className="text-faint">—</span>}</td>
+                <td className={`w-28 py-1 text-[11px] uppercase ${x.status === 'available' ? 'text-accent' : 'text-faint'}`}>{x.status === 'available' ? 'sensor reading' : x.status}</td>
+                <td className="py-1 text-muted">{x.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Alerts">
@@ -298,6 +341,14 @@ function Alerts({ mon, set, recent }: { mon: MonitorSettings; set: (p: Partial<M
       {field('sustainSec', '…for at least', 's', 10, 600)}
       {field('storageFreeGb', 'Free storage below', 'GB', 1, 500)}
       {field('battery', 'Battery below (unplugged)', '%', 5, 50)}
+      <label className="flex items-center justify-between gap-2 text-[12.5px]">
+        <span className="text-muted">Thermal pressure at</span>
+        <select className="hud-input !w-32 !py-0.5" value={a.thermal} onChange={(e) => set({ alerts: { ...a, thermal: e.target.value as MonitorSettings['alerts']['thermal'] } })}>
+          <option value="off">never</option>
+          <option value="moderate">moderate or higher</option>
+          <option value="heavy">heavy or higher</option>
+        </select>
+      </label>
       <p className="text-[11.5px] text-faint">Critical memory pressure always alerts. Alerts go to the notification list and macOS notifications, once per episode.</p>
       {recent.length > 0 && (
         <div className="mt-1 border-t border-white/5 pt-1.5">
@@ -310,4 +361,11 @@ function Alerts({ mon, set, recent }: { mon: MonitorSettings; set: (p: Partial<M
       )}
     </div>
   )
+}
+
+/** Battery temperature history, only on Macs whose battery reports it (samples carry no invented values). */
+function TempHistory({ shown, unit, hasBattery }: { shown: SystemSample[]; unit: 'C' | 'F'; hasBattery: boolean }) {
+  if (!hasBattery) return <p className="mt-1 text-[11px] text-faint">No temperature sensor on this Mac is readable through public interfaces, so there is no temperature history.</p>
+  const pts = shown.filter((p) => p.batteryTemp !== undefined && p.batteryTemp !== null).map((p) => ({ x: p.t, y: toUnit(p.batteryTemp!, unit) }))
+  return pts.length >= 2 ? <LineChart title={`Battery temperature (°${unit})`} height={120} series={[{ id: 'bt', label: 'Battery', color: SERIES[2], points: pts }]} formatX={time} formatY={(y) => `${y.toFixed(1)}°`} /> : null
 }

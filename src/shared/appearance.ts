@@ -42,7 +42,9 @@ export function appearanceVars(s: Settings, env: AppearanceEnv): { mode: Interfa
     vars[`--alpha-${sf}`] = a.toFixed(3)
   }
   // The window background itself: in Glass/Crystal the desktop (blurred by macOS when native blur is on) shows through.
-  vars['--bg-alpha'] = k === null ? '1' : Math.max(0.04, Math.min(1, t.opacity.tools * k * BG_FACTOR[mode as 'veil' | 'glass' | 'crystal'])).toFixed(3)
+  // With the macOS frosted material behind the window it already provides contrast, so the CSS tint is lighter.
+  const frost = env.vibrancy ? 0.6 : 1
+  vars['--bg-alpha'] = k === null ? '1' : Math.max(0.04, Math.min(1, t.opacity.tools * k * BG_FACTOR[mode as 'veil' | 'glass' | 'crystal'] * frost)).toFixed(3)
   vars['--blur'] = `${Math.max(0, Math.min(40, t.blur))}px`
   vars['--glow'] = String(Math.max(0, Math.min(1.5, t.glow)))
   vars['--shadow'] = String(Math.max(0, Math.min(1.5, t.shadow)))

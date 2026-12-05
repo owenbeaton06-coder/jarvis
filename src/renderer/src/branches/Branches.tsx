@@ -9,6 +9,7 @@ import { Panel } from '../components/Panel'
 import { call, errText } from '../lib/rpc'
 import { openSettings, toast, useStore } from '../state/store'
 import { WsHeader } from '../workspaces/Workspaces'
+import { openMemoryUniverse } from '../memory/MemoryUniverse'
 
 export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
   brain: (s) => <BrainCircuit size={s} />,
@@ -76,7 +77,7 @@ function useBranches(): BranchSummary[] | null {
   return list
 }
 
-export const openBranch = (id: BranchId) => useStore.setState({ workspace: 'branches', workspaceBranch: id })
+export const openBranch = (id: BranchId) => (id === 'memory' ? openMemoryUniverse() : useStore.setState({ workspace: 'branches', workspaceBranch: id }))
 
 /** Home screen: the eight branches with their real state. */
 export function BranchGrid({ className = '' }: { className?: string }) {
@@ -156,6 +157,11 @@ export function BranchesWorkspace() {
                   </div>
                   <p className="text-[12.5px] text-muted">{d.activity} · {d.lastActivity ? `last activity ${ago(d.lastActivity)}` : 'no activity recorded yet'}</p>
                 </div>
+                {d.id === 'memory' && (
+                  <button className="hud-btn primary text-[11px]" onClick={openMemoryUniverse}>
+                    Open Memory Universe
+                  </button>
+                )}
                 <button className="hud-btn text-[11px]" onClick={() => setTick((t) => t + 1)}>
                   Re-check
                 </button>

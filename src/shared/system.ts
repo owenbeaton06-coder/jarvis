@@ -56,13 +56,25 @@ export interface SystemDetail {
     condition: string | null
   }
   storage: { mount: string | null; total: number | null; used: number | null; available: number | null; readSec: number | null; writeSec: number | null }
-  thermal: { state: 'nominal' | 'warning' | null; detail: string | null }
+  thermal: {
+    state: 'nominal' | 'warning' | null
+    detail: string | null
+    /** macOS thermal pressure (OSThermalNotification): how hard the system is working to stay cool. */
+    pressure: ThermalPressure | null
+    /** Whether macOS is limiting performance to manage heat, and how we know. */
+    throttling: { state: 'none' | 'likely' | 'limited' | null; detail: string }
+    /** Every temperature/fan source, with a real value or the reason there is none. */
+    sensors: { name: string; celsius: number | null; rpm?: number | null; status: MetricStatus; detail: string }[]
+  }
   network: { online: boolean; iface: string | null; type: string | null; ssid: string | null; rxSec: number; txSec: number }
   processes: { byCpu: ProcessRow[]; byMemory: ProcessRow[]; at: string | null }
   availability: Availability[]
   monitor: MonitorStatus
   at: string
 }
+
+export const THERMAL_LEVELS = ['nominal', 'moderate', 'heavy', 'trapping', 'sleeping'] as const
+export type ThermalPressure = (typeof THERMAL_LEVELS)[number]
 
 export interface MonitorStatus {
   paused: boolean
@@ -85,12 +97,18 @@ export interface SystemSample {
   diskR: number | null
   diskW: number | null
   battery: number | null
+  /** Thermal pressure level 0 (nominal) … 4 (sleeping); null when unavailable. */
+  thermal: number | null
+  /** Battery temperature °C, only where the battery reports one. */
+  batteryTemp?: number | null
 }
 
 export interface MonitorSettings {
   /** Seconds between samples (1–60). */
   intervalSec: number
   paused: boolean
+  /** Temperature display unit. */
+  tempUnit: 'C' | 'F'
   alerts: {
     enabled: boolean
     /** CPU % sustained for `sustainSec`. */
@@ -102,6 +120,8 @@ export interface MonitorSettings {
     /** Free space below this many GB. */
     storageFreeGb: number
     sustainSec: number
+    /** Alert when thermal pressure reaches this level ('off' = never). */
+    thermal: 'off' | 'moderate' | 'heavy'
   }
 }
 
@@ -171,6 +191,24 @@ export function parsePowerProfile(json: string): { cycleCount: number | null; co
   }
 }
 
+/** `notifyutil -g com.apple.system.thermalpressurelevel` → 0 nominal … 4 sleeping (public notify key). */
+export function parseThermalPressure(out: string): number | null {
+  const m = /thermalpressurelevel\s+(\d+)/.exec(out)
+  if (!m) return null
+  const n = Number(m[1])
+  return n >= 0 && n <= 4 ? n : null
+}
+
+/** Battery temperature where the battery reports it (`ioreg` "Temperature" in hundredths of °C). */
+export function parseBatteryTemp(out: string): number | null {
+  const m = /"Temperature"\s*=\s*(\d+)/.exec(out)
+  if (!m) return null
+  const c = Number(m[1]) / 100
+  return c > 0 && c < 90 ? Math.round(c * 10) / 10 : null
+}
+
+export const toUnit = (c: number, unit: 'C' | 'F') => (unit === 'F' ? Math.round((c * 9) / 5 + 32) : Math.round(c * 10) / 10)
+
 // ---- alerts ----
 
 export interface AlertState {
@@ -204,6 +242,11 @@ export function evaluateAlerts(s: SystemSample, extra: { pressure: MemoryPressur
   } else {
     st.memSince = null
     if (s.mem < cfg.memory - 5) clear('memory')
+  }
+  if (cfg.thermal !== 'off' && s.thermal !== null) {
+    const min = cfg.thermal === 'moderate' ? 1 : 2
+    if (s.thermal >= min) fire('thermal', 'Mac running hot', `macOS reports ${THERMAL_LEVELS[s.thermal]} thermal pressure; performance may be reduced.`)
+    else if (s.thermal === 0) clear('thermal')
   }
   if (extra.pressure === 'critical') fire('pressure', 'Memory pressure critical', 'macOS reports critical memory pressure; closing unused apps would help.')
   else if (extra.pressure === 'normal') clear('pressure')

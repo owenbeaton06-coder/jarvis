@@ -72,7 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
   awareness: { mode: 'off', suggestions: 'occasional', excluded: [] },
   autonomy: { level: 2, paused: false, dailyAgentRuns: 20, concurrency: 2 },
   notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
-  monitor: { intervalSec: 3, paused: false, alerts: { enabled: true, cpu: 90, memory: 90, battery: 15, storageFreeGb: 10, sustainSec: 60 } },
+  monitor: { intervalSec: 3, paused: false, tempUnit: 'C', alerts: { enabled: true, cpu: 90, memory: 90, battery: 15, storageFreeGb: 10, sustainSec: 60, thermal: 'heavy' } },
   memory: { autoExtract: true, retentionDays: 0, askBeforeSensitive: true },
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
   scripts: [],

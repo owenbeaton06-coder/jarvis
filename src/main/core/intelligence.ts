@@ -9,7 +9,7 @@ const localNow = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60
 const clip = (s: string | null | undefined, n = 220) => (s ? (s.length > n ? s.slice(0, n - 1) + '…' : s) : null)
 
 /** Whole-word, case-insensitive mention of a name (short or generic names are ignored). */
-function mentions(text: string | null | undefined, name: string): boolean {
+export function mentions(text: string | null | undefined, name: string): boolean {
   if (!text || name.trim().length < 3) return false
   const esc = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}([^\\p{L}\\p{N}]|$)`, 'iu').test(text)

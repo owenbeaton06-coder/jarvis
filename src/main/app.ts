@@ -811,19 +811,18 @@ export class JarvisApp {
   /** Native blur (vibrancy) is used for Glass/Crystal unless macOS "Reduce transparency" is on. */
   useVibrancy(): boolean {
     const t = this.settings.transparency
-    return process.platform === 'darwin' && t.mode !== 'standard' && t.nativeBlur && !nativeTheme.prefersReducedTransparency
+    return process.platform === 'darwin' && t.mode !== 'standard' && t.mode !== 'crystal' && t.nativeBlur && !nativeTheme.prefersReducedTransparency
   }
 
   /** The main window's material follows Transparent Mode. */
   applyWindowMaterial(w: BrowserWindow | null = this.window): void {
     if (!w || w.isDestroyed() || process.platform !== 'darwin') return
-    if (this.useVibrancy()) {
-      w.setVibrancy('under-window')
-      w.setBackgroundColor('#00000000')
-    } else {
-      w.setVibrancy(null)
-      w.setBackgroundColor('#020509')
-    }
+    const t = this.settings.transparency
+    const see = t.mode !== 'standard' && !nativeTheme.prefersReducedTransparency
+    // Frosted macOS material only when native blur is on (High always shows the desktop unblurred);
+    // otherwise the window itself is clear and only the CSS tint (per level) sits over the desktop.
+    w.setVibrancy(this.useVibrancy() ? 'under-window' : null)
+    w.setBackgroundColor(see ? '#00000000' : '#020509')
   }
 
   /** One window, by CGWindowID, as JPEG (Screen awareness only; the caller has done every check). */

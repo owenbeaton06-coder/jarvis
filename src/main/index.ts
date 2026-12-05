@@ -24,7 +24,12 @@ function createWindow(): BrowserWindow {
     minWidth: 1180,
     minHeight: 760,
     show: false,
+    // Created transparent so Transparent Mode can show the desktop for real; Standard paints an
+    // opaque background (window colour + CSS), so it looks exactly as before.
+    transparent: process.platform === 'darwin',
     backgroundColor: '#020509',
+    visualEffectState: 'active',
+    hasShadow: true,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
     title: 'J.A.R.V.I.S.',
@@ -225,6 +230,31 @@ app.on('second-instance', (_e, argv) => {
   if (argv.includes('--monitor-check')) {
     const j = jarvis
     if (j) void j.monitor.detail().then((detail) => j.writeResult('monitor-check.json', { detail, history: j.monitor.samples(10 * 60_000) }))
+    return
+  }
+  // `--universe-check=<query>`: open the Memory Universe, run a search, report what is on screen.
+  const uqRaw = argv.find((a) => a.startsWith('--universe-check='))?.slice('--universe-check='.length)
+  const uq = uqRaw === '*' ? '' : uqRaw
+  if (uq !== undefined) {
+    void (async () => {
+      const j = jarvis
+      if (!j) return
+      const { mkdirSync, writeFileSync } = await import('node:fs')
+      const dir = join(j.paths.dataDir, 'checks')
+      mkdirSync(dir, { recursive: true })
+      showWindow()
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+      j.emit({ type: 'navigate', target: 'memory-universe', tab: uq || undefined })
+      await wait(4000)
+      const w = win!
+      writeFileSync(join(dir, 'universe.png'), (await w.webContents.capturePage()).toPNG())
+      const dom = await w.webContents.executeJavaScript(
+        `(() => ({ open: !!document.querySelector('[aria-label="Memory Universe"]'), canvas: !!document.querySelector('.memory-universe canvas'), header: document.querySelector('.memory-universe header')?.innerText.replace(/\\s+/g, ' ').slice(0, 300), found: Array.from(document.querySelectorAll('.memory-universe button')).map((b) => b.innerText).find((t) => /found/.test(t)) ?? null, detail: document.querySelector('.memory-universe aside h3')?.innerText ?? null }))()`
+      )
+      const data = (await j.handlers()['memory.universe']()) as import('@shared/memoryUniverse').UniverseData
+      const search = uq ? ((await j.handlers()['memory.search'](uq)) as { id: number; content: string }[]).slice(0, 5).map((m) => ({ id: m.id, inGraph: data.nodes.some((n) => n.id === `memory:${m.id}`) })) : []
+      j.writeResult('universe-check.json', { dom, nodes: data.nodes.length, edges: data.edges.length, byKind: data.edges.reduce<Record<string, number>>((a, e) => ((a[e.kind] = (a[e.kind] ?? 0) + 1), a), {}), stats: data.stats, search })
+    })()
     return
   }
   if (argv.includes('--ui-check')) {
@@ -545,16 +575,29 @@ async function uiCheck(): Promise<void> {
     win!.webContents.executeJavaScript(
       `(() => { const cs = getComputedStyle(document.documentElement); const p = document.querySelector('.hud-panel'); return { interface: document.documentElement.dataset.interface, bg: cs.getPropertyValue('--background-opacity').trim(), panel: cs.getPropertyValue('--panel-opacity').trim(), border: cs.getPropertyValue('--border-opacity').trim(), panelBackground: p ? getComputedStyle(p).backgroundImage.slice(0, 120) : null, bodyBackground: getComputedStyle(document.querySelector('.backdrop') || document.body).backgroundColor } })()`
     ) as Promise<Record<string, string | null>>
-  const applied: Record<string, unknown> = { standard: await readTokens() }
+  // How opaque the JARVIS window really is: mean alpha of its own pixels (0 = fully see-through,
+  // 1 = opaque), from a capture of the window itself (never the screen behind it).
+  const opacity = async () => {
+    const img = await win!.webContents.capturePage()
+    const bmp = img.toBitmap() // BGRA
+    let sum = 0
+    let n = 0
+    for (let i = 3; i < bmp.length; i += 4 * 7) {
+      sum += bmp[i]
+      n++
+    }
+    return Math.round((sum / n / 255) * 1000) / 1000
+  }
+  const applied: Record<string, unknown> = { standard: { ...(await readTokens()), windowOpacity: await opacity() } }
   const setT = (t: typeof original) => {
     void h['settings.update']({ transparency: t })
     j.emit({ type: 'data-changed', entity: 'settings' })
   }
   try {
-    for (const level of ['veil', 'glass', 'crystal'] as const) {
-      setT({ ...original, mode: level, level })
+    for (const level of ['standard', 'veil', 'glass', 'crystal'] as const) {
+      setT({ ...original, mode: level, level: level === 'standard' ? original.level : level })
       await snap(`transparent-${level}`)
-      applied[level] = await readTokens()
+      applied[level] = { ...(await readTokens()), windowOpacity: await opacity() }
     }
     // Transparent Mode over both full views.
     go('view:system')

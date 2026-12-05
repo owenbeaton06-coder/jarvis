@@ -8,7 +8,7 @@ import { arch } from 'node:os'
 import si from 'systeminformation'
 import type { SystemSnapshot } from '@shared/types'
 import type { AlertState, Availability, MonitorSettings, MonitorStatus, ProcessRow, SystemDetail, SystemSample } from '@shared/system'
-import { evaluateAlerts, parseGpu, parsePowerProfile, parsePressure, parseSwap, parseTherm, parseVmStat } from '@shared/system'
+import { THERMAL_LEVELS, evaluateAlerts, parseBatteryTemp, parseGpu, parseThermalPressure, parsePowerProfile, parsePressure, parseSwap, parseTherm, parseVmStat } from '@shared/system'
 import { storageNow, systemSnapshot } from '../integrations/system'
 import type { NativeBridge } from '../integrations/native'
 
@@ -42,7 +42,9 @@ export class SystemMonitor {
   private timer: NodeJS.Timeout | null = null
   private history: SystemSample[] = []
   private latest: SystemSnapshot | null = null
-  private fast: { gpu: ReturnType<typeof parseGpu>; mem: ReturnType<typeof parseVmStat>; pressure: SystemDetail['memory']['pressure']; swap: ReturnType<typeof parseSwap>; disk: { r: number; w: number } | null } = { gpu: { utilization: null, memoryInUse: null }, mem: null, pressure: null, swap: null, disk: null }
+  private fast: { gpu: ReturnType<typeof parseGpu>; mem: ReturnType<typeof parseVmStat>; pressure: SystemDetail['memory']['pressure']; swap: ReturnType<typeof parseSwap>; disk: { r: number; w: number } | null; thermal: number | null; batteryTemp: number | null } = { gpu: { utilization: null, memoryInUse: null }, mem: null, pressure: null, swap: null, disk: null, thermal: null, batteryTemp: null }
+  /** Whether this Mac's battery reports a temperature at all (checked once; most Apple silicon Macs do not). */
+  private batteryTempSupported: boolean | null = null
   private slow: { at: number; power: ReturnType<typeof parsePowerProfile>; therm: ReturnType<typeof parseTherm> } = { at: 0, power: null, therm: null }
   private procs: { at: number; byCpu: ProcessRow[]; byMemory: ProcessRow[] } = { at: 0, byCpu: [], byMemory: [] }
   private procBusy = false
@@ -101,15 +103,25 @@ export class SystemMonitor {
     const t0 = performance.now()
     try {
       const mac = process.platform === 'darwin'
-      const [snap, gpu, vm, pressure, swap, disk] = await Promise.all([
+      const [snap, gpu, vm, pressure, swap, disk, thermal, batteryTemp] = await Promise.all([
         systemSnapshot(this.d.native),
         mac ? run('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']).then(parseGpu).catch(() => ({ utilization: null, memoryInUse: null })) : Promise.resolve({ utilization: null, memoryInUse: null }),
         mac ? run('/usr/bin/vm_stat', []).then(parseVmStat).catch(() => null) : Promise.resolve(null),
         mac ? run('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']).then(parsePressure).catch(() => null) : Promise.resolve(null),
         mac ? run('/usr/sbin/sysctl', ['-n', 'vm.swapusage']).then(parseSwap).catch(() => null) : Promise.resolve(null),
-        si.fsStats().then((f) => (f && f.rx_sec !== null && f.rx_sec >= 0 ? { r: f.rx_sec, w: f.wx_sec ?? 0 } : null)).catch(() => null)
+        si.fsStats().then((f) => (f && f.rx_sec !== null && f.rx_sec >= 0 ? { r: f.rx_sec, w: f.wx_sec ?? 0 } : null)).catch(() => null),
+        mac ? run('/usr/bin/notifyutil', ['-g', 'com.apple.system.thermalpressurelevel']).then(parseThermalPressure).catch(() => null) : Promise.resolve(null),
+        mac && this.batteryTempSupported !== false
+          ? run('/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'])
+              .then((o) => {
+                const c = parseBatteryTemp(o)
+                if (this.batteryTempSupported === null) this.batteryTempSupported = c !== null
+                return c
+              })
+              .catch(() => null)
+          : Promise.resolve(null)
       ])
-      this.fast = { gpu, mem: vm, pressure, swap, disk }
+      this.fast = { gpu, mem: vm, pressure, swap, disk, thermal, batteryTemp }
       if (Date.now() - this.slow.at > 10 * 60_000) void this.refreshSlow()
       if (Date.now() - this.procs.at > (this.focused ? 5000 : 30_000)) void this.refreshProcesses()
       this.latest = snap
@@ -123,7 +135,9 @@ export class SystemMonitor {
         tx: snap.network.txSec,
         diskR: disk?.r ?? null,
         diskW: disk?.w ?? null,
-        battery: snap.battery?.percent ?? null
+        battery: snap.battery?.percent ?? null,
+        thermal,
+        batteryTemp
       }
       this.history.push(sample)
       const cut = Date.now() - HISTORY_MS
@@ -210,6 +224,37 @@ export class SystemMonitor {
     return st
   }
 
+  private thermalDetail(st: Static): SystemDetail['thermal'] {
+    const lvl = this.fast.thermal
+    const pressure = lvl === null ? null : THERMAL_LEVELS[lvl]
+    const limit = this.slow.therm?.state === 'warning' ? this.slow.therm.detail : null
+    const fanless = !!st.model && /MacBook Air/i.test(st.model)
+    const privateOnly = 'On Apple silicon this sensor is only readable through undocumented interfaces (IOHIDEventSystemClient / AppleSMC), which JARVIS does not use.'
+    const bt = this.fast.batteryTemp
+    return {
+      state: this.slow.therm?.state ?? null,
+      detail: this.slow.therm?.detail ?? null,
+      pressure,
+      throttling:
+        limit !== null
+          ? { state: 'limited', detail: limit ?? 'macOS reports a CPU speed limit' }
+          : lvl === null
+            ? { state: null, detail: 'Thermal pressure not readable' }
+            : lvl >= 2
+              ? { state: 'likely', detail: `macOS reports ${pressure} thermal pressure, at which it reduces performance to manage heat` }
+              : { state: 'none', detail: lvl === 1 ? 'Moderate pressure: no performance reduction expected yet' : 'Nominal: no thermal limits in effect' },
+      sensors: [
+        { name: 'CPU', celsius: null, status: 'unsupported', detail: privateOnly },
+        { name: 'GPU', celsius: null, status: 'unsupported', detail: privateOnly },
+        { name: 'SSD', celsius: null, status: 'unsupported', detail: 'The internal SSD’s temperature is not exposed through a public macOS interface.' },
+        bt !== null
+          ? { name: 'Battery', celsius: bt, status: 'available', detail: 'Battery gas gauge (ioreg AppleSmartBattery)' }
+          : { name: 'Battery', celsius: null, status: 'unsupported', detail: this.batteryTempSupported === false ? 'This Mac’s battery does not report a temperature.' : 'Not reported.' },
+        { name: 'Fans', celsius: null, rpm: null, status: 'unsupported', detail: fanless ? 'This Mac has no fan.' : 'Fan speeds are only readable through the undocumented SMC interface.' }
+      ]
+    }
+  }
+
   status(): MonitorStatus {
     const s = this.d.settings()
     return { paused: s.paused, intervalSec: s.intervalSec, sampleCpuMs: this.cost.cpuMs, sampleWallMs: this.cost.wallMs, samples: this.cost.n, alerts: this.alerts }
@@ -230,9 +275,7 @@ export class SystemMonitor {
     const iface = (Array.isArray(net) ? net : [net]).find((i) => i.iface === snap.network.iface)
     const availability: Availability[] = [
       { metric: 'CPU frequency', status: 'unsupported', detail: 'macOS does not expose live core frequency on Apple silicon without administrator tools (powermetrics); JARVIS does not show a guessed value.' },
-      { metric: 'CPU temperature', status: 'unsupported', detail: 'Only readable through private SMC/HID interfaces, which JARVIS does not use.' },
-      { metric: 'GPU temperature', status: 'unsupported', detail: 'Only readable through private SMC/HID interfaces.' },
-      { metric: 'Fan speed', status: 'unsupported', detail: st.model && /MacBook Air/i.test(st.model) ? 'This Mac model has no fan; fan speeds on other Macs need the private SMC interface.' : 'Only readable through the private SMC interface.' },
+      { metric: 'Thermal pressure', status: this.fast.thermal === null ? 'unavailable' : 'available', detail: 'com.apple.system.thermalpressurelevel (public macOS notification)' },
       { metric: 'GPU utilisation', status: this.fast.gpu.utilization === null ? 'unavailable' : 'available', detail: 'IOAccelerator performance statistics' },
       { metric: 'Memory pressure', status: this.fast.pressure ? 'available' : 'unavailable', detail: 'kern.memorystatus_vm_pressure_level' },
       { metric: 'Battery health', status: !b ? 'unsupported' : p ? 'available' : 'unavailable', detail: b ? 'system_profiler (Apple’s own maximum-capacity figure)' : 'No battery' },
@@ -269,7 +312,7 @@ export class SystemMonitor {
       gpu: { model: st.gpuModel, cores: st.gpuCores, utilization: this.fast.gpu.utilization, memoryInUse: this.fast.gpu.memoryInUse },
       battery: { present: !!b, percent: b?.percent ?? null, state, source: snap.power.source, timeRemainingMin: b?.timeRemaining ?? null, cycleCount: p?.cycleCount ?? null, maxCapacityPct: p?.maxCapacityPct ?? null, condition: p?.condition ?? null },
       storage: { mount: storage?.mount ?? null, total: storage?.total ?? null, used: storage?.used ?? null, available: storage?.available ?? null, readSec: this.fast.disk?.r ?? null, writeSec: this.fast.disk?.w ?? null },
-      thermal: { state: this.slow.therm?.state ?? null, detail: this.slow.therm?.detail ?? null },
+      thermal: this.thermalDetail(st),
       network: { online: snap.network.online, iface: snap.network.iface, type: iface ? (iface.type === 'wireless' ? 'Wi-Fi' : iface.type === 'wired' ? 'Ethernet' : iface.type) : null, ssid: snap.network.ssid, rxSec: snap.network.rxSec, txSec: snap.network.txSec },
       processes: { byCpu: this.procs.byCpu, byMemory: this.procs.byMemory, at: this.procs.at ? new Date(this.procs.at).toISOString() : null },
       availability,

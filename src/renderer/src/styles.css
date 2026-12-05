@@ -101,8 +101,9 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background: rgba(2, 5, 9, var(--bg-alpha));
-  transition: background-color 0.4s ease;
+  /* Painted once (on html): stacking the same translucent colour on html, body, #root and the
+     backdrop made "transparent" panels nearly opaque. */
+  background: transparent;
   color: var(--color-ink);
   font-family: var(--font-ui);
   font-size: 15px;
@@ -111,14 +112,17 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Lab backdrop: blueprint grid, radial vignette, faint scanlines */
+html {
+  background: rgba(2, 5, 9, var(--bg-alpha));
+  transition: background-color 0.4s ease;
+}
+/* Lab backdrop: blueprint grid, radial vignette (fades with transparency), faint scanlines */
 .backdrop {
   background:
     radial-gradient(ellipse 60% 55% at 50% 42%, rgba(var(--accent-rgb), 0.08), transparent 70%),
-    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.75) 100%),
+    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, calc(0.75 * var(--bg-alpha))) 100%),
     linear-gradient(rgba(var(--accent-rgb), var(--grid-alpha)) 1px, transparent 1px) 0 0 / 44px 44px,
-    linear-gradient(90deg, rgba(var(--accent-rgb), var(--grid-alpha)) 1px, transparent 1px) 0 0 / 44px 44px,
-    rgba(2, 5, 9, var(--bg-alpha));
+    linear-gradient(90deg, rgba(var(--accent-rgb), var(--grid-alpha)) 1px, transparent 1px) 0 0 / 44px 44px;
 }
 .backdrop::after {
   content: '';
@@ -178,6 +182,7 @@ body,
 :root[data-interface='crystal'] body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
+:root[data-interface='veil'] .backdrop::after,
 :root[data-interface='glass'] .backdrop::after,
 :root[data-interface='crystal'] .backdrop::after {
   display: none;
@@ -776,4 +781,9 @@ select.hud-input option {
   border-color: rgba(var(--accent-rgb), 0.45);
   color: var(--accent);
   box-shadow: 0 0 12px -4px rgba(var(--accent-rgb), calc(0.6 * var(--glow)));
+}
+
+/* 3D Memory Universe: replaces the HUD while open; the window background (and Transparent Mode) shows behind. */
+.memory-universe {
+  background: radial-gradient(ellipse 70% 60% at 45% 50%, rgba(var(--accent-rgb), 0.06), transparent 70%);
 }

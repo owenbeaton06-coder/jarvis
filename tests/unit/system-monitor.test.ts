@@ -1,7 +1,7 @@
 // System Intelligence: parsers against real macOS command output (captured on an M4 MacBook Air),
 // alert logic, and the monitor's availability reporting.
 import { describe, expect, it } from 'vitest'
-import { evaluateAlerts, parseGpu, parsePowerProfile, parsePressure, parseSwap, parseTherm, parseVmStat, type AlertState, type SystemSample } from '../../src/shared/system'
+import { evaluateAlerts, parseBatteryTemp, parseThermalPressure, toUnit, parseGpu, parsePowerProfile, parsePressure, parseSwap, parseTherm, parseVmStat, type AlertState, type SystemSample } from '../../src/shared/system'
 import { DEFAULT_SETTINGS } from '../../src/main/db/repos/settings'
 
 const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
@@ -51,9 +51,32 @@ describe('macOS metric parsers', () => {
   })
 })
 
+describe('thermal', () => {
+  it('reads thermal pressure, battery temperature where reported, and converts units', () => {
+    expect(parseThermalPressure('com.apple.system.thermalpressurelevel 0\n')).toBe(0)
+    expect(parseThermalPressure('com.apple.system.thermalpressurelevel 2')).toBe(2)
+    expect(parseThermalPressure('')).toBeNull()
+    expect(parseBatteryTemp('    "Temperature" = 3012\n')).toBe(30.1)
+    expect(parseBatteryTemp('"AverageBattSkinTemp" = 0')).toBeNull() // M4 Air: no battery temperature
+    expect(toUnit(30.1, 'C')).toBe(30.1)
+    expect(toUnit(30, 'F')).toBe(86)
+  })
+  it('alerts on thermal pressure at the configured level', () => {
+    const cfg = DEFAULT_SETTINGS.monitor.alerts
+    const st: AlertState = { cpuSince: null, memSince: null, fired: {} }
+    const at = (t: number, thermal: number) => evaluateAlerts({ t, cpu: 10, mem: 10, gpu: null, rx: 0, tx: 0, diskR: null, diskW: null, battery: null, thermal }, { pressure: 'normal', storageFree: null }, cfg, st).map((a) => a.key)
+    expect(at(0, 1)).toEqual([]) // moderate: below the default "heavy"
+    expect(at(1, 2)).toEqual(['thermal'])
+    expect(at(2, 3)).toEqual([])
+    expect(at(3, 0)).toEqual([])
+    expect(at(4, 2)).toEqual(['thermal'])
+    expect(evaluateAlerts({ t: 0, cpu: 0, mem: 0, gpu: null, rx: 0, tx: 0, diskR: null, diskW: null, battery: null, thermal: 4 }, { pressure: 'normal', storageFree: null }, { ...cfg, thermal: 'off' }, { cpuSince: null, memSince: null, fired: {} })).toEqual([])
+  })
+})
+
 describe('resource alerts', () => {
   const cfg = DEFAULT_SETTINGS.monitor.alerts
-  const sample = (t: number, cpu: number, mem = 50): SystemSample => ({ t, cpu, mem, gpu: null, rx: 0, tx: 0, diskR: null, diskW: null, battery: null })
+  const sample = (t: number, cpu: number, mem = 50): SystemSample => ({ t, cpu, mem, gpu: null, rx: 0, tx: 0, diskR: null, diskW: null, battery: null, thermal: null })
   it('fires only after the threshold is sustained, once per episode, and re-arms after recovery', () => {
     const st: AlertState = { cpuSince: null, memSince: null, fired: {} }
     const run = (t: number, cpu: number) => evaluateAlerts(sample(t * 1000, cpu), { pressure: 'normal', storageFree: 100 * 1024 ** 3 }, cfg, st).map((a) => a.key)
@@ -98,7 +121,11 @@ describe('SystemMonitor on this machine', () => {
     expect(d.storage.total).toBeGreaterThan(0)
     expect(d.storage.available!).toBeGreaterThan(0)
     expect(d.storage.available!).toBeLessThanOrEqual(d.storage.total! - d.storage.used!) // APFS: free space is what the file system reports, never total − used
-    for (const metric of ['CPU temperature', 'GPU temperature', 'Fan speed', 'CPU frequency']) expect(d.availability.find((x) => x.metric === metric)?.status).toBe('unsupported')
+    expect(d.availability.find((x) => x.metric === 'CPU frequency')?.status).toBe('unsupported')
+    // Temperatures: real values only; CPU/GPU/SSD are never invented.
+    for (const name of ['CPU', 'GPU', 'SSD']) expect(d.thermal.sensors.find((x) => x.name === name)).toMatchObject({ celsius: null, status: 'unsupported' })
+    expect(d.thermal.pressure).not.toBeNull() // public thermal pressure is readable on macOS
+    expect(b!.thermal).toBeGreaterThanOrEqual(0)
     expect(d.monitor.sampleWallMs).not.toBeNull()
     expect(d.processes.byCpu.length).toBeGreaterThan(0)
     expect(d.processes.byMemory[0].memBytes).toBeGreaterThan(0)

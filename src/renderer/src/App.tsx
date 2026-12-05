@@ -18,6 +18,7 @@ import { BRANCH_IDS, type BranchId } from '@shared/branches'
 import { FinanceOverlay, openFinance } from './finance/FinanceCard'
 import { AutomationTile, FinanceTile, SystemTile, openSystem } from './home/HomeTiles'
 import { CenterView } from './home/CenterView'
+import { MemoryUniverse } from './memory/MemoryUniverse'
 import { VisionPanel } from './panels/VisionPanel'
 import { VisualWorkspace } from './visual/VisualWorkspace'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
@@ -35,6 +36,7 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const mode = settings?.mode ?? 'standby'
   const centerView = useStore((s) => s.centerView)
+  const memoryUniverse = useStore((s) => s.memoryUniverse)
 
   // boot
   useEffect(() => {
@@ -96,6 +98,7 @@ export function App() {
         else if (e.target === 'workspace:finance' || e.target === 'view:finance') openFinance(e.tab)
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
+        else if (e.target === 'memory-universe') useStore.setState({ memoryUniverse: true, workspace: null, universeQuery: e.tab ?? null })
         else if (e.target === 'workspace:branches') useStore.setState({ workspace: 'branches', ...(e.tab && (BRANCH_IDS as readonly string[]).includes(e.tab) ? { workspaceBranch: e.tab as BranchId } : {}) })
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
         else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
@@ -128,6 +131,7 @@ export function App() {
       }
       if (e.key === 'Escape') {
         const st = useStore.getState()
+        if (st.memoryUniverse) return // the Memory Universe handles Esc itself (detail panel first)
         if (st.visualSession) void call('visual.close')
         else if (st.visionOpen) useStore.setState({ visionOpen: false })
         else if (st.workspace) useStore.setState({ workspace: null })
@@ -212,6 +216,10 @@ export function App() {
       onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
       onDrop={onDrop}
     >
+      {memoryUniverse ? (
+        <MemoryUniverse />
+      ) : (
+        <>
       <TopBar />
       <AnimatePresence mode="wait">
         <motion.main
@@ -228,6 +236,8 @@ export function App() {
           </aside>
         </motion.main>
       </AnimatePresence>
+        </>
+      )}
       {dragging && (
         <div className="pointer-events-none fixed inset-3 z-30 flex items-center justify-center rounded border-2 border-dashed border-accent bg-black/50">
           <span className="font-display tracking-[0.3em] text-accent uppercase">Drop to attach to Comms</span>

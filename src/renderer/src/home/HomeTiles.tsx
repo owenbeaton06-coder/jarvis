@@ -45,7 +45,7 @@ export function SystemTile() {
       clearInterval(t)
     }
   }, [])
-  const warn = d && (d.memory.pressure === 'warning' || d.thermal.state === 'warning' || (d.storage.available !== null && d.storage.available < 10 * 1024 ** 3))
+  const warn = d && (d.memory.pressure === 'warning' || (d.thermal.pressure !== null && d.thermal.pressure !== 'nominal') || (d.storage.available !== null && d.storage.available < 10 * 1024 ** 3))
   const bad = d?.memory.pressure === 'critical'
   return (
     <Tile icon={<Cpu size={13} />} title="System Intelligence" status={paused ? 'Paused' : !d ? '…' : bad ? 'Critical' : warn ? 'Check' : 'Normal'} tone={paused ? 'off' : bad ? 'bad' : warn ? 'warn' : 'ok'} onClick={openSystem}>
@@ -54,7 +54,7 @@ export function SystemTile() {
           <span className="truncate">Pressure {d.memory.pressure ?? '—'}</span>
           <span className="truncate">GPU {d.gpu.utilization ?? '—'}%</span>
           <span className="truncate">{d.storage.available !== null ? `${fmtBytes(d.storage.available)} free` : 'storage —'}</span>
-          <span className="truncate">Thermal {d.thermal.state ?? '—'}</span>
+          <span className="truncate">Thermal {d.thermal.pressure ?? '—'}</span>
         </div>
       ) : (
         'Reading…'

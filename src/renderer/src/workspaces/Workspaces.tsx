@@ -2,7 +2,7 @@
 // focused on the conversation: Timeline, Projects, Profile, Knowledge graph and Second Brain.
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Atom, BookOpenText, BrainCircuit, Cpu, Wallet, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
+import { Atom, BookOpenText, BrainCircuit, Cpu, GitBranch, Wallet, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
 import { useStore, type WorkspaceId } from '../state/store'
 import { Timeline } from './Timeline'
 import { ProjectsWorkspace } from './ProjectsWorkspace'
@@ -14,9 +14,11 @@ import { SystemWorkspace } from './SystemWorkspace'
 import { VisualGallery } from '../visual/Gallery'
 import { Intelligence } from './Intelligence'
 import { Finance } from '../finance/Finance'
+import { BranchesWorkspace } from '../branches/Branches'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'intelligence', label: 'Intelligence', icon: <BrainCircuit size={15} /> },
+  { id: 'branches', label: 'Branches', icon: <GitBranch size={15} /> },
   { id: 'finance', label: 'Finance', icon: <Wallet size={15} /> },
   { id: 'visual', label: 'Visual', icon: <Atom size={15} /> },
   { id: 'timeline', label: 'Timeline', icon: <History size={15} /> },
@@ -58,6 +60,7 @@ export function Workspaces() {
           {ws === 'visual' && <VisualGallery />}
           {ws === 'intelligence' && <Intelligence />}
           {ws === 'finance' && <Finance />}
+          {ws === 'branches' && <BranchesWorkspace />}
         </div>
       </motion.div>
     </div>

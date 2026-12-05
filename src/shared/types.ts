@@ -400,6 +400,8 @@ export interface ActivityEntry {
   status: 'ok' | 'error' | 'denied' | 'pending'
   approvedBy: 'auto' | 'user' | null
   result: string | null
+  /** How long the tool itself ran (excludes waiting for approval); null for older entries. */
+  durationMs: number | null
   createdAt: string
 }
 
@@ -570,7 +572,7 @@ export type MainEvent =
   | { type: 'visual-session'; session: import('./visual/doc').VisualSession | null }
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
-  | { type: 'navigate'; target: 'workspace:system' | 'workspace:finance' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar' }
+  | { type: 'navigate'; target: 'home' | 'workspace:system' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -579,7 +581,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }
@@ -885,10 +887,13 @@ export type SystemControl =
   | { kind: 'focus'; name: string }
 
 // ---- Ambient desktop: Transparent Mode, companion, Desktop Awareness ----
-export type InterfaceMode = 'standard' | 'glass' | 'crystal'
+/** Transparent Mode levels: standard = off; veil = Subtle, glass = Balanced, crystal = High. */
+export type InterfaceMode = 'standard' | 'veil' | 'glass' | 'crystal'
 export type Surface = 'orb' | 'command' | 'conversation' | 'settings' | 'notifications' | 'tools'
 export interface TransparencySettings {
   mode: InterfaceMode
+  /** The level Transparent Mode returns to when switched on from the top bar. */
+  level: Exclude<InterfaceMode, 'standard'>
   /** Background opacity per surface, 0.1–1, applied on top of the mode. */
   opacity: Record<Surface, number>
   /** Native macOS blur behind the windows (vibrancy) on/off, and in-window blur radius in px (0–40). */

@@ -10,6 +10,7 @@ import type { MainEvent } from '../../src/shared/types'
 import { MemoryService } from '../../src/main/memory/service'
 import { MacSystemController } from '../../src/main/system/controller'
 import { PermissionManager } from '../../src/main/system/permissions'
+import { FinanceService } from '../../src/main/finance/service'
 
 export const testCipher: Cipher = {
   isAvailable: () => true,
@@ -30,6 +31,7 @@ export function harness() {
   const openExternal = async (u: string) => void opened.push(u)
   const mac = new MacSystemController(native, openExternal)
   const permissions = new PermissionManager({ native, mediaStatus: () => 'not-determined', askMedia: async () => false, axTrusted: () => false, pingSystemEvents: async () => undefined, openExternal })
+  const finance = new FinanceService(repos.db)
   const registry = new ToolRegistry(
     {
       repos,
@@ -44,9 +46,10 @@ export function harness() {
       homeDir: dir,
       memory,
       mac,
-      permissions
+      permissions,
+      finance
     },
     approvals
   ).register(...ALL_TOOLS)
-  return { dir, repos, vault, events, emit, approvals, registry, opened, memory }
+  return { dir, repos, vault, events, emit, approvals, registry, opened, memory, finance }
 }

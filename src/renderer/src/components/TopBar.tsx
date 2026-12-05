@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Wallet, Wifi, WifiOff } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
-import { openSettings, openWorkspace, setMode, useStore } from '../state/store'
+import { openSettings, openWorkspace, setMode, updateSettings, useStore } from '../state/store'
+import { TRANSPARENCY_LEVELS } from '@shared/appearance'
 import { providerChip, serviceChip } from '../lib/status'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'off' | 'busy'
@@ -58,13 +59,16 @@ export function TopBar() {
         <span className="hidden truncate text-[10.5px] tracking-[0.18em] text-faint uppercase 2xl:inline">Just A Rather Very Intelligent System</span>
       </div>
 
-      <nav className="seg no-drag" aria-label="Operating mode">
-        {MODES.map((m) => (
-          <button key={m.id} data-active={settings?.mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
-            {m.label}
-          </button>
-        ))}
-      </nav>
+      <div className="flex items-center gap-2">
+        <nav className="seg no-drag" aria-label="Operating mode">
+          {MODES.map((m) => (
+            <button key={m.id} data-active={settings?.mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </nav>
+        <TransparentToggle />
+      </div>
 
       <div className="flex min-w-0 items-center justify-end gap-1.5">
         <Chip shrink icon={<Brain size={12} />} label={ai.label} tone={ai.tone} title={ai.title} onClick={() => openSettings('providers')} />
@@ -100,6 +104,59 @@ export function TopBar() {
         </button>
       </div>
     </header>
+  )
+}
+
+/** Transparent Mode: one click on/off (returns to the last level), and the level picker beside it. */
+function TransparentToggle() {
+  const t = useStore((s) => s.settings?.transparency)
+  const [open, setOpen] = useState(false)
+  if (!t) return null
+  const on = t.mode !== 'standard'
+  const level = t.level ?? 'glass'
+  const set = (patch: Partial<typeof t>) => void updateSettings({ transparency: { ...t, ...patch } })
+  const label = TRANSPARENCY_LEVELS.find((l) => l.id === (on ? t.mode : level))?.label ?? 'Balanced'
+  return (
+    <div className="no-drag relative flex">
+      <button
+        data-on={on}
+        aria-pressed={on}
+        onClick={() => set(on ? { mode: 'standard' } : { mode: level })}
+        className="transparent-toggle flex h-7 items-center gap-1.5 rounded-l-sm border border-white/15 px-2 font-display text-[9px] tracking-[0.16em] text-muted uppercase transition hover:text-accent"
+        aria-label="Transparent Mode"
+        title={on ? `Transparent Mode on (${label}). Click to turn off.` : `Turn on Transparent Mode (${label}). If macOS “Reduce transparency” is on, JARVIS stays opaque.`}
+      >
+        <Layers size={12} /> <span className="hidden 2xl:inline">Transparent</span>
+      </button>
+      <button onClick={() => setOpen((o) => !o)} className="flex h-7 items-center rounded-r-sm border border-l-0 border-white/15 px-1 text-muted hover:text-accent" aria-label="Transparency level" aria-expanded={open} title="Transparency level">
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div role="menu" className="hud-panel absolute top-8 left-0 z-50 w-40 p-1">
+            {TRANSPARENCY_LEVELS.map((l) => (
+              <button
+                key={l.id}
+                role="menuitemradio"
+                aria-checked={on && t.mode === l.id}
+                onClick={() => (set({ mode: l.id, level: l.id }), setOpen(false))}
+                className={`flex w-full items-center justify-between rounded-sm px-2 py-1 text-left text-[12.5px] ${on && t.mode === l.id ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}
+              >
+                {l.label}
+                {on && t.mode === l.id && <span className="text-[10px]">ON</span>}
+              </button>
+            ))}
+            <button onClick={() => (set({ mode: 'standard' }), setOpen(false))} className={`flex w-full rounded-sm px-2 py-1 text-left text-[12.5px] ${!on ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}>
+              Off
+            </button>
+            <button onClick={() => (setOpen(false), openSettings('appearance'))} className="mt-1 w-full border-t border-white/10 px-2 pt-1.5 text-left text-[11.5px] text-muted hover:text-accent">
+              Fine-tune…
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 

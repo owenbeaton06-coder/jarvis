@@ -132,3 +132,37 @@ export interface MonthSummary {
   transactions: number
   excludedOtherCurrency: number
 }
+
+/** A holding valued at its latest recorded quote (estimates; never a live price unless the quote says so). */
+export interface PortfolioHolding extends FinHolding {
+  account: string
+  quote: FinQuote | null
+  /** quantity × quote, in the quote's currency (minor units); null without a quote. */
+  value: number | null
+  valueCurrency: string
+  /** value in the display currency; null without a dated rate. */
+  valueDisplay: number | null
+  /** Average cost per unit (minor units). */
+  avgCost: number | null
+  /** Unrealised gain in the holding's currency; null without cost or quote. */
+  gain: number | null
+  gainPct: number | null
+  allocation: number | null
+  note: string | null
+}
+
+export interface Portfolio {
+  currency: string
+  holdings: PortfolioHolding[]
+  total: number
+  allocation: { assetClass: string; value: number; share: number }[]
+  unvalued: number
+  basis: 'estimated'
+}
+
+export interface FinReport {
+  currency: string
+  months: { month: string; income: number; expenses: number; net: number; transactions: number; budget: { limit: number; spent: number } | null; byCategory: MonthSummary['byCategory'] }[]
+  netWorth: { date: string; currency: string; assets: number; liabilities: number; net: number }[]
+  portfolio: Portfolio
+}

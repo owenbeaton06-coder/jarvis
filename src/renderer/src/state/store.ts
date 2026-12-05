@@ -33,7 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
 export type DeckTab = 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
@@ -113,6 +113,9 @@ interface State {
   account: AccountStatus | null
   workspace: WorkspaceId | null
   workspaceProject: number | null
+  /** Which branch the Branches workspace shows, and which Finance tab to open (deep links from the home screen). */
+  workspaceBranch: import('@shared/branches').BranchId
+  financeTab: string | null
   libraryProgress: { done: number; total: number } | null
   browserTick: number
   visionOpen: boolean
@@ -183,6 +186,8 @@ export const useStore = create<State>(() => ({
   account: null,
   workspace: null,
   workspaceProject: null,
+  workspaceBranch: 'brain',
+  financeTab: null,
   libraryProgress: null,
   browserTick: 0,
   visionOpen: false,

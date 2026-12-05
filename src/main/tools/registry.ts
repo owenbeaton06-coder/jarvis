@@ -275,17 +275,19 @@ export class ToolRegistry {
       approvedBy = 'user'
     }
 
+    let runStart = 0
     try {
       ctxExtra.onStart?.(tool)
+      runStart = Date.now()
       const out = await tool.run(input, ctx)
       const output: ToolOutput = typeof out === 'string' ? { text: out } : out
       // Tools with private output (e.g. email) must provide a content-free summary; never log their text.
-      repos.activity.finish(entry.id, 'ok', output.summary ?? (tool.logArgs ? 'completed' : output.text.slice(0, 500)), approvedBy)
+      repos.activity.finish(entry.id, 'ok', output.summary ?? (tool.logArgs ? 'completed' : output.text.slice(0, 500)), approvedBy, Date.now() - runStart)
       this.services.emit({ type: 'data-changed', entity: 'activity' })
       return { content: output.text, isError: false, status: 'ok', output }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      repos.activity.finish(entry.id, 'error', msg, approvedBy)
+      repos.activity.finish(entry.id, 'error', msg, approvedBy, runStart ? Date.now() - runStart : undefined)
       this.services.emit({ type: 'data-changed', entity: 'activity' })
       return { content: `Error: ${msg}`, isError: true, status: 'error' }
     }

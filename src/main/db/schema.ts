@@ -101,6 +101,7 @@ export const activity = sqliteTable('activity_log', {
   status: text('status', { enum: ['ok', 'error', 'denied', 'pending'] }).notNull(),
   approvedBy: text('approved_by', { enum: ['auto', 'user'] }),
   result: text('result'),
+  durationMs: integer('duration_ms'),
   createdAt: text('created_at').notNull()
 })
 

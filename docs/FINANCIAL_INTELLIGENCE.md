@@ -57,6 +57,17 @@ Tests: 16 (`tests/unit/finance.test.ts`: money/FX, CSV mapping and dedupe, recur
 ledger, imports, budgets, net worth, affordability). Full suite 364 passing. Packaged app: migration 9
 applied to the real database (15 tables, 20 categories), snapshot job scheduled.
 
+## Milestone 2 — home screen, reports, portfolio: **done** (2026-12-05)
+
+| Feature | State | Notes |
+| --- | --- | --- |
+| Home-screen Financial Intelligence card | done | Net worth, assets, available cash, investments, debts, month spending/income, 3-month trend, data-quality line (source + last balance update; "no bank sync connected"), quick links to Accounts / Investments / Transactions / Budget / Goals / Reports. Empty state says no data rather than showing numbers |
+| Reports tab | done | 6/12/24-month cash flow (income vs spending chart + totals), spending by category, budget performance per month, net-worth history, investment summary, CSV export |
+| Investments | done (manual prices) | Units, average cost, recorded price with date and source, market value, unrealised gain/loss, weight, allocation by asset class; US listings held in USD and only totalled with a recorded USD→CAD rate |
+| Transactions | done | Date range and income/expense filters with in/out totals |
+| Categories | done | Added "Savings" and "Investments" (money moved, not spent) |
+| Financial Intelligence branch | done | Health, connections (ledger, manual, CSV, snapshot job; bank and market data shown as not configured), activity and performance in Workspaces → Branches |
+
 ## Not built yet (later milestones)
 
 | Area | State | Needs |

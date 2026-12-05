@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: { theme: 'arc', accent: 'cyan', reduceMotion: false, intensity: 'medium', customAccent: '#3fe6ff' },
   transparency: {
     mode: 'standard',
+    level: 'glass',
     opacity: { orb: 0.7, command: 0.85, conversation: 0.85, settings: 0.95, notifications: 0.85, tools: 0.9 },
     nativeBlur: true,
     blur: 14,

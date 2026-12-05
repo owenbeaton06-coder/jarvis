@@ -105,3 +105,21 @@ Limitation: the website workspace saves memories without the conflict check (no 
 
 - Phase 4–5: Supabase project + server hosting (Fly.io config in `server/`), server Groq key.
 - Phase 6: a Notion internal integration token (notion.so/my-integrations) and sharing the chosen pages/databases with it.
+
+### Branches, the Brain and Transparent Mode — **done** (2026-12-05)
+
+| Component | State | Notes |
+| --- | --- | --- |
+| Branch registry (`src/shared/branches.ts`) | done | 8 branches (Brain, Financial Intelligence, Voice, Intelligence, Memory, Spatial, Automation, Integrations): id, description, responsibilities, tool groups/tools, dependencies, settings. Pure and shared (reusable by future Owen Corp apps). Every registered tool maps to exactly one branch (tested) |
+| Branch health (`src/main/brain/branches.ts`) | done | States ONLINE / IDLE / PROCESSING / DEGRADED / OFFLINE / NEEDS ATTENTION from the real services (AI provider status, voice/STT/TTS state, Tavily key, Google and Apple calendar access, job engine, finance ledger, camera permission and vision model). A branch is ONLINE only when its service has been verified; unverified = IDLE |
+| The Brain record (`brain_runs`, migration 10) | done | Every turn (chat, voice, background, diagnostics) records the branches planned (tool routing), the branches actually used (tool calls), tool counts, duration and outcome; interrupted turns are closed as cancelled on restart; live "processing" state comes from turns in progress |
+| Branch availability in planning | done | Planned branches that cannot work (Gmail not connected, no search key, camera denied) are flagged to the model for that request only (not stored) |
+| Measured performance | done | Per branch over 7 days: requests, average time, success and error rates from the activity log (tool run time now recorded, migration 10) and the Brain record; "not measured"/zero when there is no data |
+| UI | done | Home screen Branches panel (live states); Workspaces → Branches: overview, capabilities, activity, connections, settings (tool permissions, autonomy level), logs, performance |
+| Transparent Mode | done | Top-bar toggle beside the modes (remembers the level) with Subtle / Balanced / High; central tokens (`--panel-opacity`, `--panel-blur`, `--border-opacity`, `--glow-intensity`, `--background-opacity`, `--surface-depth`); animated switch, none with reduced motion; stays opaque under macOS Reduce transparency |
+
+Autonomy names map onto the existing levels: Recommend = 1, Approval required = 2, Authorized automation = 3 (4 adds follow-up jobs). Money movement, sending, deleting and operating apps are never automatic at any level.
+
+Verified live (packaged app, real Groq): "What is my net worth right now, and what's the weather in Toronto today?" → planned brain, finance, intelligence, memory, integrations; used finance (finance_overview) and intelligence (weather_get); reply said no accounts are recorded instead of inventing a figure. UI check (`--ui-check`) read the live CSS for each Transparent level (background alpha 1 → 0.63 → 0.40 → 0.07; borders 0.16 → 0.30) and restored the user's setting.
+
+Not in this step: the Brain still runs branches inside one model loop (parallel tool calls), not as separately scheduled sub-tasks with their own retries; voice timing (speech recognition latency) is not measured; Notion is shown as not configured.

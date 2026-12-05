@@ -1,3 +1,4 @@
+import type { TurnTrace } from '../brain/runs'
 import { randomUUID } from 'node:crypto'
 import type { AttachmentView, ChatMessageView, MainEvent, Settings, ToolCallView } from '@shared/types'
 import { toolLabel } from '@shared/toolLabels'
@@ -45,6 +46,12 @@ export interface OrchestratorDeps {
   toolFilter?: (name: string) => string | null
   /** Extra system instructions for this orchestrator (e.g. "you are running unattended"). */
   systemExtra?: string
+  /** The Brain's execution record: planned and used branches, tool outcomes, turn result. */
+  trace?: TurnTrace
+  /** Where turns from this orchestrator come from (chat, background, website…), for the record. */
+  origin?: string
+  /** Availability of the branches planned for this turn (e.g. "Gmail is not connected"), or null. */
+  branchNote?: (groups: ReadonlySet<string>) => string | null
 }
 
 export interface Attachments {
@@ -186,6 +193,12 @@ export class Orchestrator {
     const system = jarvisSystemPrompt(settings) + (this.d.systemExtra ? `\n\n${this.d.systemExtra}` : '')
     // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
     const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.() ?? [])
+    // The Brain's plan: the branches behind these groups. Their availability goes with this request
+    // only (not stored), so the model says "Gmail isn't connected" instead of trying and failing.
+    const runId = this.d.trace?.start({ conversationId, groups, origin: this.d.origin ?? (voice ? 'voice' : 'chat') })
+    let traceOutcome: { status: 'ok' | 'error' | 'cancelled'; error?: string } | null = null
+    const note = this.d.branchNote?.(groups)
+    if (note) turn[0] = { role: 'user', content: [...turn[0].content, { type: 'text', text: note }] }
     const toolset = () => {
       const available = this.d.registry.groups(settings.mode).map(asGroup).filter((g): g is ToolGroup => !!g)
       const missing = TOOL_GROUPS.filter((g) => available.includes(g) && !groups.has(g))
@@ -267,6 +280,7 @@ export class Orchestrator {
               const asked = ((c.input as { groups?: unknown }).groups ?? []) as string[]
               const added = asked.map(asGroup).filter((g): g is ToolGroup => !!g && !groups.has(g))
               added.forEach((g) => groups.add(g))
+              if (runId) this.d.trace?.groups(runId, added)
               tools = toolset()
               this.d.log?.(`turn c${conversationId}: load_tools ${asked.join(',')} → added ${added.join(',') || 'nothing'}`)
               return { type: 'tool_result' as const, toolUseId: c.id, content: added.length ? `Loaded ${added.join(', ')} tools. They are available now.` : 'Those tools are already loaded.', isError: false }
@@ -286,6 +300,7 @@ export class Orchestrator {
                   }
                 })
             tv.status = r.status === 'ok' ? 'ok' : r.status === 'denied' ? 'denied' : 'error'
+            if (runId) this.d.trace?.tool(runId, { name: c.name, category: this.d.registry.get(c.name)?.category, status: tv.status })
             this.d.log?.(`turn c${conversationId}: tool ${c.name} → ${r.status} in ${Date.now() - tStart} ms${r.isError ? ` (${r.content.slice(0, 160).replace(/\s+/g, ' ')})` : ''}`)
             tv.summary = r.output?.summary ?? (r.isError ? r.content.slice(0, 160) : undefined)
             if (r.output?.citations) for (const ct of r.output.citations) if (!view.citations!.some((x) => x.url === ct.url)) view.citations!.push(ct)
@@ -315,12 +330,16 @@ export class Orchestrator {
       emit({ type: 'activity-line', text: null })
       emit({ type: 'chat-done', conversationId, messageId, message: { ...view } })
       if (!speech) emit({ type: 'assistant-state', state: 'idle' })
+      traceOutcome = { status: 'ok' }
       this.afterTurn(conversationId, provider)
     } catch (err) {
       if (controller.signal.aborted) return
+      traceOutcome = { status: 'error', error: err instanceof Error ? err.message : String(err) }
       this.finishWithError(conversationId, messageId, err, speech)
     } finally {
       if (this.active?.controller === controller) this.active = null
+      // Anything else (an early return after cancellation) is a cancelled turn.
+      if (runId) this.d.trace?.end(runId, traceOutcome ?? { status: 'cancelled' })
     }
   }
 

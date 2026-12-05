@@ -37,6 +37,21 @@
   --glow: 1;
   --shadow: 1;
   --radius: 4px;
+  --border-opacity: 0.16;
+  --panel-opacity: 1;
+  --panel-blur: 14px;
+  --glow-intensity: 1;
+  --background-opacity: 1;
+  --surface-depth: 1;
+  /* Switching Transparent Mode fades surfaces instead of snapping (registered numbers interpolate). */
+  transition:
+    --bg-alpha 0.45s ease,
+    --alpha-tools 0.45s ease,
+    --alpha-conversation 0.45s ease,
+    --alpha-settings 0.45s ease,
+    --alpha-notifications 0.45s ease,
+    --alpha-command 0.45s ease,
+    --border-opacity 0.45s ease;
   --accent: #3fe6ff;
   --accent-rgb: 63, 230, 255;
   --accent-soft: rgba(63, 230, 255, 0.14);
@@ -121,11 +136,21 @@ body,
   -webkit-app-region: no-drag;
 }
 
+@property --bg-alpha { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --alpha-tools { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --alpha-conversation { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --alpha-settings { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --alpha-notifications { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --alpha-command { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --border-opacity { syntax: '<number>'; inherits: true; initial-value: 0.16; }
+:root[data-motion='reduced'] {
+  transition: none;
+}
 /* Glass HUD panel with corner brackets */
 .hud-panel {
   position: relative;
   background: linear-gradient(160deg, rgba(var(--panel-a-rgb), calc(var(--panel-a-a) * var(--surface-alpha))), rgba(var(--panel-b-rgb), calc(var(--panel-b-a) * var(--surface-alpha))));
-  border: 1px solid rgba(var(--mode-rgb), 0.16);
+  border: 1px solid rgba(var(--mode-rgb), var(--border-opacity));
   transition:
     border-color 0.6s ease,
     background 0.4s ease;
@@ -150,12 +175,6 @@ body,
   --surface-alpha: var(--alpha-command);
 }
 /* Glass and Crystal: borders a touch brighter and text lifted off whatever shows through. */
-:root[data-interface='glass'] .hud-panel {
-  border-color: rgba(var(--mode-rgb), 0.24);
-}
-:root[data-interface='crystal'] .hud-panel {
-  border-color: rgba(var(--mode-rgb), 0.3);
-}
 :root[data-interface='crystal'] body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
@@ -750,4 +769,11 @@ select.hud-input option {
   margin: 0.35em 0;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* Transparent Mode toggle in the top bar */
+.transparent-toggle[data-on='true'] {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--accent);
+  box-shadow: 0 0 12px -4px rgba(var(--accent-rgb), calc(0.6 * var(--glow)));
 }

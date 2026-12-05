@@ -1,0 +1,196 @@
+// Branches: the logical intelligence systems JARVIS is made of. A branch is not a separate AI model:
+// it is a set of tools (executed through the one tool registry, with its central permission rules),
+// the services those tools depend on, and a health check against those real services. The Brain
+// (the orchestrator) selects branches for each request and records which ones it actually used.
+//
+// This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
+// the same registry without depending on JARVIS's UI.
+
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations'] as const
+export type BranchId = (typeof BRANCH_IDS)[number]
+
+/** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
+ *  DEGRADED: partly working · OFFLINE: unavailable · NEEDS_ATTENTION: waiting for the user. */
+export type BranchState = 'online' | 'idle' | 'processing' | 'degraded' | 'offline' | 'attention'
+
+export type ConnectionState = 'connected' | 'available' | 'not-configured' | 'error' | 'off'
+export interface BranchConnection {
+  name: string
+  state: ConnectionState
+  detail: string
+  /** Where to fix or configure it (a Settings section id), when there is one. */
+  settings?: string
+}
+
+export interface BranchMeta {
+  id: BranchId
+  name: string
+  description: string
+  responsibilities: string[]
+  /** Tool categories (registry `category`) this branch executes through. */
+  groups: string[]
+  /** Individual tools assigned to this branch regardless of category. */
+  tools?: string[]
+  dependencies: string[]
+  /** Settings sections that configure this branch. */
+  settings: { label: string; section: string }[]
+}
+
+export const BRANCHES: Record<BranchId, BranchMeta> = {
+  brain: {
+    id: 'brain',
+    name: 'Brain',
+    description: 'The central orchestrator: interprets each request, selects branches and tools, checks permissions and combines the results into one answer.',
+    responsibilities: ['Request interpretation', 'Task planning', 'Branch selection', 'Tool selection', 'Multi-branch coordination', 'Context management', 'Execution oversight', 'Permission management', 'Result synthesis'],
+    groups: [],
+    tools: [],
+    dependencies: ['AI provider (reasoning model)', 'Tool registry and approvals', 'Memory (context)'],
+    settings: [
+      { label: 'AI provider and models', section: 'providers' },
+      { label: 'Tool permissions', section: 'system' }
+    ]
+  },
+  finance: {
+    id: 'finance',
+    name: 'Financial Intelligence',
+    description: 'Your accounts, transactions, budgets, goals, subscriptions, investments and forecasts. Recommendation-only: it never moves money.',
+    responsibilities: ['Account aggregation', 'Transaction categorisation', 'Budgeting', 'Investment tracking', 'Savings goals', 'Financial reporting', 'Financial insights'],
+    groups: ['finance'],
+    dependencies: ['Local finance ledger', 'Daily net-worth snapshot job', 'Bank / market-data providers (not connected)'],
+    settings: [{ label: 'Tool permissions', section: 'system' }]
+  },
+  voice: {
+    id: 'voice',
+    name: 'Voice Intelligence',
+    description: 'Wake word, speech recognition and spoken replies.',
+    responsibilities: ['Speech recognition', 'Voice input', 'Spoken responses', 'Audio processing', 'Voice interaction settings'],
+    groups: [],
+    dependencies: ['Microphone permission', 'On-device wake word and Whisper models', 'Speech engine (Fish Audio or macOS voice)'],
+    settings: [{ label: 'Voice', section: 'voice' }]
+  },
+  intelligence: {
+    id: 'intelligence',
+    name: 'Intelligence',
+    description: 'Web research, news, weather and reading pages, with sources.',
+    responsibilities: ['Web research', 'Information gathering', 'Source evaluation', 'Research summaries', 'External information processing'],
+    groups: ['information'],
+    dependencies: ['Tavily web search key', 'AI provider', 'Open-Meteo weather', 'RSS news feeds'],
+    settings: [{ label: 'Integrations (search key)', section: 'system' }]
+  },
+  memory: {
+    id: 'memory',
+    name: 'Memory',
+    description: 'What JARVIS knows about you and your work, with provenance, conflict review and history.',
+    responsibilities: ['Conversation history', 'Long-term context', 'Memory retrieval', 'Memory organisation', 'Contextual personalisation'],
+    groups: ['memory'],
+    dependencies: ['Local database', 'On-device embeddings', 'AI utility model (conflict checks, extraction)'],
+    settings: [{ label: 'Memory', section: 'memory' }]
+  },
+  spatial: {
+    id: 'spatial',
+    name: 'Spatial Intelligence',
+    description: 'Camera vision, screen understanding and interactive visual explanations (3D models, simulations, diagrams).',
+    responsibilities: ['Image analysis', 'Camera input (with permission)', 'Diagram generation', 'Visual explanations', 'Spatial reasoning', 'Visual data interpretation'],
+    groups: ['vision', 'visual'],
+    dependencies: ['Camera permission', 'Vision-capable model', 'Visual Intelligence Engine (on-device rendering)'],
+    settings: [{ label: 'Camera and screen awareness', section: 'companion' }]
+  },
+  automation: {
+    id: 'automation',
+    name: 'Automation',
+    description: 'Scheduled and background work on the durable job engine, plus your tasks, notes and projects.',
+    responsibilities: ['Scheduled tasks', 'Recurring workflows', 'Conditional automation', 'Multi-step execution', 'Background processing', 'Task monitoring'],
+    groups: ['productivity'],
+    tools: ['schedule_job', 'list_jobs', 'cancel_job'],
+    dependencies: ['Job engine (persistent state, retries, recovery)', 'AI utility model for background agents', 'Autonomy level'],
+    settings: [{ label: 'Tool permissions', section: 'system' }]
+  },
+  integrations: {
+    id: 'integrations',
+    name: 'Integrations',
+    description: 'Gmail, calendars, Safari, Mac apps and system controls, files, and future services such as Notion.',
+    responsibilities: ['Gmail', 'Calendar', 'Notion', 'Safari / browser workflows', 'Mac apps and settings', 'External APIs'],
+    groups: ['email', 'calendar', 'browser', 'desktop', 'system', 'accessibility', 'files'],
+    dependencies: ['Google account (OAuth)', 'Calendar and Reminders permission', 'Automation / Accessibility permissions', 'Notion token (not connected)'],
+    settings: [
+      { label: 'Google, calendars, permissions', section: 'system' }
+    ]
+  }
+}
+
+/** Which branch executes a tool (by explicit assignment, then by its registry category). */
+export function branchOfTool(name: string, category: string | undefined): BranchId {
+  for (const b of BRANCH_IDS) if (BRANCHES[b].tools?.includes(name)) return b
+  const cat = category ?? 'system'
+  for (const b of BRANCH_IDS) if (BRANCHES[b].groups.includes(cat)) return b
+  return 'brain'
+}
+
+/** Branches behind a set of tool groups (the Brain's plan for a request). */
+export function branchesForGroups(groups: Iterable<string>): BranchId[] {
+  const out = new Set<BranchId>()
+  for (const g of groups) for (const b of BRANCH_IDS) if (BRANCHES[b].groups.includes(g)) out.add(b)
+  return BRANCH_IDS.filter((b) => out.has(b))
+}
+
+export interface BranchSummary {
+  id: BranchId
+  name: string
+  description: string
+  state: BranchState
+  /** One line: what it is doing or why it is in this state. */
+  activity: string
+  lastActivity: string | null
+  connections: { ok: number; total: number }
+}
+
+export interface BranchPerformance {
+  /** Window the figures cover. */
+  since: string
+  requests: number
+  /** Only runs with a recorded duration count towards the average. */
+  avgMs: number | null
+  successRate: number | null
+  errorRate: number | null
+  /** Brain only: turns that used two or more branches. */
+  multiBranch?: number
+}
+
+export interface BranchEvent {
+  at: string
+  title: string
+  status: 'ok' | 'error' | 'denied' | 'pending' | 'running' | 'cancelled' | 'info'
+  detail: string | null
+  ms: number | null
+}
+
+export interface BranchCapability {
+  name: string
+  label: string
+  description: string
+  risk: 'safe' | 'confirm' | 'always-confirm'
+  mode: 'auto' | 'ask' | 'deny'
+}
+
+export interface BranchDetail extends BranchSummary {
+  responsibilities: string[]
+  dependencies: string[]
+  settings: { label: string; section: string }[]
+  capabilities: BranchCapability[]
+  connectionList: BranchConnection[]
+  activityLog: BranchEvent[]
+  logs: BranchEvent[]
+  /** null when this branch's work is not measured (e.g. voice runs in the renderer). */
+  performance: BranchPerformance | null
+  /** Facts specific to the branch (e.g. autonomy level, account count), label → value. */
+  facts: { label: string; value: string }[]
+}
+
+/** Derive the displayed state from health and current work; health always wins over "processing". */
+export function deriveState(health: { ok: boolean; degraded?: boolean; attention?: boolean; verified?: boolean }, busy: boolean): BranchState {
+  if (!health.ok) return 'offline'
+  if (health.attention) return 'attention'
+  if (health.degraded) return 'degraded'
+  if (busy) return 'processing'
+  return health.verified ? 'online' : 'idle'
+}

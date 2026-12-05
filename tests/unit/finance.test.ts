@@ -191,3 +191,50 @@ describe('finance tools', () => {
     for (const q of ['how much money do I have?', 'Can I afford a $1,500 purchase?', 'how much did I spend this month', 'find unusual transactions', 'what are my subscriptions']) expect(routeGroups(q, 'standby').has('finance'), q).toBe(true)
   })
 })
+
+describe('portfolio and reports (fixture data)', () => {
+  it('values holdings at recorded quotes, with average cost, unrealised gain and allocation; never guesses', () => {
+    const { finance: f } = harness()
+    const tfsa = f.ledger.createAccount({ name: 'Fixture TFSA', kind: 'tfsa', currency: 'CAD' })
+    const usd = f.ledger.createAccount({ name: 'Fixture US account', kind: 'investment', currency: 'USD' })
+    f.ledger.saveHolding({ accountId: tfsa.id, symbol: 'XEQT', exchange: 'TSX', assetClass: 'etf', quantityMicro: 10_000_000, cost: 30_000 }) // 10 units, $300 cost
+    f.ledger.saveHolding({ accountId: usd.id, symbol: 'FIXT', exchange: 'NASDAQ', assetClass: 'stock', quantityMicro: 2_500_000, cost: 25_000, currency: 'USD' }) // 2.5 units, US$250
+    f.ledger.saveHolding({ accountId: tfsa.id, symbol: 'NOQT', exchange: 'TSX', assetClass: 'stock', quantityMicro: 1_000_000, cost: 1_000 })
+    f.ledger.addQuote({ symbol: 'XEQT', exchange: 'TSX', price: 3_250, currency: 'CAD', asOf: '2026-12-01', source: 'manual', delayed: false })
+    f.ledger.addQuote({ symbol: 'FIXT', exchange: 'NASDAQ', price: 12_000, currency: 'USD', asOf: '2026-12-01', source: 'manual', delayed: false })
+    let p = f.portfolio()
+    const x = p.holdings.find((h) => h.symbol === 'XEQT')!
+    expect(x).toMatchObject({ value: 32_500, avgCost: 3_000, gain: 2_500, valueDisplay: 32_500 })
+    expect(x.gainPct).toBeCloseTo(2500 / 30000)
+    const us = p.holdings.find((h) => h.symbol === 'FIXT')!
+    expect(us.value).toBe(30_000) // US$300 in USD
+    expect(us.valueDisplay).toBeNull() // no USD→CAD rate recorded: not converted, not totalled
+    expect(us.note).toMatch(/no USD→CAD rate/)
+    expect(p.holdings.find((h) => h.symbol === 'NOQT')!.note).toBe('no price recorded')
+    expect(p.total).toBe(32_500)
+    expect(p.unvalued).toBe(2)
+    f.ledger.setRate('USD', 'CAD', 1_400_000, '2026-12-01', 'fixture')
+    p = f.portfolio()
+    expect(p.total).toBe(32_500 + 42_000)
+    expect(p.allocation.map((a) => a.assetClass)).toEqual(['stock', 'etf'])
+    expect(p.holdings.find((h) => h.symbol === 'FIXT')!.allocation).toBeCloseTo(42_000 / 74_500)
+  })
+
+  it('reports monthly cash flow and budget performance from stored transactions only', () => {
+    const { finance: f } = harness()
+    const a = f.ledger.createAccount({ name: 'Fixture Chequing', kind: 'chequing', balance: 500_000 })
+    const ym = new Date().toISOString().slice(0, 7)
+    f.addTransaction({ accountId: a.id, date: `${ym}-02`, amount: 300_000, description: 'FIXTURE PAYROLL' })
+    f.addTransaction({ accountId: a.id, date: `${ym}-03`, amount: -12_345, description: 'FIXTURE GROCER' })
+    const groceries = f.ledger.categories().find((c) => c.name === 'Groceries')!
+    f.ledger.setBudgetLine(ym, groceries.id, 10_000)
+    const r = f.report(3)
+    expect(r.months.map((x) => x.month).at(-1)).toBe(ym)
+    expect(r.months).toHaveLength(3)
+    const cur = r.months.at(-1)!
+    expect(cur).toMatchObject({ income: 300_000, expenses: 12_345, net: 287_655, transactions: 2 })
+    expect(r.months[0]).toMatchObject({ income: 0, expenses: 0, transactions: 0, budget: null })
+    expect(cur.budget?.limit).toBe(10_000)
+    expect(f.ledger.categories().some((c) => c.name === 'Savings' && c.kind === 'transfer')).toBe(true)
+  })
+})

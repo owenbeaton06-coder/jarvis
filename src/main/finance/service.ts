@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import type { Db } from '../db/client'
 import { Ledger, LedgerError } from './ledger'
-import { CASH_KINDS, INVESTMENT_KINDS, type FinAccount, type Figure, type FinTransaction, type ImportPreview, type MonthSummary, type NetWorth } from '@shared/finance/types'
+import { CASH_KINDS, INVESTMENT_KINDS, type FinAccount, type Figure, type FinTransaction, type ImportPreview, type MonthSummary, type NetWorth, type Portfolio, type FinReport } from '@shared/finance/types'
 import { convert, format, type Money } from '@shared/finance/money'
 import { dedupeKey, detectRecurring, detectUnusual, guessMapping, merchantKey, parseCsv, parseDate, type CsvMapping, type Recurring, type Tx, type Unusual } from '@shared/finance/analysis'
 import { parseAmount } from '@shared/finance/money'
@@ -349,6 +349,63 @@ export class FinanceService {
   }
 
   /** Daily net-worth snapshot (the history chart). */
+  /**
+   * Portfolio: each holding valued at its latest recorded quote (labelled with date and whether the
+   * quote is delayed/manual), average cost, unrealised gain, and allocation by value. Values are
+   * estimates; holdings without a quote (or whose quote/rate is missing) are listed but not valued.
+   */
+  portfolio(): Portfolio {
+    const ccy = this.displayCurrency()
+    const accounts = new Map(this.ledger.accounts(true).map((a) => [a.id, a]))
+    const rows = this.ledger.holdings().map((h) => {
+      const q = this.ledger.latestQuote(h.symbol, h.exchange)
+      const value = q ? Number((BigInt(q.price) * BigInt(h.quantityMicro) + 500_000n) / 1_000_000n) : null
+      const valueCcy = q?.currency ?? h.currency
+      const conv = value !== null ? this.toDisplay({ minor: value, currency: valueCcy }) : null
+      const avgCost = h.cost !== null && h.quantityMicro > 0 ? Math.round((h.cost * 1e6) / h.quantityMicro) : null
+      const gain = value !== null && h.cost !== null && valueCcy === h.currency ? value - h.cost : null
+      return {
+        ...h,
+        account: accounts.get(h.accountId)?.name ?? '',
+        quote: q,
+        value,
+        valueCurrency: valueCcy,
+        valueDisplay: conv?.minor ?? null,
+        avgCost,
+        gain,
+        gainPct: gain !== null && h.cost ? gain / h.cost : null,
+        note: !q ? 'no price recorded' : conv ? conv.rateNote : `no ${valueCcy}→${ccy} rate recorded`
+      }
+    })
+    const valued = rows.filter((r) => r.valueDisplay !== null)
+    const total = valued.reduce((t, r) => t + r.valueDisplay!, 0)
+    const byClass = new Map<string, number>()
+    for (const r of valued) byClass.set(r.assetClass, (byClass.get(r.assetClass) ?? 0) + r.valueDisplay!)
+    return {
+      currency: ccy,
+      holdings: rows.map((r) => ({ ...r, allocation: total && r.valueDisplay !== null ? r.valueDisplay / total : null })),
+      total,
+      allocation: [...byClass.entries()].map(([assetClass, value]) => ({ assetClass, value, share: total ? value / total : 0 })).sort((a, b) => b.value - a.value),
+      unvalued: rows.length - valued.length,
+      basis: 'estimated' as const
+    }
+  }
+
+  /** Report data for the last `months` months (oldest first): cash flow, budget performance, net worth. */
+  report(months = 12): FinReport {
+    const out: { month: string; income: number; expenses: number; net: number; transactions: number; budget: { limit: number; spent: number } | null; byCategory: MonthSummary['byCategory'] }[] = []
+    const now = new Date()
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
+      const ym = d.toISOString().slice(0, 7)
+      const ms = this.month(ym)
+      const b = this.budget(ym)
+      out.push({ month: ym, income: ms.income, expenses: ms.expenses, net: ms.net, transactions: ms.transactions, budget: b.length ? { limit: b.reduce((t, x) => t + x.limit, 0), spent: b.reduce((t, x) => t + x.spent, 0) } : null, byCategory: ms.byCategory })
+    }
+    const first = out[0].month + '-01'
+    return { currency: this.displayCurrency(), months: out, netWorth: this.ledger.snapshots(first), portfolio: this.portfolio() }
+  }
+
   snapshot(): void {
     const nw = this.netWorth()
     this.ledger.saveSnapshot(today(), nw.currency, nw.assets.amount, nw.liabilities.amount, nw.excluded.map((e) => e.name))

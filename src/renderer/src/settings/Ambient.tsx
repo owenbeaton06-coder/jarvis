@@ -1,5 +1,6 @@
 // Appearance (Transparent Mode and visual customization) and the Companion (floating orb, command
 // center, displays, smart hiding, Desktop Awareness). Every change applies immediately in every window.
+import { TRANSPARENCY_LEVELS } from '@shared/appearance'
 import { useEffect, useRef, useState } from 'react'
 import { Eye, Monitor, Plus, X } from 'lucide-react'
 import type { CompanionState, InterfaceMode, QuickActionId, Settings as S, SmartHideAction, Surface } from '@shared/types'
@@ -39,8 +40,8 @@ export function AppearanceSection({ s }: { s: S }) {
   return (
     <>
       <H sub="Changes apply immediately to the main window, the floating orb and the command center.">Appearance</H>
-      <Row label="Interface" hint="Standard is the classic opaque HUD. Glass shows your desktop through frosted panels. Crystal is almost clear, with outlines and shadows keeping text readable.">
-        <Seg<InterfaceMode> value={t.mode} options={[{ id: 'standard', label: 'Standard' }, { id: 'glass', label: 'Glass' }, { id: 'crystal', label: 'Crystal' }]} onChange={(v) => setT({ mode: v })} />
+      <Row label="Transparent Mode" hint="Off is the classic opaque HUD. Subtle lets a little of the desktop through; Balanced shows it through frosted panels; High is almost clear, with outlines and shadows keeping text readable. Also switchable from the top bar.">
+        <Seg<InterfaceMode> value={t.mode} options={[{ id: 'standard', label: 'Off' }, ...TRANSPARENCY_LEVELS]} onChange={(v) => setT(v === 'standard' ? { mode: v } : { mode: v, level: v })} />
       </Row>
       {env?.reduceTransparency && (
         <div className="mb-3 rounded-sm border border-amber/40 bg-amber/10 px-3 py-2 text-[13px] text-amber">

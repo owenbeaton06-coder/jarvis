@@ -3,16 +3,16 @@
 // (entered by you / reported / estimated) and date. Recommendation-only: nothing here moves money.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Download, FileUp, Plus, Trash2, X } from 'lucide-react'
-import type { AccountKind, FinAccount, FinCategory, FinGoal, FinHolding, FinTransaction, Figure, ImportPreview } from '@shared/finance/types'
+import type { AccountKind, FinAccount, FinCategory, FinGoal, FinReport, FinTransaction, Figure, ImportPreview, Portfolio } from '@shared/finance/types'
 import { format, parseAmount } from '@shared/finance/money'
 import { contributionFor, scenarios, yearly } from '@shared/finance/analysis'
 import { call, errText } from '../lib/rpc'
-import { toast } from '../state/store'
+import { toast, useStore } from '../state/store'
 import { WsHeader } from '../workspaces/Workspaces'
 import { BarList, LineChart, SERIES } from './charts'
 
 type Overview = Awaited<ReturnType<typeof window.jarvis.call<'finance.overview'>>>
-type Tab = 'overview' | 'accounts' | 'transactions' | 'budgets' | 'goals' | 'forecasts' | 'subscriptions' | 'investments' | 'activity'
+type Tab = 'overview' | 'accounts' | 'transactions' | 'budgets' | 'goals' | 'forecasts' | 'subscriptions' | 'investments' | 'reports' | 'activity'
 const TABS: [Tab, string][] = [
   ['overview', 'Overview'],
   ['accounts', 'Accounts'],
@@ -22,8 +22,10 @@ const TABS: [Tab, string][] = [
   ['forecasts', 'Forecasts'],
   ['subscriptions', 'Subscriptions'],
   ['investments', 'Investments'],
+  ['reports', 'Reports'],
   ['activity', 'Activity']
 ]
+const US = ['NYSE', 'NASDAQ']
 const KINDS: AccountKind[] = ['chequing', 'savings', 'credit_card', 'line_of_credit', 'loan', 'mortgage', 'investment', 'tfsa', 'rrsp', 'fhsa', 'resp', 'cash', 'other']
 const m = (minor: number, ccy = 'CAD') => format({ minor, currency: ccy })
 const toMinor = (s: string, ccy = 'CAD') => parseAmount(s, ccy)
@@ -39,7 +41,13 @@ const run = async <T,>(f: () => Promise<T>, ok?: string): Promise<T | null> => {
 }
 
 export function Finance() {
+  const requested = useStore((s) => s.financeTab)
   const [tab, setTab] = useState<Tab>('overview')
+  // Deep links from the home screen ("Budget", "Reports"…) open that tab.
+  useEffect(() => {
+    if (requested && TABS.some(([id]) => id === requested)) setTab(requested as Tab)
+    if (requested) useStore.setState({ financeTab: null })
+  }, [requested])
   const [ov, setOv] = useState<Overview | null>(null)
   const [tick, setTick] = useState(0)
   const refresh = () => setTick((t) => t + 1)
@@ -51,7 +59,7 @@ export function Finance() {
     <>
       <WsHeader
         title="Finance"
-        sub="Your money as JARVIS knows it, from what you enter and import. Recommendation-only: JARVIS never moves money, trades, pays or cancels anything. Bank connections, tax, documents and reports are later milestones."
+        sub="Your money as JARVIS knows it, from what you enter and import. Recommendation-only: JARVIS never moves money, trades, pays or cancels anything. Bank connections, tax and documents are later milestones."
       />
       <nav className="flex gap-1 overflow-x-auto border-b border-white/5 px-4 py-1.5 scroll-thin" role="tablist">
         {TABS.map(([id, label]) => (
@@ -61,7 +69,7 @@ export function Finance() {
         ))}
       </nav>
       <div className="min-h-0 flex-1 overflow-y-auto p-5 scroll-thin">
-        {!ov ? null : tab === 'overview' ? <OverviewTab ov={ov} go={setTab} /> : tab === 'accounts' ? <AccountsTab ov={ov} /> : tab === 'transactions' ? <TransactionsTab tick={tick} /> : tab === 'budgets' ? <BudgetsTab /> : tab === 'goals' ? <GoalsTab goals={ov.goals} /> : tab === 'forecasts' ? <ForecastsTab /> : tab === 'subscriptions' ? <SubscriptionsTab ov={ov} /> : tab === 'investments' ? <InvestmentsTab tick={tick} /> : <ActivityTab tick={tick} />}
+        {!ov ? null : tab === 'overview' ? <OverviewTab ov={ov} go={setTab} /> : tab === 'accounts' ? <AccountsTab ov={ov} /> : tab === 'transactions' ? <TransactionsTab tick={tick} /> : tab === 'budgets' ? <BudgetsTab /> : tab === 'goals' ? <GoalsTab goals={ov.goals} /> : tab === 'forecasts' ? <ForecastsTab /> : tab === 'subscriptions' ? <SubscriptionsTab ov={ov} /> : tab === 'investments' ? <InvestmentsTab tick={tick} /> : tab === 'reports' ? <ReportsTab tick={tick} /> : <ActivityTab tick={tick} />}
       </div>
     </>
   )
@@ -315,13 +323,16 @@ function TransactionsTab({ tick }: { tick: number }) {
   const [cats, setCats] = useState<FinCategory[]>([])
   const [q, setQ] = useState('')
   const [acct, setAcct] = useState<number | ''>('')
+  const [range, setRange] = useState({ from: '', to: '' })
+  const [flow, setFlow] = useState<'all' | 'in' | 'out'>('all')
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [draft, setDraft] = useState({ date: new Date().toISOString().slice(0, 10), description: '', amount: '', categoryId: '' as number | '' })
   useEffect(() => {
-    void call('finance.transactions', { q: q || undefined, accountId: acct || undefined, limit: 500 }).then(setTxs)
+    void call('finance.transactions', { q: q || undefined, accountId: acct || undefined, from: range.from || undefined, to: range.to || undefined, limit: 2000 }).then(setTxs)
     void call('finance.accounts').then(setAccounts)
     void call('finance.categories').then(setCats)
-  }, [tick, q, acct])
+  }, [tick, q, acct, range])
+  const shown = txs.filter((t) => (flow === 'in' ? t.amount > 0 : flow === 'out' ? t.amount < 0 : true))
   const names = useMemo(() => new Map(cats.map((c) => [c.id, c.name])), [cats])
   const acctNames = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
   const importFile = async (file: File) => {
@@ -353,6 +364,13 @@ function TransactionsTab({ tick }: { tick: number }) {
           ))}
         </select>
         <input className="hud-input !w-52" placeholder="Search descriptions…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="date" className="hud-input !w-36" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="From date" title="From" />
+        <input type="date" className="hud-input !w-36" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="To date" title="To" />
+        <select className="hud-input !w-28" value={flow} onChange={(e) => setFlow(e.target.value as typeof flow)} aria-label="Income or expenses">
+          <option value="all">In and out</option>
+          <option value="in">Income</option>
+          <option value="out">Expenses</option>
+        </select>
         <label className={`hud-btn flex cursor-pointer items-center gap-1.5 ${acct ? '' : 'opacity-50'}`} title={acct ? 'Import a CSV statement into this account' : 'Choose an account first'}>
           <FileUp size={12} /> Import CSV
           <input type="file" accept=".csv,text/csv" className="hidden" disabled={!acct} onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])} />
@@ -376,10 +394,16 @@ function TransactionsTab({ tick }: { tick: number }) {
           </button>
         </div>
       )}
-      {!txs.length && <p className="text-[13.5px] text-muted">No transactions{q ? ' match' : ' yet'}.</p>}
+      {!shown.length && <p className="text-[13.5px] text-muted">No transactions{q || range.from || range.to || flow !== 'all' ? ' match' : ' yet'}.</p>}
+      {shown.length > 0 && (
+        <p className="text-[12px] text-muted">
+          {shown.length} transaction(s) · in {m(shown.filter((t) => t.amount > 0).reduce((a, t) => a + (t.currency === 'CAD' ? t.amount : 0), 0))} · out {m(-shown.filter((t) => t.amount < 0).reduce((a, t) => a + (t.currency === 'CAD' ? t.amount : 0), 0))}
+          {shown.some((t) => t.currency !== 'CAD') ? ' (CAD only; other currencies not added)' : ''}
+        </p>
+      )}
       <table className="w-full text-[13px]">
         <tbody>
-          {txs.map((t) => (
+          {shown.map((t) => (
             <tr key={t.id} className="border-b border-white/5">
               <td className="data w-24 py-1 text-faint">{t.date}</td>
               <td className="py-1">
@@ -670,12 +694,12 @@ function SubscriptionsTab({ ov }: { ov: Overview }) {
 }
 
 function InvestmentsTab({ tick }: { tick: number }) {
-  const [holdings, setHoldings] = useState<FinHolding[]>([])
+  const [pf, setPf] = useState<Portfolio | null>(null)
   const [accounts, setAccounts] = useState<FinAccount[]>([])
-  const [h, setH] = useState({ accountId: '' as number | '', symbol: '', exchange: 'TSX', quantity: '', cost: '' })
+  const [h, setH] = useState({ accountId: '' as number | '', symbol: '', exchange: 'TSX', quantity: '', cost: '', assetClass: 'stock' as 'stock' | 'etf' | 'fund' | 'bond' | 'other' })
   const [q, setQ] = useState({ symbol: '', exchange: 'TSX', price: '', currency: 'CAD', asOf: new Date().toISOString().slice(0, 10) })
   useEffect(() => {
-    void call('finance.holdings').then(setHoldings)
+    void call('finance.portfolio').then(setPf)
     void call('finance.accounts').then((a) => setAccounts(a.filter((x) => ['investment', 'tfsa', 'rrsp', 'fhsa', 'resp'].includes(x.kind))))
   }, [tick])
   return (
@@ -699,8 +723,15 @@ function InvestmentsTab({ tick }: { tick: number }) {
                 <option key={x}>{x}</option>
               ))}
             </select>
+            <select className="hud-input !w-24" value={h.assetClass} onChange={(e) => setH({ ...h, assetClass: e.target.value as typeof h.assetClass })} aria-label="Asset class">
+              {(['stock', 'etf', 'fund', 'bond', 'other'] as const).map((x) => (
+                <option key={x} value={x}>
+                  {x.toUpperCase().length <= 3 ? x.toUpperCase() : x}
+                </option>
+              ))}
+            </select>
             <input className="hud-input !w-24" placeholder="Quantity" value={h.quantity} onChange={(e) => setH({ ...h, quantity: e.target.value })} />
-            <input className="hud-input !w-28" placeholder="Total cost" value={h.cost} onChange={(e) => setH({ ...h, cost: e.target.value })} />
+            <input className="hud-input !w-32" placeholder={`Total cost (${US.includes(h.exchange) ? 'USD' : 'CAD'})`} value={h.cost} onChange={(e) => setH({ ...h, cost: e.target.value })} />
             <button
               className="hud-btn primary"
               disabled={!h.accountId || !h.symbol || !h.quantity}
@@ -708,7 +739,7 @@ function InvestmentsTab({ tick }: { tick: number }) {
                 const qty = Number(h.quantity)
                 if (!(qty >= 0)) return toast('Quantity must be a number.', 'error')
                 try {
-                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: Math.round(qty * 1e6), cost: h.cost ? Math.abs(toMinor(h.cost)) : null }), 'Holding saved')
+                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: Math.round(qty * 1e6), cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), 'Holding saved')
                   setH({ ...h, symbol: '', quantity: '', cost: '' })
                 } catch (e) {
                   toast(errText(e), 'error')
@@ -719,18 +750,54 @@ function InvestmentsTab({ tick }: { tick: number }) {
             </button>
           </div>
         )}
-        {holdings.map((x) => (
-          <div key={x.id} className="flex items-center gap-2 border-b border-white/5 py-1 text-[13px]">
-            <span className="w-20 font-medium">{x.symbol}</span>
-            <span className="text-faint">{x.exchange}</span>
-            <span className="data flex-1">{(x.quantityMicro / 1e6).toLocaleString('en-CA')} units</span>
-            <span className="data text-muted">{x.cost !== null ? `cost ${m(x.cost, x.currency)}` : ''}</span>
-            <button className="text-muted hover:text-crimson" onClick={() => void run(() => call('finance.deleteHolding', x.id))}>
-              <Trash2 size={12} />
-            </button>
-          </div>
-        ))}
+        {pf && pf.holdings.length > 0 && (
+          <table className="w-full text-[12.5px]">
+            <thead className="text-left text-[11px] text-faint">
+              <tr>
+                <th className="py-1 font-normal">Holding</th>
+                <th className="font-normal">Units</th>
+                <th className="font-normal">Avg cost</th>
+                <th className="font-normal">Price (date · source)</th>
+                <th className="text-right font-normal">Market value</th>
+                <th className="text-right font-normal">Unrealised</th>
+                <th className="text-right font-normal">Weight</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {pf.holdings.map((x) => (
+                <tr key={x.id} className="border-t border-white/5">
+                  <td className="py-1">
+                    <span className="font-medium">{x.symbol}</span> <span className="text-faint">{x.exchange} · {x.account}</span>
+                  </td>
+                  <td className="data">{(x.quantityMicro / 1e6).toLocaleString('en-CA')}</td>
+                  <td className="data">{x.avgCost !== null ? m(x.avgCost, x.currency) : '—'}</td>
+                  <td className="text-muted">{x.quote ? `${m(x.quote.price, x.quote.currency)} · ${x.quote.asOf} · ${x.quote.source === 'entered by you' || x.quote.source === 'manual' ? 'entered by you' : `${x.quote.source}, ${x.quote.delayed ? 'delayed' : 'real-time'}`}` : 'no price recorded'}</td>
+                  <td className="data text-right">{x.value !== null ? m(x.value, x.valueCurrency) : '—'}</td>
+                  <td className={`data text-right ${x.gain === null ? '' : x.gain >= 0 ? 'text-ok' : 'text-crimson'}`}>{x.gain !== null ? `${x.gain >= 0 ? '+' : ''}${m(x.gain, x.currency)}${x.gainPct !== null ? ` (${(x.gainPct * 100).toFixed(1)}%)` : ''}` : '—'}</td>
+                  <td className="data text-right">{x.allocation !== null ? `${(x.allocation * 100).toFixed(1)}%` : '—'}</td>
+                  <td className="w-6 text-right">
+                    <button className="text-muted hover:text-crimson" title="Remove holding" onClick={() => void run(() => call('finance.deleteHolding', x.id))}>
+                      <Trash2 size={12} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {pf && pf.holdings.length > 0 && (
+          <p className="mt-2 text-[11.5px] text-faint">
+            Estimated total {m(pf.total, pf.currency)}
+            {pf.unvalued ? ` · ${pf.unvalued} holding(s) not valued (no price or exchange rate)` : ''}. Values use the prices you recorded; they are not live and not advice.
+          </p>
+        )}
       </Card>
+      {pf && pf.allocation.length > 0 && (
+        <Card title="Allocation (by estimated value)">
+          <BarList rows={pf.allocation.map((a) => ({ label: `${a.assetClass} · ${(a.share * 100).toFixed(1)}%`, value: a.value }))} format={(v) => m(v, pf.currency)} />
+        </Card>
+      )}
       <Card title="Record a price">
         <div className="flex flex-wrap gap-1.5">
           <input className="hud-input !w-24" placeholder="Symbol" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value.toUpperCase() })} />
@@ -810,6 +877,113 @@ function ActivityTab({ tick }: { tick: number }) {
           </span>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Reports from the stored ledger: cash flow, spending by category, budget performance, net worth and investments. */
+function ReportsTab({ tick }: { tick: number }) {
+  const [months, setMonths] = useState(12)
+  const [r, setR] = useState<FinReport | null>(null)
+  useEffect(() => void call('finance.report', months).then(setR, (e) => toast(errText(e), 'error')), [months, tick])
+  if (!r) return <p className="text-[13px] text-muted">Building report…</p>
+  const ccy = r.currency
+  const any = r.months.some((x) => x.transactions > 0)
+  const cats = new Map<string, number>()
+  for (const mo of r.months) for (const c of mo.byCategory) cats.set(c.name, (cats.get(c.name) ?? 0) + c.spent)
+  const totals = r.months.reduce((t, x) => ({ income: t.income + x.income, expenses: t.expenses + x.expenses }), { income: 0, expenses: 0 })
+  const exportCsv = () => {
+    const rows = [['month', 'income', 'expenses', 'net', 'transactions', 'budget_limit', 'budget_spent'], ...r.months.map((x) => [x.month, (x.income / 100).toFixed(2), (x.expenses / 100).toFixed(2), (x.net / 100).toFixed(2), String(x.transactions), x.budget ? (x.budget.limit / 100).toFixed(2) : '', x.budget ? (x.budget.spent / 100).toFixed(2) : ''])]
+    const url = URL.createObjectURL(new Blob([rows.map((row) => row.join(',')).join('\n')], { type: 'text/csv' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `jarvis-cashflow-${r.months[0].month}-to-${r.months.at(-1)!.month}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+  const monthX = (mo: string) => Date.parse(`${mo}-01T00:00:00Z`)
+  const fmtMonth = (x: number) => new Date(x).toISOString().slice(0, 7)
+  const fmtY = (y: number) => (Number.isFinite(y) ? m(Math.round(y)).replace(/\.\d\d$/, '') : '—')
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {[6, 12, 24].map((n) => (
+          <button key={n} className={`rounded-sm px-2 py-0.5 text-[12px] ${months === n ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`} onClick={() => setMonths(n)}>
+            {n} months
+          </button>
+        ))}
+        <button className="hud-btn ml-auto flex items-center gap-1" onClick={exportCsv} disabled={!any}>
+          <Download size={12} /> Export CSV
+        </button>
+      </div>
+      {!any ? (
+        <p className="text-[13.5px] text-muted">No transactions in this period yet, so there is nothing to report. Import a statement or add transactions first.</p>
+      ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Stat label={`Income · ${months} months`} f={{ amount: totals.income, currency: ccy, basis: 'mixed', asOf: null }} />
+            <Stat label={`Spending · ${months} months`} f={{ amount: totals.expenses, currency: ccy, basis: 'mixed', asOf: null }} />
+            <Stat label="Net cash flow" f={{ amount: totals.income - totals.expenses, currency: ccy, basis: 'mixed', asOf: null }} />
+          </div>
+          <Card title="Cash flow by month">
+            <LineChart
+              title={`Income and spending per month (${ccy})`}
+              series={[
+                { id: 'income', label: 'Income', color: SERIES[0], points: r.months.map((x) => ({ x: monthX(x.month), y: x.income })) },
+                { id: 'spending', label: 'Spending', color: SERIES[1], points: r.months.map((x) => ({ x: monthX(x.month), y: x.expenses })) }
+              ]}
+              formatX={fmtMonth}
+              formatY={fmtY}
+            />
+          </Card>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card title="Spending by category">
+              <BarList rows={[...cats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([label, value]) => ({ label, value }))} format={(v) => m(v)} />
+            </Card>
+            <Card title="Budget performance">
+              {r.months.some((x) => x.budget) ? (
+                <table className="w-full text-[12.5px]">
+                  <tbody>
+                    {r.months
+                      .filter((x) => x.budget)
+                      .map((x) => (
+                        <tr key={x.month} className="border-b border-white/5">
+                          <td className="py-1 text-muted">{x.month}</td>
+                          <td className="data text-right">
+                            {m(x.budget!.spent)} of {m(x.budget!.limit)}
+                          </td>
+                          <td className={`w-28 text-right text-[11.5px] ${x.budget!.spent > x.budget!.limit ? 'text-crimson' : 'text-ok'}`}>{x.budget!.spent > x.budget!.limit ? `over by ${m(x.budget!.spent - x.budget!.limit)}` : 'within budget'}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="text-[13px] text-muted">No budgets set in this period.</p>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card title="Net worth history">
+          {r.netWorth.length >= 2 ? (
+            <LineChart title={`Net worth (${ccy}), daily snapshots`} series={[{ id: 'nw', label: 'Net worth', color: SERIES[0], points: r.netWorth.map((h) => ({ x: Date.parse(h.date), y: h.net })) }]} formatX={(x) => new Date(x).toISOString().slice(0, 10)} formatY={fmtY} />
+          ) : (
+            <p className="text-[13px] text-muted">Needs at least two daily snapshots ({r.netWorth.length} so far).</p>
+          )}
+        </Card>
+        <Card title="Investments">
+          {r.portfolio.holdings.length ? (
+            <p className="text-[13px]">
+              {r.portfolio.holdings.length} holding(s), estimated {m(r.portfolio.total, r.portfolio.currency)} at the prices you recorded
+              {r.portfolio.unvalued ? `; ${r.portfolio.unvalued} not valued (no price or rate)` : ''}. Gains are unrealised and before tax.
+            </p>
+          ) : (
+            <p className="text-[13px] text-muted">No holdings recorded.</p>
+          )}
+        </Card>
+      </div>
+      <p className="text-[11.5px] text-faint">Figures come only from transactions and balances stored in JARVIS (entered, imported or confirmed by you). Other-currency transactions without a recorded rate are left out of the monthly totals.</p>
     </div>
   )
 }

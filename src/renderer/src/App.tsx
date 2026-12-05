@@ -13,6 +13,9 @@ import { BriefingPanel } from './panels/BriefingPanel'
 import { MailPanel } from './panels/MailPanel'
 import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
+import { BranchGrid } from './branches/Branches'
+import { BRANCH_IDS, type BranchId } from '@shared/branches'
+import { FinanceCard } from './finance/FinanceCard'
 import { VisionPanel } from './panels/VisionPanel'
 import { VisualWorkspace } from './visual/VisualWorkspace'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
@@ -86,7 +89,9 @@ export function App() {
       window.jarvis.on((e) => {
         if (e.type !== 'navigate') return
         if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
-        else if (e.target === 'workspace:finance') useStore.setState({ workspace: 'finance' })
+        else if (e.target === 'home') useStore.setState({ workspace: null })
+        else if (e.target === 'workspace:finance') useStore.setState({ workspace: 'finance', financeTab: e.tab ?? null })
+        else if (e.target === 'workspace:branches') useStore.setState({ workspace: 'branches', ...(e.tab && (BRANCH_IDS as readonly string[]).includes(e.tab) ? { workspaceBranch: e.tab as BranchId } : {}) })
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
         else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
         else if (e.target === 'settings:appearance') openSettings('appearance')
@@ -142,12 +147,15 @@ export function App() {
       <>
         <aside className="flex min-h-0 flex-col gap-3">
           <ClockWeather />
-          <Diagnostics />
+          <BranchGrid className="shrink-0" />
           <Agenda />
         </aside>
         <section className="flex min-h-0 flex-col gap-3">
           <CenterStage />
-          <IntelCentre className="h-[min(300px,32vh)] shrink-0" />
+          <div className="grid h-[min(320px,34vh)] shrink-0 grid-cols-[minmax(0,1fr)_minmax(260px,320px)] gap-3">
+            <IntelCentre className="min-h-0" />
+            <FinanceCard className="min-h-0" />
+          </div>
         </section>
       </>
     ),

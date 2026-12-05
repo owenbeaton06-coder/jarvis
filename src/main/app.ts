@@ -52,6 +52,9 @@ import { DesktopAwareness } from './desktop/awareness'
 import { VisualEngine } from './visual/engine'
 import { BACKGROUND_PREFIX } from './db/repos/conversations'
 import { JobEngine } from './jobs/engine'
+import { BrainRuns } from './brain/runs'
+import { BranchService } from './brain/branches'
+import { BRANCH_IDS } from '@shared/branches'
 import { FinanceService } from './finance/service'
 import { BACKGROUND_INSTRUCTIONS, backgroundToolFilter } from './jobs/background'
 import { hostname } from 'node:os'
@@ -119,6 +122,8 @@ export class JarvisApp {
   readonly visual: VisualEngine
   readonly jobs: JobEngine
   readonly finance: FinanceService
+  readonly brainRuns: BrainRuns
+  branches!: BranchService
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
   /** Shows (and focuses) the main window; set by index.ts. */
@@ -174,6 +179,7 @@ export class JarvisApp {
       remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
     })
     this.finance = new FinanceService(this.repos.db)
+    this.brainRuns = new BrainRuns(this.repos.db, () => this.emit({ type: 'data-changed', entity: 'branches' }))
     let jobsTimer: NodeJS.Timeout | null = null
     this.jobs = new JobEngine({
       repos: this.repos,
@@ -281,9 +287,27 @@ export class JarvisApp {
       memory: this.memory,
       alwaysGroups: () => [...(this.visionSession.active || this.settings.awareness.mode === 'screen' ? (['vision'] as const) : []), ...(this.visual.session ? (['visual'] as const) : [])],
       // What JARVIS can see of your context right now: the active app (if allowed) and the open lesson.
-      desktop: () => [this.awareness.context(), this.visual.context()].filter(Boolean).join('\n') || null
+      desktop: () => [this.awareness.context(), this.visual.context()].filter(Boolean).join('\n') || null,
+      // The Brain: record planned/used branches per turn, and tell the model which planned ones are unavailable.
+      trace: this.brainRuns,
+      branchNote: (groups) => this.branches?.noteFor(groups) ?? null
     })
     this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
+    this.branches = new BranchService({
+      runs: this.brainRuns,
+      repos: this.repos,
+      registry: this.registry,
+      settings: () => this.settings,
+      provider: () => this.providers.status(),
+      voice: () => ({ status: this.voiceStatus, services: this.voiceServices.status() }),
+      secretConfigured: (name) => !!this.vault.status().find((x) => x.name === name)?.configured,
+      google: () => ({ gmail: this.google.refreshStatus(), calendar: this.googleCalendar.refreshStatus() }),
+      apple: () => this.integrationStatus(),
+      jobs: () => this.jobs.status(),
+      finance: this.finance,
+      vision: () => this.vision.status(this.cameraPermission()),
+      camera: () => ({ permission: this.cameraPermission(), active: this.visionSession.active })
+    })
     this.intel = new IntelService({
       repos: this.repos,
       registry: this.registry,
@@ -353,6 +377,8 @@ export class JarvisApp {
         const today = new Date().toISOString().slice(0, 10)
         return { netWorth: f.netWorth(), month: f.month(), budget: f.budget(), recurring: f.recurring(), goals: L.goals(), history: L.snapshots(), unusual: f.unusual(31).map((u) => ({ ...u.tx, reason: u.reason })), today }
       },
+      'finance.portfolio': () => f.portfolio(),
+      'finance.report': (months?: number) => f.report(z.number().int().min(1).max(36).default(12).parse(months)),
       'finance.accounts': () => L.accounts(true),
       'finance.createAccount': (a: unknown) => w(() => L.createAccount(z.object({ name: z.string().min(1).max(80), kind, currency: z.string().length(3).optional(), institution: z.string().max(80).nullable().optional(), balance: minor.nullable().optional(), mask: z.string().max(20).nullable().optional() }).parse(a))),
       'finance.updateAccount': (id: number, p: unknown) => w(() => L.updateAccount(id, z.object({ name: z.string().min(1).max(80).optional(), kind: kind.optional(), archived: z.boolean().optional(), verified: z.boolean().optional() }).parse(p))),
@@ -376,7 +402,7 @@ export class JarvisApp {
       'finance.deleteGoal': (id: number) => w(() => L.deleteGoal(id)),
       'finance.setRecurring': (key: string, accountId: number, status: 'confirmed' | 'dismissed') => w(() => L.setRecurringStatus(key, accountId, z.enum(['confirmed', 'dismissed']).parse(status))),
       'finance.holdings': () => L.holdings(),
-      'finance.saveHolding': (h: unknown) => w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional() }).parse(h))),
+      'finance.saveHolding': (h: unknown) => w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional(), currency: z.string().length(3).optional() }).parse(h))),
       'finance.deleteHolding': (id: number) => w(() => L.deleteHolding(id)),
       'finance.addQuote': (q: unknown) => w(() => L.addQuote({ ...z.object({ symbol: z.string().min(1).max(15), exchange: z.string().max(10), price: minor.positive(), currency: z.string().length(3), asOf: day }).parse(q), source: 'entered by you', delayed: true })),
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
@@ -413,7 +439,10 @@ export class JarvisApp {
       log: this.log,
       memory: this.memory,
       toolFilter: (name) => backgroundToolFilter(this.registry.get(name), this.settings, this.settings.autonomy),
-      systemExtra: BACKGROUND_INSTRUCTIONS
+      systemExtra: BACKGROUND_INSTRUCTIONS,
+      trace: this.brainRuns,
+      origin: 'background',
+      branchNote: (groups) => this.branches?.noteFor(groups) ?? null
     })
     let conv = typeof job.payload.conversationId === 'number' ? job.payload.conversationId : null
     if (!conv || !this.repos.conversations.get(conv)) {
@@ -678,7 +707,10 @@ export class JarvisApp {
       speech: () => null,
       gate: () => this.providers.canSend(),
       log: this.log,
-      memory: this.memory
+      memory: this.memory,
+      trace: this.brainRuns,
+      origin: 'diagnostics',
+      branchNote: (groups) => this.branches?.noteFor(groups) ?? null
     })
     const conversationId = this.repos.conversations.create('Diagnostics: ask').id
     const t0 = Date.now()
@@ -696,6 +728,7 @@ export class JarvisApp {
       reply: final?.type === 'chat-done' ? final.message.text : null,
       citations: final?.type === 'chat-done' ? final.message.citations : [],
       tools: [...tools.values()],
+      brain: this.brainRuns.recent(1)[0] ?? null,
       retries: events.filter((e) => e.type === 'activity-line' && e.text && /retry/i.test(e.text)).map((e) => (e as { text: string }).text),
       memory: null as null | { extracted: { content: string; category: string; importance: number; status: string; temporary: boolean }[]; episode: { title: string; summary: string } | null; error?: string }
     }
@@ -1623,6 +1656,8 @@ export class JarvisApp {
       },
       'jobs.timeline': (limit) => this.repos.jobs.timeline(Math.min(500, limit ?? 100)),
       'jobs.status': () => this.jobs.status(),
+      'branches.list': () => this.branches.list(),
+      'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
       'jobs.approve': (id) => this.jobs.approve(id),
       'jobs.cancel': (id) => this.jobs.cancel(id),
       'jobs.runNow': (id) => this.jobs.runNow(id),

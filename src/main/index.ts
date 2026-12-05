@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonit
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { RPC_METHODS, type RpcMethod } from '@shared/api'
+import type { MainEvent } from '@shared/types'
 import { JarvisApp, resolvePaths } from './app'
 import { Companion } from './desktop/companion'
 
@@ -218,20 +219,11 @@ app.on('second-instance', (_e, argv) => {
     return
   }
   // `--open=finance` / `--open=system`: bring the main window forward on that section (used to check the UI).
-  const open = argv.find((a) => a.startsWith('--open='))?.slice('--open='.length)
-  if (open === 'finance' || open === 'system') {
-    showWindow()
-    jarvis?.emit({ type: 'navigate', target: `workspace:${open}` })
-    // Snapshot of the JARVIS window only (its own contents; no screen recording) for checking the layout.
-    setTimeout(() => {
-      const w = win
-      if (w && !w.isDestroyed()) void w.webContents.capturePage().then(async (img) => {
-        const { mkdirSync, writeFileSync } = await import('node:fs')
-        const dir = join(jarvis!.paths.dataDir, 'checks')
-        mkdirSync(dir, { recursive: true })
-        writeFileSync(join(dir, `open-${open}.png`), img.toPNG())
-      })
-    }, 2500)
+  // `--ui-check`: bring the main window forward and snapshot it (its own contents only; no screen
+  // recording) on the home screen, Branches, Finance and each Transparent Mode level, then restore the
+  // user's transparency setting. PNGs go to <data>/checks/ui-*.png.
+  if (argv.includes('--ui-check')) {
+    void uiCheck()
     return
   }
   if (argv.includes('--jobs-check')) {
@@ -498,4 +490,51 @@ async function visualCheck(): Promise<Record<string, unknown>> {
   j.visual.close()
   out.dir = dir
   return out
+}
+
+async function uiCheck(): Promise<void> {
+  const j = jarvis
+  if (!j) return
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  const dir = join(j.paths.dataDir, 'checks')
+  mkdirSync(dir, { recursive: true })
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  showWindow()
+  const snap = async (name: string) => {
+    await wait(1800)
+    const w = win
+    if (w && !w.isDestroyed()) writeFileSync(join(dir, `ui-${name}.png`), (await w.webContents.capturePage()).toPNG())
+  }
+  const go = (target: Extract<MainEvent, { type: 'navigate' }>['target'], tab?: string) => j.emit({ type: 'navigate', target, tab })
+  go('home')
+  await snap('home')
+  go('workspace:branches', 'brain')
+  await snap('branches-brain')
+  go('workspace:branches', 'finance')
+  await snap('branches-finance')
+  go('workspace:finance', 'reports')
+  await snap('finance-reports')
+  go('home')
+  const original = j.settings.transparency
+  const h = j.handlers()
+  // What the renderer actually applied (computed CSS on the live window), per level.
+  const readTokens = () =>
+    win!.webContents.executeJavaScript(
+      `(() => { const cs = getComputedStyle(document.documentElement); const p = document.querySelector('.hud-panel'); return { interface: document.documentElement.dataset.interface, bg: cs.getPropertyValue('--background-opacity').trim(), panel: cs.getPropertyValue('--panel-opacity').trim(), border: cs.getPropertyValue('--border-opacity').trim(), panelBackground: p ? getComputedStyle(p).backgroundImage.slice(0, 120) : null, bodyBackground: getComputedStyle(document.querySelector('.backdrop') || document.body).backgroundColor } })()`
+    ) as Promise<Record<string, string | null>>
+  const applied: Record<string, unknown> = { standard: await readTokens() }
+  const setT = (t: typeof original) => {
+    void h['settings.update']({ transparency: t })
+    j.emit({ type: 'data-changed', entity: 'settings' })
+  }
+  try {
+    for (const level of ['veil', 'glass', 'crystal'] as const) {
+      setT({ ...original, mode: level, level })
+      await snap(`transparent-${level}`)
+      applied[level] = await readTokens()
+    }
+  } finally {
+    setT(original)
+  }
+  j.writeResult('ui-check.json', { files: ['home', 'branches-brain', 'branches-finance', 'finance-reports', 'transparent-veil', 'transparent-glass', 'transparent-crystal'].map((n) => `ui-${n}.png`), restored: original.mode, applied, after: await readTokens() })
 }

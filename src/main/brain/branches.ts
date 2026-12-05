@@ -1,0 +1,353 @@
+// Branch registry service: health of each branch from the real services behind it, live work from
+// the Brain's run record, activity/logs/performance from the activity log and the job engine.
+// Nothing here is decorative: a branch is ONLINE only when its service has been verified working.
+import type { BranchConnection, BranchDetail, BranchEvent, BranchId, BranchPerformance, BranchSummary } from '@shared/branches'
+import { BRANCH_IDS, BRANCHES, branchOfTool, deriveState } from '@shared/branches'
+import { toolLabel } from '@shared/toolLabels'
+import type { CameraPermission, GoogleStatus, IntegrationStatus, ProviderStatus, ServiceStatus, Settings, VisionStatus, VoiceStatus } from '@shared/types'
+import type { Repos } from '../db'
+import type { FinanceService } from '../finance/service'
+import type { ToolRegistry } from '../tools/registry'
+import type { BrainRuns } from './runs'
+
+export interface BranchDeps {
+  runs: BrainRuns
+  repos: Repos
+  registry: ToolRegistry
+  settings: () => Settings
+  provider: () => ProviderStatus
+  voice: () => { status: VoiceStatus; services: { tts: ServiceStatus; stt: ServiceStatus } }
+  secretConfigured: (name: string) => boolean
+  google: () => { gmail: GoogleStatus; calendar: GoogleStatus }
+  apple: () => Promise<IntegrationStatus>
+  jobs: () => { running: number; paused: boolean; agentRunsToday: number; breakers: { kind: string; openUntil: string }[] }
+  finance: FinanceService
+  vision: () => Promise<VisionStatus>
+  camera: () => { permission: CameraPermission; active: boolean }
+}
+
+interface Health {
+  ok: boolean
+  degraded?: boolean
+  attention?: boolean
+  verified?: boolean
+  /** Why it is in this state (shown when not processing). */
+  why: string
+  connections: BranchConnection[]
+  facts?: { label: string; value: string }[]
+}
+
+const WEEK = 7 * 86400_000
+const APPLE_TTL = 5 * 60_000
+const LABEL = { connected: 'connected', available: 'available', 'not-configured': 'not configured', error: 'error', off: 'off' } as const
+
+export class BranchService {
+  private apple: { at: number; v: IntegrationStatus } | null = null
+
+  constructor(private d: BranchDeps) {}
+
+  /** Tool names executed by a branch. */
+  toolsOf(id: BranchId): string[] {
+    return this.d.registry
+      .info()
+      .filter((t) => branchOfTool(t.name, t.category) === id)
+      .map((t) => t.name)
+  }
+
+  async list(): Promise<BranchSummary[]> {
+    return Promise.all(BRANCH_IDS.map((id) => this.summary(id)))
+  }
+
+  async summary(id: BranchId): Promise<BranchSummary> {
+    const h = await this.health(id)
+    const busy = this.busy(id)
+    const m = BRANCHES[id]
+    return {
+      id,
+      name: m.name,
+      description: m.description,
+      state: deriveState(h, busy),
+      activity: busy && h.ok ? this.busyText(id) : h.why,
+      lastActivity: this.lastActivity(id),
+      connections: { ok: h.connections.filter((c) => c.state === 'connected' || c.state === 'available').length, total: h.connections.length }
+    }
+  }
+
+  async detail(id: BranchId): Promise<BranchDetail> {
+    const s = await this.summary(id)
+    const h = await this.health(id)
+    const m = BRANCHES[id]
+    const caps = this.d.registry
+      .info()
+      .filter((t) => branchOfTool(t.name, t.category) === id)
+      .map((t) => ({ name: t.name, label: toolLabel(t.name), description: t.description, risk: t.risk, mode: t.mode }))
+    return {
+      ...s,
+      responsibilities: m.responsibilities,
+      dependencies: m.dependencies,
+      settings: m.settings,
+      capabilities: caps,
+      connectionList: h.connections,
+      activityLog: this.events(id, false),
+      logs: this.events(id, true),
+      performance: this.performance(id),
+      facts: h.facts ?? []
+    }
+  }
+
+  /** A short note for the model about planned branches that cannot work right now (null when all fine). */
+  noteFor(groups: ReadonlySet<string>): string | null {
+    const notes: string[] = []
+    if (groups.has('email')) {
+      const g = this.d.google().gmail
+      if (!g.connected) notes.push('Gmail is not connected (the user can connect it in Settings → System); do not try email tools, say so.')
+    }
+    if (groups.has('information') && !this.d.secretConfigured('tavily')) notes.push('Web search is not configured (no Tavily key in Settings → System → Integrations); news and weather still work.')
+    if (groups.has('vision')) {
+      const v = this.d.camera()
+      if (v.permission === 'denied' || v.permission === 'restricted') notes.push('Camera access is denied in macOS privacy settings.')
+    }
+    return notes.length ? `[Branch status] ${notes.join(' ')}` : null
+  }
+
+  private busy(id: BranchId): boolean {
+    if (this.d.runs.busy().has(id)) return true
+    if (id === 'automation') return this.d.jobs().running > 0
+    if (id === 'voice') return ['capturing', 'transcribing', 'responding'].includes(this.d.voice().status.mode)
+    if (id === 'spatial') return this.d.camera().active
+    return false
+  }
+
+  private busyText(id: BranchId): string {
+    if (id === 'brain') {
+      const others = [...this.d.runs.busy()].filter((b) => b !== 'brain').map((b) => BRANCHES[b].name)
+      return others.length ? `Coordinating ${others.join(', ')}` : 'Reasoning'
+    }
+    if (id === 'automation' && this.d.jobs().running) return `${this.d.jobs().running} background job(s) running`
+    if (id === 'voice') return { capturing: 'Listening', transcribing: 'Transcribing', responding: 'Speaking' }[this.d.voice().status.mode as 'capturing'] ?? 'Working'
+    if (id === 'spatial' && this.d.camera().active) return 'Camera on'
+    return 'Working on the current request'
+  }
+
+  private lastActivity(id: BranchId): string | null {
+    const dates = [id === 'voice' ? this.d.runs.lastFrom('voice') : this.d.runs.lastUsed(id), id === 'brain' || id === 'voice' ? null : this.d.repos.activity.lastAt(this.toolsOf(id))]
+    if (id === 'automation') dates.push(this.d.repos.jobs.timeline(1)[0]?.at ?? null)
+    return dates.filter((x): x is string => !!x).sort().at(-1) ?? null
+  }
+
+  private performance(id: BranchId): BranchPerformance | null {
+    const since = new Date(Date.now() - WEEK).toISOString()
+    if (id === 'brain') return this.d.runs.performance(since)
+    // Voice: turns that came in by voice (speech recognition itself runs in the window and is not timed).
+    if (id === 'voice') return this.d.runs.performance(since, 'voice')
+    const st = this.d.repos.activity.stats(this.toolsOf(id), since)
+    const decided = st.ok + st.error
+    return { since, requests: st.requests, avgMs: st.avgMs, successRate: decided ? st.ok / decided : null, errorRate: decided ? st.error / decided : null }
+  }
+
+  private events(id: BranchId, errorsOnly: boolean): BranchEvent[] {
+    const out: BranchEvent[] = []
+    if (id === 'brain' || id === 'voice') {
+      for (const r of this.d.runs.recent(40, { errorsOnly })) {
+        if (id === 'voice' && r.origin !== 'voice') continue
+        const used = r.used.filter((b) => b !== 'brain').map((b) => BRANCHES[b].name)
+        out.push({ at: r.startedAt, title: `${r.origin === 'voice' ? 'Voice' : r.origin === 'background' ? 'Background' : r.origin === 'diagnostics' ? 'Diagnostic' : 'Chat'} request → ${used.length ? used.join(' + ') : 'Brain only'}`, status: r.status, detail: r.error ?? (r.tools ? `${r.tools} tool call(s)${r.toolErrors ? `, ${r.toolErrors} failed` : ''}` : null), ms: r.ms })
+      }
+    } else {
+      for (const a of this.d.repos.activity.forTools(this.toolsOf(id), { limit: 40, errorsOnly })) out.push({ at: a.createdAt, title: toolLabel(a.tool), status: a.status, detail: a.result ? a.result.slice(0, 200) : null, ms: a.durationMs })
+    }
+    if (id === 'automation') {
+      for (const e of this.d.repos.jobs.timeline(40)) {
+        if (errorsOnly && e.status !== 'failed') continue
+        out.push({ at: e.at, title: `Job: ${e.title}`, status: e.status === 'failed' ? 'error' : e.status === 'completed' ? 'ok' : e.status === 'cancelled' ? 'cancelled' : e.status === 'running' ? 'running' : 'info', detail: e.message, ms: null })
+      }
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50)
+  }
+
+  private async appleStatus(): Promise<IntegrationStatus | null> {
+    if (this.apple && Date.now() - this.apple.at < APPLE_TTL) return this.apple.v
+    try {
+      const v = await this.d.apple()
+      this.apple = { at: Date.now(), v }
+      return v
+    } catch {
+      return null
+    }
+  }
+
+  private async health(id: BranchId): Promise<Health> {
+    const p = this.d.provider()
+    const aiConn: BranchConnection = {
+      name: `AI provider (${p.provider} · ${p.model})`,
+      state: p.state === 'online' ? 'connected' : p.state === 'unconfigured' ? 'not-configured' : p.state === 'error' || p.state === 'offline' ? 'error' : 'available',
+      detail: p.message ?? (p.state === 'online' ? `working${p.latencyMs ? ` · ${p.latencyMs} ms to first token` : ''}` : p.state === 'untested' ? 'not used since JARVIS started' : p.state),
+      settings: 'providers'
+    }
+    const aiDown = p.state === 'unconfigured' || p.state === 'offline'
+    switch (id) {
+      case 'brain': {
+        const n = this.d.registry.info().filter((t) => t.mode !== 'deny').length
+        return {
+          ok: !aiDown,
+          degraded: p.state === 'error',
+          verified: p.state === 'online',
+          why: aiDown ? (p.message ?? 'No AI provider available') : p.state === 'error' ? (p.message ?? 'AI provider errors') : p.state === 'online' ? 'Ready' : 'Ready (AI provider not used since launch)',
+          connections: [aiConn, { name: 'Tool registry', state: 'connected', detail: `${n} tools enabled; approvals and permissions enforced centrally`, settings: 'system' }],
+          facts: [
+            { label: 'Model', value: p.model },
+            { label: 'Background autonomy', value: AUTONOMY[this.d.settings().autonomy.level] }
+          ]
+        }
+      }
+      case 'finance': {
+        const raw = this.d.finance.ledger.raw
+        const accounts = (raw.prepare('SELECT count(*) AS n FROM fin_accounts WHERE archived = 0').get() as { n: number }).n
+        const drafts = (raw.prepare('SELECT count(*) AS n FROM fin_transactions WHERE verified = 0').get() as { n: number }).n
+        const reviews = (raw.prepare("SELECT count(*) AS n FROM fin_imports WHERE status = 'review'").get() as { n: number }).n
+        const tx = (raw.prepare('SELECT count(*) AS n, max(posted_at) AS last FROM fin_transactions').get() as { n: number; last: string | null })
+        const snap = this.d.repos.jobs.byKey('system:finance-snapshot')
+        const attention = drafts > 0 || reviews > 0
+        return {
+          ok: true,
+          attention,
+          verified: accounts > 0,
+          why: attention ? [drafts ? `${drafts} draft transaction(s) to confirm` : '', reviews ? `${reviews} import(s) waiting for review` : ''].filter(Boolean).join(' · ') : accounts ? `${accounts} account(s), ${tx.n} transaction(s)` : 'No accounts yet',
+          connections: [
+            { name: 'Local ledger', state: 'connected', detail: `${accounts} account(s), ${tx.n} transaction(s)${tx.last ? `, latest ${tx.last}` : ''}` },
+            { name: 'Manual entry', state: 'available', detail: 'Accounts, balances, transactions, holdings' },
+            { name: 'CSV import', state: 'available', detail: 'Staged and reviewed before anything is recorded' },
+            { name: 'Daily net-worth snapshot', state: snap && snap.status !== 'failed' ? 'connected' : snap ? 'error' : 'off', detail: snap ? `${snap.status}${snap.runAt ? ` · next ${snap.runAt.slice(0, 16).replace('T', ' ')} UTC` : ''}${snap.lastError ? ` · ${snap.lastError}` : ''}` : 'not scheduled' },
+            { name: 'Bank connection (Plaid / Flinks)', state: 'not-configured', detail: 'No provider account or credentials; manual and CSV data only' },
+            { name: 'Market data', state: 'not-configured', detail: 'No licensed quote provider; prices are the ones you record' },
+            { name: 'Exchange rates', state: 'available', detail: 'Dated rates you record (Bank of Canada feed not connected)' }
+          ],
+          facts: [
+            { label: 'Accounts', value: String(accounts) },
+            { label: 'Transactions', value: String(tx.n) },
+            { label: 'Autonomy', value: 'Recommendation-only (no tool can move money)' }
+          ]
+        }
+      }
+      case 'voice': {
+        const { status: v, services } = this.d.voice()
+        const err = v.error ?? (v.stt === 'error' ? 'Speech recognition failed to load' : v.wakeWord === 'error' ? 'Wake word failed to load' : null)
+        const ttsFallback = services.tts.fallback
+        // The reason it is degraded comes first, so the card explains its own state.
+        const problem = v.stt === 'missing-model' ? 'Speech recognition model missing' : v.wakeWord === 'missing-model' ? 'Wake-word model missing' : ttsFallback ? `Speaking with ${ttsFallback} (${services.tts.label}: ${services.tts.message ?? 'unavailable'})` : services.tts.state === 'error' ? `${services.tts.label}: ${services.tts.message ?? 'error'}` : null
+        return {
+          ok: true,
+          attention: !!err,
+          degraded: !err && !!problem,
+          verified: v.micOn && v.stt === 'ready',
+          why: err ?? problem ?? (!v.micOn ? 'Microphone off' : v.stt === 'loading' ? 'Loading speech recognition' : v.wakeWord === 'ready' ? 'Listening for “Hey JARVIS”' : 'Ready (wake word off)'),
+          connections: [
+            { name: 'Microphone', state: v.micOn ? 'connected' : 'off', detail: v.micOn ? 'on, processed on this Mac' : 'off', settings: 'voice' },
+            { name: 'Wake word', state: v.wakeWord === 'ready' ? 'connected' : v.wakeWord === 'disabled' ? 'off' : 'error', detail: v.wakeWord, settings: 'voice' },
+            { name: 'Speech recognition (Whisper, on-device)', state: v.stt === 'ready' ? 'connected' : v.stt === 'loading' ? 'available' : 'error', detail: services.stt.message ?? v.stt, settings: 'voice' },
+            { name: `Speech output (${services.tts.label})`, state: services.tts.state === 'online' ? 'connected' : services.tts.state === 'error' || services.tts.state === 'offline' ? 'error' : services.tts.state === 'unconfigured' ? 'not-configured' : 'available', detail: services.tts.message ?? (ttsFallback ? `using ${ttsFallback}` : services.tts.state), settings: 'voice' }
+          ]
+        }
+      }
+      case 'intelligence': {
+        const tavily = this.d.secretConfigured('tavily')
+        return {
+          ok: !aiDown,
+          degraded: !tavily || p.state === 'error',
+          verified: tavily && p.state === 'online',
+          why: aiDown ? 'Needs the AI provider' : !tavily ? 'Web search key missing (news and weather still work)' : 'Ready',
+          connections: [
+            { name: 'Tavily web search', state: tavily ? 'connected' : 'not-configured', detail: tavily ? 'key stored in the Keychain' : 'add a key in Settings → System → Integrations', settings: 'system' },
+            { name: 'Weather (Open-Meteo)', state: this.d.settings().location ? 'available' : 'not-configured', detail: this.d.settings().location?.name ?? 'set a location in Settings', settings: 'system' },
+            { name: 'News feeds (RSS)', state: 'available', detail: `${this.d.settings().newsFeeds.length} feed(s)` },
+            aiConn
+          ]
+        }
+      }
+      case 'memory': {
+        const total = this.d.repos.memories.count()
+        const pending = this.d.repos.memories.pending().length
+        return {
+          ok: true,
+          attention: pending > 0,
+          verified: true,
+          why: pending ? `${pending} memory item(s) waiting for your review` : `${total} memories`,
+          connections: [
+            { name: 'Local database', state: 'connected', detail: `${total} memories` },
+            { name: 'Conflict and extraction checks (AI utility model)', state: aiDown ? 'error' : 'available', detail: aiDown ? 'AI provider unavailable: new memories are saved without conflict checks' : 'compares new memories with similar ones' },
+            { name: 'Automatic extraction', state: this.d.settings().memory.autoExtract ? 'connected' : 'off', detail: this.d.settings().memory.autoExtract ? 'learns from conversations when idle' : 'off', settings: 'memory' }
+          ],
+          facts: [{ label: 'Waiting for review', value: String(pending) }]
+        }
+      }
+      case 'spatial': {
+        const v = { ...(await this.d.vision()), active: this.d.camera().active }
+        const denied = v.permission === 'denied' || v.permission === 'restricted'
+        return {
+          ok: true,
+          degraded: denied || !v.model,
+          verified: !!v.model && v.permission === 'granted',
+          why: denied ? 'Camera access denied in macOS privacy settings' : !v.model ? (v.reason ?? 'No vision-capable model') : v.permission === 'granted' ? 'Ready' : 'Ready (camera not yet used)',
+          connections: [
+            { name: 'Camera', state: v.permission === 'granted' ? 'connected' : denied ? 'error' : 'available', detail: v.active ? 'ON (indicator visible)' : `permission: ${v.permission}` },
+            { name: 'Vision model', state: v.model ? 'connected' : 'not-configured', detail: v.model ? `${v.provider} · ${v.model}` : (v.reason ?? 'none'), settings: 'providers' },
+            { name: 'Visual Intelligence Engine', state: 'available', detail: 'renders on this Mac' },
+            { name: 'Screen awareness', state: this.d.settings().awareness.mode === 'off' ? 'off' : 'connected', detail: this.d.settings().awareness.mode, settings: 'companion' }
+          ],
+          facts: [{ label: 'Frames analysed this session', value: String(v.framesSent) }]
+        }
+      }
+      case 'automation': {
+        const js = this.d.jobs()
+        const a = this.d.settings().autonomy
+        const waiting = this.d.repos.jobs.list({ statuses: ['awaiting_approval'], limit: 50 }).length
+        const open = this.d.repos.jobs.list({ statuses: ['scheduled', 'queued', 'running', 'waiting_external', 'waiting_mac'], limit: 200 }).length
+        return {
+          ok: true,
+          attention: waiting > 0,
+          degraded: js.paused || js.breakers.length > 0,
+          verified: true,
+          why: waiting ? `${waiting} job(s) waiting for your approval` : js.paused ? 'Paused by you' : js.breakers.length ? `Paused after repeated failures: ${js.breakers.map((b) => b.kind).join(', ')}` : `${open} scheduled job(s)`,
+          connections: [
+            { name: 'Job engine', state: js.paused ? 'off' : 'connected', detail: js.paused ? 'paused' : `${open} scheduled · ${js.running} running` },
+            { name: 'Background AI (utility model)', state: aiDown ? 'error' : 'available', detail: `${js.agentRunsToday} of ${a.dailyAgentRuns} runs used today` },
+            aiConn
+          ],
+          facts: [
+            { label: 'Autonomy', value: AUTONOMY[a.level] },
+            { label: 'Concurrency', value: String(a.concurrency) }
+          ]
+        }
+      }
+      case 'integrations': {
+        const g = this.d.google()
+        const ap = await this.appleStatus()
+        const gconn = (s: GoogleStatus, name: string): BranchConnection => ({ name, state: s.connected ? (s.state === 'error' ? 'error' : 'connected') : s.clientConfigured ? 'available' : 'not-configured', detail: s.message ?? (s.connected ? (s.email ?? 'connected') : 'not connected'), settings: 'system' })
+        const conns: BranchConnection[] = [
+          gconn(g.gmail, 'Gmail'),
+          gconn(g.calendar, 'Google Calendar'),
+          { name: 'Apple Calendar & Reminders', state: !ap ? 'available' : ap.calendar === 'granted' ? (ap.calendarCheck?.ok === false ? 'error' : 'connected') : ap.calendar === 'denied' ? 'error' : 'available', detail: !ap ? 'not checked' : `calendar ${ap.calendar}, reminders ${ap.reminders}${ap.calendarCheck?.error ? ` · ${ap.calendarCheck.error}` : ''}`, settings: 'system' },
+          { name: 'Safari', state: 'available', detail: 'used on request; macOS asks for Automation permission the first time' },
+          { name: 'Mac apps and settings', state: 'available', detail: 'on-device helper' },
+          { name: 'Notion', state: 'not-configured', detail: 'not built yet (needs an internal integration token)' }
+        ]
+        const errors = conns.filter((c) => c.state === 'error')
+        const connected = conns.filter((c) => c.state === 'connected').length
+        return {
+          ok: true,
+          degraded: errors.length > 0,
+          verified: connected > 0,
+          why: errors.length ? `Problem: ${errors.map((e) => e.name).join(', ')}` : `${connected} connected`,
+          connections: conns
+        }
+      }
+    }
+  }
+}
+
+const AUTONOMY: Record<1 | 2 | 3 | 4, string> = {
+  1: 'Recommend (observe and suggest)',
+  2: 'Approval required (prepare drafts, you confirm)',
+  3: 'Authorized automation (JARVIS’s own records)',
+  4: 'Authorized automation + follow-up jobs'
+}

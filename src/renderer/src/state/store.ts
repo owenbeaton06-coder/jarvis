@@ -116,6 +116,9 @@ interface State {
   /** Which branch the Branches workspace shows, and which Finance tab to open (deep links from the home screen). */
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
+  /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
+  centerView: 'system' | 'finance' | null
+  financeOverlay: boolean
   libraryProgress: { done: number; total: number } | null
   browserTick: number
   visionOpen: boolean
@@ -188,6 +191,8 @@ export const useStore = create<State>(() => ({
   workspaceProject: null,
   workspaceBranch: 'brain',
   financeTab: null,
+  centerView: null,
+  financeOverlay: false,
   libraryProgress: null,
   browserTick: 0,
   visionOpen: false,
@@ -366,6 +371,13 @@ export function handleEvent(e: MainEvent): void {
     case 'activity-line':
       set({ activity: e.text })
       break
+    case 'system-sample': {
+      // Live samples from the main-process monitor (one sampler for every window).
+      const s = e.snapshot
+      const point: MetricPoint = { t: e.sample.t, cpu: e.sample.cpu, mem: e.sample.mem, rx: e.sample.rx, tx: e.sample.tx }
+      set((st) => ({ system: s, history: [...st.history, point].slice(-HISTORY_LEN) }))
+      break
+    }
     case 'voice-status':
       set({ voice: e.status })
       break

@@ -213,7 +213,7 @@ export const infoTools: Tool[] = [
       return [
         `CPU load ${s.cpuLoad}% across ${s.cpuCores.length} cores.`,
         `Memory ${gb(s.memUsed)} of ${gb(s.memTotal)} GB in use (${gb(s.memAvailable)} GB available).`,
-        s.storage ? `Storage ${gb(s.storage.used)} of ${gb(s.storage.total)} GB used (${gb(s.storage.total - s.storage.used)} GB free).` : 'Storage: unavailable.',
+        s.storage ? `Storage ${gb(s.storage.used)} of ${gb(s.storage.total)} GB used (${gb(s.storage.available)} GB free).` : 'Storage: unavailable.',
         s.battery ? `Battery ${s.battery.percent}%${s.battery.charging ? ', charging' : s.battery.charged ? ', fully charged' : ''}${s.battery.timeRemaining ? `, about ${Math.floor(s.battery.timeRemaining / 60)}h ${s.battery.timeRemaining % 60}m ${s.battery.charging ? 'to full' : 'remaining'}` : ''}; on ${s.power.source === 'ac' ? 'AC power' : s.power.source === 'battery' ? 'battery power' : 'unknown power'}.` : 'Battery: none detected.',
         s.apps ? `Open applications: ${s.apps.map((a) => a.name + (a.active ? ' (frontmost)' : '')).join(', ')}.` : '',
         `Network ${s.network.online ? 'online' : 'OFFLINE'}${s.network.ssid ? ` via Wi-Fi “${s.network.ssid}”` : s.network.iface ? ` via ${s.network.iface}` : ''}.`,

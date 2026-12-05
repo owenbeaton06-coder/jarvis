@@ -209,7 +209,7 @@ export function SystemWorkspace() {
             <Row k="Power" v={o.power.source === 'ac' ? 'Power adapter' : o.power.source === 'battery' ? 'Battery' : 'Unknown'} />
             {o.storage && (
               <>
-                <Row k="Storage" v={`${gb(o.storage.total - o.storage.used)} free of ${gb(o.storage.total)}`} />
+                <Row k="Storage" v={`${gb(o.storage.available)} free of ${gb(o.storage.total)}`} />
                 <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div className="h-full bg-accent" style={{ width: `${Math.round((o.storage.used / o.storage.total) * 100)}%` }} />
                 </div>

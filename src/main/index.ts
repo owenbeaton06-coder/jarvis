@@ -222,6 +222,11 @@ app.on('second-instance', (_e, argv) => {
   // `--ui-check`: bring the main window forward and snapshot it (its own contents only; no screen
   // recording) on the home screen, Branches, Finance and each Transparent Mode level, then restore the
   // user's transparency setting. PNGs go to <data>/checks/ui-*.png.
+  if (argv.includes('--monitor-check')) {
+    const j = jarvis
+    if (j) void j.monitor.detail().then((detail) => j.writeResult('monitor-check.json', { detail, history: j.monitor.samples(10 * 60_000) }))
+    return
+  }
   if (argv.includes('--ui-check')) {
     void uiCheck()
     return
@@ -329,7 +334,10 @@ app.whenReady().then(async () => {
   jarvis.applyLoginItem()
   // Verify the AI provider with a real (token-free) request at startup, then keep the status honest.
   void jarvis.providers.refresh()
-  if (!jarvis.locked) jarvis.notifier.start()
+  if (!jarvis.locked) {
+    jarvis.notifier.start()
+    jarvis.monitor.start()
+  }
   if (process.argv.includes('--diagnose')) void jarvis.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
   setInterval(() => {
     const st = jarvis?.providers.status()
@@ -506,14 +514,29 @@ async function uiCheck(): Promise<void> {
     if (w && !w.isDestroyed()) writeFileSync(join(dir, `ui-${name}.png`), (await w.webContents.capturePage()).toPNG())
   }
   const go = (target: Extract<MainEvent, { type: 'navigate' }>['target'], tab?: string) => j.emit({ type: 'navigate', target, tab })
+  // What is on screen right now (read from the live DOM), to verify navigation actually happened.
+  const where = () =>
+    win!.webContents.executeJavaScript(
+      `(() => ({ centerView: document.querySelector('[aria-label="System Intelligence"],[aria-label="Financial Intelligence"]')?.getAttribute('aria-label') ?? null, overlay: !!document.querySelector('[role="dialog"][aria-label="Financial overview"]'), workspace: !!document.querySelector('nav [role="tablist"]') && !!document.querySelector('h2')?.textContent, home: !!Array.from(document.querySelectorAll('h2')).find((h) => h.textContent === 'Branches') }))()`
+    ) as Promise<Record<string, unknown>>
+  const nav: Record<string, unknown> = {}
   go('home')
   await snap('home')
+  nav.home = await where()
+  go('overlay:finance')
+  await snap('finance-overlay')
+  nav.overlay = await where()
+  go('view:finance', 'reports')
+  await snap('finance-view')
+  nav.financeView = await where()
+  go('home')
+  await wait(600)
+  nav.back = await where()
+  go('view:system')
+  await snap('system-view')
+  nav.systemView = await where()
   go('workspace:branches', 'brain')
   await snap('branches-brain')
-  go('workspace:branches', 'finance')
-  await snap('branches-finance')
-  go('workspace:finance', 'reports')
-  await snap('finance-reports')
   go('home')
   const original = j.settings.transparency
   const h = j.handlers()
@@ -533,8 +556,17 @@ async function uiCheck(): Promise<void> {
       await snap(`transparent-${level}`)
       applied[level] = await readTokens()
     }
+    // Transparent Mode over both full views.
+    go('view:system')
+    await snap('transparent-system')
+    applied.systemView = await readTokens()
+    go('view:finance', 'overview')
+    await snap('transparent-finance')
+    applied.financeView = await readTokens()
+    go('home')
   } finally {
     setT(original)
   }
-  j.writeResult('ui-check.json', { files: ['home', 'branches-brain', 'branches-finance', 'finance-reports', 'transparent-veil', 'transparent-glass', 'transparent-crystal'].map((n) => `ui-${n}.png`), restored: original.mode, applied, after: await readTokens() })
+  await wait(800)
+  j.writeResult('ui-check.json', { nav, restored: original.mode, applied, after: await readTokens() })
 }

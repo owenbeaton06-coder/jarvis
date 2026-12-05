@@ -15,7 +15,9 @@ import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
 import { BranchGrid } from './branches/Branches'
 import { BRANCH_IDS, type BranchId } from '@shared/branches'
-import { FinanceCard } from './finance/FinanceCard'
+import { FinanceOverlay, openFinance } from './finance/FinanceCard'
+import { AutomationTile, FinanceTile, SystemTile, openSystem } from './home/HomeTiles'
+import { CenterView } from './home/CenterView'
 import { VisionPanel } from './panels/VisionPanel'
 import { VisualWorkspace } from './visual/VisualWorkspace'
 import { handleEvent, load, openSettings, toast, useStore } from './state/store'
@@ -32,6 +34,7 @@ export function App() {
   const micDevice = useStore((s) => s.settings?.voice.micDeviceId ?? '')
   const [dragging, setDragging] = useState(false)
   const mode = settings?.mode ?? 'standby'
+  const centerView = useStore((s) => s.centerView)
 
   // boot
   useEffect(() => {
@@ -53,7 +56,7 @@ export function App() {
       useStore.setState({ voice: await call('voice.status'), visualSession: await call('visual.session').catch(() => null) })
       if (useStore.getState().settings?.micOnLaunch) call('voice.start').catch((e) => toast(`Voice unavailable: ${errText(e)}`, 'warn'))
     })()
-    const timers = [setInterval(load.google, 5 * 60 * 1000), setInterval(load.system, 3000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
+    const timers = [setInterval(load.google, 5 * 60 * 1000), setInterval(load.weather, 10 * 60 * 1000), setInterval(load.news, 15 * 60 * 1000), setInterval(load.calendar, 2 * 60 * 1000)]
     return () => {
       off()
       timers.forEach(clearInterval)
@@ -89,8 +92,10 @@ export function App() {
       window.jarvis.on((e) => {
         if (e.type !== 'navigate') return
         if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
-        else if (e.target === 'home') useStore.setState({ workspace: null })
-        else if (e.target === 'workspace:finance') useStore.setState({ workspace: 'finance', financeTab: e.tab ?? null })
+        else if (e.target === 'home') useStore.setState({ workspace: null, centerView: null, financeOverlay: false })
+        else if (e.target === 'workspace:finance' || e.target === 'view:finance') openFinance(e.tab)
+        else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
+        else if (e.target === 'view:system') openSystem()
         else if (e.target === 'workspace:branches') useStore.setState({ workspace: 'branches', ...(e.tab && (BRANCH_IDS as readonly string[]).includes(e.tab) ? { workspaceBranch: e.tab as BranchId } : {}) })
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
         else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
@@ -126,6 +131,8 @@ export function App() {
         if (st.visualSession) void call('visual.close')
         else if (st.visionOpen) useStore.setState({ visionOpen: false })
         else if (st.workspace) useStore.setState({ workspace: null })
+        else if (st.financeOverlay) useStore.setState({ financeOverlay: false })
+        else if (st.centerView) useStore.setState({ centerView: null })
         else if (st.settingsOpen) useStore.setState({ settingsOpen: false })
         else if (st.briefingOpen) useStore.setState({ briefingOpen: false })
         else if (st.mailOpen) useStore.setState({ mailOpen: false })
@@ -152,9 +159,13 @@ export function App() {
         </aside>
         <section className="flex min-h-0 flex-col gap-3">
           <CenterStage />
-          <div className="grid h-[min(320px,34vh)] shrink-0 grid-cols-[minmax(0,1fr)_minmax(260px,320px)] gap-3">
+          <div className="grid h-[min(320px,34vh)] shrink-0 grid-cols-[minmax(0,1fr)_minmax(240px,300px)] gap-3">
             <IntelCentre className="min-h-0" />
-            <FinanceCard className="min-h-0" />
+            <div className="flex min-h-0 flex-col gap-2 overflow-y-auto scroll-thin">
+              <SystemTile />
+              <FinanceTile />
+              <AutomationTile />
+            </div>
           </div>
         </section>
       </>
@@ -204,14 +215,14 @@ export function App() {
       <TopBar />
       <AnimatePresence mode="wait">
         <motion.main
-          key={mode}
+          key={centerView ? `view-${centerView}` : mode}
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: ready ? 1 : 0, y: 0 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {layouts[mode]}
+          {centerView ? <CenterView view={centerView} /> : layouts[mode]}
           <aside className="min-h-0">
             <Comms />
           </aside>
@@ -224,6 +235,7 @@ export function App() {
       )}
       <BriefingPanel />
       <MailPanel />
+      <FinanceOverlay />
       <Workspaces />
       <VisionPanel />
       <VisualWorkspace />

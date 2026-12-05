@@ -63,6 +63,8 @@ export interface Settings {
   /** How much JARVIS may do on its own in the background. */
   autonomy: import('./jobs').AutonomySettings
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
+  /** System Intelligence: sampling interval, pause, alert thresholds. */
+  monitor: import('./system').MonitorSettings
   memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
   scripts: { name: string; command: string; cwd: string; description: string }[]
@@ -511,7 +513,8 @@ export interface SystemSnapshot {
   /** Battery as macOS reports it (pmset — same source as the menu bar). null = no battery or unavailable. */
   battery: { percent: number; charging: boolean; charged: boolean; timeRemaining: number | null } | null
   power: { source: 'ac' | 'battery' | 'ups' | null }
-  storage: { mount: string; used: number; total: number } | null
+  /** available = what the file system reports as free for new data (on APFS this is not total − used). */
+  storage: { mount: string; used: number; total: number; available: number } | null
   network: { online: boolean; iface: string | null; ssid: string | null; rxSec: number; txSec: number }
   uptime: number
   topProcesses: { name: string; cpu: number; mem: number }[]
@@ -572,7 +575,8 @@ export type MainEvent =
   | { type: 'visual-session'; session: import('./visual/doc').VisualSession | null }
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
-  | { type: 'navigate'; target: 'home' | 'workspace:system' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
+  | { type: 'navigate'; target: 'home' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }

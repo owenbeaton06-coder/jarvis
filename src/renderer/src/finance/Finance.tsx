@@ -41,13 +41,10 @@ const run = async <T,>(f: () => Promise<T>, ok?: string): Promise<T | null> => {
 }
 
 export function Finance() {
-  const requested = useStore((s) => s.financeTab)
-  const [tab, setTab] = useState<Tab>('overview')
-  // Deep links from the home screen ("Budget", "Reports"…) open that tab.
-  useEffect(() => {
-    if (requested && TABS.some(([id]) => id === requested)) setTab(requested as Tab)
-    if (requested) useStore.setState({ financeTab: null })
-  }, [requested])
+  // The open tab lives in the store, so leaving Finance and coming back resumes where you were.
+  const stored = useStore((s) => s.financeTab)
+  const tab: Tab = TABS.some(([id]) => id === stored) ? (stored as Tab) : 'overview'
+  const setTab = (t: Tab) => useStore.setState({ financeTab: t })
   const [ov, setOv] = useState<Overview | null>(null)
   const [tick, setTick] = useState(0)
   const refresh = () => setTick((t) => t + 1)

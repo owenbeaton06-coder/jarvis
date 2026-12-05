@@ -13,7 +13,6 @@ import { Browser } from './Browser'
 import { SystemWorkspace } from './SystemWorkspace'
 import { VisualGallery } from '../visual/Gallery'
 import { Intelligence } from './Intelligence'
-import { Finance } from '../finance/Finance'
 import { BranchesWorkspace } from '../branches/Branches'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
@@ -27,7 +26,7 @@ const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'graph', label: 'Knowledge graph', icon: <Network size={15} /> },
   { id: 'library', label: 'Second Brain', icon: <BookOpenText size={15} /> },
   { id: 'browser', label: 'Browser', icon: <Globe size={15} /> },
-  { id: 'system', label: 'System', icon: <Cpu size={15} /> }
+  { id: 'system', label: 'System controls', icon: <Cpu size={15} /> }
 ]
 
 export function Workspaces() {
@@ -40,7 +39,7 @@ export function Workspaces() {
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin" aria-label="Workspaces">
           <div className="hud-label mb-4 hidden px-2 pt-1 md:block">Workspaces</div>
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => useStore.setState({ workspace: t.id })} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
+            <button key={t.id} onClick={() => (t.id === 'finance' ? useStore.setState({ workspace: null, centerView: 'finance' }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
               {t.icon}
               {t.label}
             </button>
@@ -59,7 +58,6 @@ export function Workspaces() {
           {ws === 'system' && <SystemWorkspace />}
           {ws === 'visual' && <VisualGallery />}
           {ws === 'intelligence' && <Intelligence />}
-          {ws === 'finance' && <Finance />}
           {ws === 'branches' && <BranchesWorkspace />}
         </div>
       </motion.div>

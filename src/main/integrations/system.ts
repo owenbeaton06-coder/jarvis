@@ -65,7 +65,7 @@ export async function systemSnapshot(native?: NativeBridge): Promise<SystemSnaps
       .then((list) => {
         // On APFS the user's data lives on the Data volume; fall back to the root mount.
         const d = list.find((f) => f.mount === '/System/Volumes/Data') ?? list.find((f) => f.mount === '/')
-        fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size } : null }
+        fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size, available: d.available } : null }
       })
       .catch(() => undefined)
   }
@@ -110,6 +110,6 @@ function onlineNow(): boolean {
 export async function storageNow(): Promise<SystemSnapshot['storage']> {
   const list = await si.fsSize()
   const d = list.find((f) => f.mount === '/System/Volumes/Data') ?? list.find((f) => f.mount === '/')
-  fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size } : null }
+  fsCache = { at: Date.now(), v: d ? { mount: d.mount, used: d.used, total: d.size, available: d.available } : null }
   return fsCache.v
 }

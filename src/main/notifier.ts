@@ -56,11 +56,12 @@ export class Notifier {
     if (n.lowBattery) {
       const s = await systemSnapshot(this.d.native).catch(() => null)
       const b = s?.battery
-      if (b && !b.charging && b.percent <= 15 && !this.lowBatteryWarned) {
+      const at = this.d.settings().monitor?.alerts.battery ?? 15
+      if (b && !b.charging && b.percent <= at && !this.lowBatteryWarned) {
         this.lowBatteryWarned = true
         this.notify('Battery low', `${b.percent}% remaining. I would suggest finding a charger.`, 'battery', 'warn')
       }
-      if (b && (b.charging || b.percent > 20)) this.lowBatteryWarned = false
+      if (b && (b.charging || b.percent > at + 5)) this.lowBatteryWarned = false
     }
     if (n.failedActions) {
       const fresh = this.d.repos.activity.list(50).filter((a) => a.id > this.lastActivityId)

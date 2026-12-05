@@ -123,3 +123,19 @@ Autonomy names map onto the existing levels: Recommend = 1, Approval required = 
 Verified live (packaged app, real Groq): "What is my net worth right now, and what's the weather in Toronto today?" → planned brain, finance, intelligence, memory, integrations; used finance (finance_overview) and intelligence (weather_get); reply said no accounts are recorded instead of inventing a figure. UI check (`--ui-check`) read the live CSS for each Transparent level (background alpha 1 → 0.63 → 0.40 → 0.07; borders 0.16 → 0.30) and restored the user's setting.
 
 Not in this step: the Brain still runs branches inside one model loop (parallel tool calls), not as separately scheduled sub-tasks with their own retries; voice timing (speech recognition latency) is not measured; Notion is shown as not configured.
+
+### System Intelligence and home-screen navigation — **done** (2026-12-05)
+
+| Component | State | Notes |
+| --- | --- | --- |
+| Monitor (`src/main/system/monitor.ts`) | done | One sampler in the main process for every window (replaces the renderer's 3 s polling); interval 1–60 s; pause/resume; 1 hour of history in memory (not saved); measures its own cost |
+| Sources | done | systeminformation (CPU load per core, network, processes, file-system throughput), `vm_stat` (Activity Monitor's used = app + wired + compressed), `sysctl` (memory pressure, swap, P/E cores), `ioreg` IOAccelerator (GPU utilisation and memory), `pmset` (battery, thermal warnings), `system_profiler` (model, chip, GPU cores, battery health/cycles/condition), `sw_vers`. Serial numbers and hardware UUIDs are not read |
+| Unsupported, shown as such | done | CPU frequency (macOS gives no live value on Apple silicon without admin tools; systeminformation's 2.4 GHz is a constant and is not shown), CPU/GPU temperatures and fan speeds (private SMC/HID only) |
+| Alerts | done | CPU and memory sustained above thresholds, critical memory pressure, low free storage (battery threshold drives the existing low-battery notification); once per episode with hysteresis |
+| UI | done | Home tile (pressure, GPU, free space, thermal; no duplication of the CPU/RAM/battery readouts already around the core and in the top bar) → full System Intelligence view: metric cards, history charts (CPU/memory/GPU, network, disk), top processes by CPU and memory, alert thresholds, availability table, monitoring cost. Read-only: no process termination or setting changes |
+| Finance navigation | done | Home has a compact tile (no balances); Quick view = floating overlay (data loads only when opened); Full workspace = takes over the central area with Back (or Esc), chat and session untouched, last tab remembered. The top-bar Finance button opens the quick view |
+| Automations tile | done | Scheduled / waiting / running jobs and the next run; opens the Task Center |
+
+Verified live (packaged app, M4 MacBook Air): under a 6-process CPU load the monitor read 71–82 % vs `top` 72 % busy, returning to 16–17 % after; memory used 12.64 GB vs `vm_stat` 12.66 GB; free storage 297.2 GB = `df`; battery 41 % discharging = `pmset`, health 98 % / 144 cycles = System Information. Monitoring cost: ~15 ms of JARVIS CPU time per 3 s sample (≈0.5 % of one core). UI check: Home → quick overlay → full Finance view → Back → System view all confirmed in the live DOM; Transparent Mode applied over both views.
+
+Bug found and fixed: free space was computed as total − used everywhere (Diagnostics, System controls, two AI tools). On APFS that overstated free space (340.9 GB vs 312.0 GB actually available); it now uses the file system's own figure.

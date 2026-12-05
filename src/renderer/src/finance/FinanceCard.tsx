@@ -1,7 +1,8 @@
 // Home screen: Financial Intelligence at a glance, from the real ledger only. Each figure says where
 // it came from; with no data it says so instead of showing numbers.
 import { useEffect, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { format } from '@shared/finance/money'
 import { Panel } from '../components/Panel'
 import { call } from '../lib/rpc'
@@ -12,7 +13,8 @@ type Overview = Awaited<ReturnType<typeof window.jarvis.call<'finance.overview'>
 const m = (minor: number, ccy = 'CAD') => format({ minor, currency: ccy })
 const whole = (minor: number, ccy = 'CAD') => m(Math.round(minor / 100) * 100, ccy).replace(/\.00$/, '')
 
-export const openFinance = (tab?: string) => useStore.setState({ workspace: 'finance', financeTab: tab ?? null })
+/** Full Financial Intelligence workspace in the central area (the chat and session stay as they are). */
+export const openFinance = (tab?: string) => useStore.setState((s) => ({ centerView: 'finance', workspace: null, financeOverlay: false, financeTab: tab ?? s.financeTab }))
 
 const QUICK: [string, string][] = [
   ['accounts', 'Accounts'],
@@ -23,7 +25,7 @@ const QUICK: [string, string][] = [
   ['reports', 'Reports']
 ]
 
-export function FinanceCard({ className = '' }: { className?: string }) {
+export function FinanceCard({ className = '', onClose }: { className?: string; onClose?: () => void }) {
   const [ov, setOv] = useState<Overview | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -41,9 +43,16 @@ export function FinanceCard({ className = '' }: { className?: string }) {
       className={className}
       bodyClass="p-3 overflow-y-auto scroll-thin"
       right={
-        <button className="text-[10.5px] tracking-wider text-muted uppercase hover:text-accent" onClick={() => openFinance()}>
-          Open
-        </button>
+        <div className="flex items-center gap-2">
+          <button className="text-[10.5px] tracking-wider text-muted uppercase hover:text-accent" onClick={() => openFinance()}>
+            Full workspace
+          </button>
+          {onClose && (
+            <button className="text-muted hover:text-accent" onClick={onClose} aria-label="Close financial overview">
+              <X size={14} />
+            </button>
+          )}
+        </div>
       }
     >
       {err ? (
@@ -104,3 +113,30 @@ const Fig = ({ label, v }: { label: string; v: string }) => (
     <span className="data shrink-0 text-ink">{v}</span>
   </div>
 )
+
+/** Quick overlay: a floating financial overview over whatever is on screen. Data loads only while it is open. */
+export function FinanceOverlay() {
+  const open = useStore((s) => s.financeOverlay)
+  const close = () => useStore.setState({ financeOverlay: false })
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div key="fin-scrim" className="fixed inset-0 z-40 bg-black/30" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={close} />
+          <motion.div
+            key="fin-overlay"
+            role="dialog"
+            aria-label="Financial overview"
+            className="fixed top-16 right-[min(470px,32vw)] z-50 w-[380px] max-w-[92vw]"
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+          >
+            <FinanceCard className="max-h-[70vh] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)]" onClose={close} />
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+}

@@ -35,7 +35,6 @@ import { LocalWhisper, Vad, type SpeechToText } from './voice/stt'
 import { VoiceServices } from './voice/services'
 import { FishAudioClient, FishAudioSpeech, isFishSampleUrl } from './voice/fish'
 import { listMacVoices } from './voice/tts'
-import { systemSnapshot } from './integrations/system'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { LibraryService } from './library'
@@ -53,6 +52,7 @@ import { VisualEngine } from './visual/engine'
 import { BACKGROUND_PREFIX } from './db/repos/conversations'
 import { JobEngine } from './jobs/engine'
 import { BrainRuns } from './brain/runs'
+import { SystemMonitor } from './system/monitor'
 import { BranchService } from './brain/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import { FinanceService } from './finance/service'
@@ -123,6 +123,7 @@ export class JarvisApp {
   readonly jobs: JobEngine
   readonly finance: FinanceService
   readonly brainRuns: BrainRuns
+  readonly monitor: SystemMonitor
   branches!: BranchService
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
@@ -179,6 +180,13 @@ export class JarvisApp {
       remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
     })
     this.finance = new FinanceService(this.repos.db)
+    this.monitor = new SystemMonitor({
+      native: this.native,
+      settings: () => this.settings.monitor,
+      onSample: (snapshot, sample) => this.emit({ type: 'system-sample', snapshot, sample }),
+      onAlert: (title, body) => this.notifier?.notify(title, body, 'system', 'warn'),
+      log: this.log
+    })
     this.brainRuns = new BrainRuns(this.repos.db, () => this.emit({ type: 'data-changed', entity: 'branches' }))
     let jobsTimer: NodeJS.Timeout | null = null
     this.jobs = new JobEngine({
@@ -524,7 +532,11 @@ export class JarvisApp {
       this.orchestrator.cancel()
       this.speech.stop()
       this.notifier.stop()
-    } else if (!first) this.notifier.start()
+      this.monitor.stop()
+    } else if (!first) {
+      this.notifier.start()
+      this.monitor.start()
+    }
   }
 
   /** Changes arrived from the account (another device): refresh what the interface shows. */
@@ -871,6 +883,7 @@ export class JarvisApp {
 
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.monitor.stop()
     this.jobs.stop()
     if (this.libraryTimer) clearInterval(this.libraryTimer)
     this.account.stop()
@@ -1354,6 +1367,7 @@ export class JarvisApp {
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
         if (patch.briefing) this.ensureBriefingJob()
         if (patch.autonomy) void this.jobs.tick()
+        if (patch.monitor) this.monitor.reconfigure()
         if (patch.companion || patch.transparency || patch.awareness) {
           this.companion?.apply(before, next)
           this.awareness.sync()
@@ -1488,7 +1502,11 @@ export class JarvisApp {
         return r
       },
 
-      'system.snapshot': () => systemSnapshot(this.native),
+      'system.snapshot': () => this.monitor.snapshot(),
+      'system.detail': () => this.monitor.detail(),
+      'system.history': (sinceMs) => this.monitor.samples(z.number().int().positive().max(3_600_000).optional().parse(sinceMs)),
+      'system.refresh': async () => (await this.monitor.tick(), this.monitor.detail()),
+      'system.monitorFocus': (on) => this.monitor.focus(!!on),
       'system.mac': () => this.mac.overview(),
       'system.permissions': () => this.permissions.list(),
       'system.requestPermission': async (id) => {

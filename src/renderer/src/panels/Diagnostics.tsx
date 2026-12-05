@@ -47,7 +47,7 @@ export function Diagnostics({ expanded = false }: { expanded?: boolean }) {
           <Meter value={memPct} warnAt={80} dangerAt={92} />
           {expanded && <div className="mt-1.5"><Spark values={hist.map((p) => p.mem)} max={100} color={memColor} height={26} label="Memory history" /></div>}
         </Row>
-        <Row icon={<HardDrive size={12} />} label="Storage" value={s.storage ? `${fmtBytes(s.storage.total - s.storage.used)} free of ${fmtBytes(s.storage.total)}` : <Unavailable what="Storage" />}>
+        <Row icon={<HardDrive size={12} />} label="Storage" value={s.storage ? `${fmtBytes(s.storage.available)} free of ${fmtBytes(s.storage.total)}` : <Unavailable what="Storage" />}>
           {s.storage && <Meter value={(s.storage.used / s.storage.total) * 100} warnAt={85} dangerAt={95} />}
         </Row>
         <Row

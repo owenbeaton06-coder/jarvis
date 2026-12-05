@@ -54,7 +54,7 @@ async function section(name: string, ctx: ToolContext): Promise<string> {
     case 'storage': {
       const o = await m.overview()
       if (name === 'battery') return o.battery ? `Battery ${o.battery.percent}%, ${o.battery.charging ? 'charging' : o.battery.charged ? 'charged' : 'on battery'}${o.battery.timeRemaining ? `, about ${Math.floor(o.battery.timeRemaining / 60)}h ${o.battery.timeRemaining % 60}m ${o.battery.charging ? 'to full' : 'left'}` : ''}. Power source: ${o.power.source ?? 'unknown'}.` : 'No battery detected.'
-      return o.storage ? `Storage: ${gb(o.storage.total - o.storage.used)} free of ${gb(o.storage.total)} (${gb(o.storage.used)} used).` : 'Storage information is unavailable.'
+      return o.storage ? `Storage: ${gb(o.storage.available)} free of ${gb(o.storage.total)} (${gb(o.storage.used)} used).` : 'Storage information is unavailable.'
     }
     case 'focus': {
       const list = await m.focusShortcuts()

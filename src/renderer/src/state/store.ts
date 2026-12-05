@@ -119,7 +119,7 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | null
+  centerView: 'system' | 'finance' | 'learn' | null
   financeOverlay: boolean
   /** The 3D Memory Universe (full-screen). */
   memoryUniverse: boolean

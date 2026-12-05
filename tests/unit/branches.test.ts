@@ -69,6 +69,8 @@ describe('branch registry', () => {
     expect(seen.get('schedule_job')).toBe('automation')
     expect(seen.get('tasks_add')).toBe('automation')
     expect(seen.get('calendar_list')).toBe('integrations')
+    expect(seen.get('create_visualization')).toBe('learn')
+    expect(seen.get('camera_open') ?? 'spatial').toBe('spatial')
     // Every routing group belongs to some branch (so the Brain's plan never loses a group).
     for (const g of TOOL_GROUPS) expect(branchesForGroups([g]).length, g).toBe(1)
     expect(BRANCH_IDS.every((id) => BRANCHES[id].responsibilities.length && BRANCHES[id].dependencies.length)).toBe(true)
@@ -197,5 +199,19 @@ describe('branch health', () => {
     expect(integ.state).toBe('idle') // nothing connected: not "online"
     // No measured data yet: performance says zero rather than inventing figures.
     expect((await b.detail('intelligence')).performance).toMatchObject({ requests: 0, avgMs: null, successRate: null })
+  })
+})
+
+describe('Learn Mode branch', () => {
+  it('is processing while a lesson is open and reports the saved-lesson count otherwise', async () => {
+    const h = harness()
+    let session: string | null = null
+    const b = new BranchService(deps(h, new BrainRuns(h.repos.db), { visual: () => ({ session, lessons: 3 }) }))
+    expect(await b.summary('learn')).toMatchObject({ state: 'online', activity: '3 saved lesson(s)' })
+    session = 'Black Hole Overview'
+    expect(await b.summary('learn')).toMatchObject({ state: 'processing', activity: 'Lesson open: Black Hole Overview' })
+    const d = await b.detail('learn')
+    expect(d.capabilities.map((c) => c.name)).toContain('create_visualization')
+    expect(d.connectionList.find((c) => c.name === 'Lesson library')?.detail).toMatch(/3 saved/)
   })
 })

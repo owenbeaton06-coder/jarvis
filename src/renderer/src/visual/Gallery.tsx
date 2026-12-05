@@ -8,7 +8,7 @@ import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
 import { WsHeader } from '../workspaces/Workspaces'
 
-const BLURB: Record<(typeof TEMPLATES)[number], string> = {
+export const BLURB: Record<(typeof TEMPLATES)[number], string> = {
   'black-hole': 'Event horizon, shadow, photon sphere, accretion disk and lensed starlight.',
   'neutron-star': 'A city-sized star: magnetic field, pulsar beams, compared to its Schwarzschild radius.',
   'solar-system': 'A live N-body simulation: change masses, distances and speeds.',

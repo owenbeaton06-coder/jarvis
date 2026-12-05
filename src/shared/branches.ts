@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -89,10 +89,10 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
   spatial: {
     id: 'spatial',
     name: 'Spatial Intelligence',
-    description: 'Camera vision, screen understanding and interactive visual explanations (3D models, simulations, diagrams).',
-    responsibilities: ['Image analysis', 'Camera input (with permission)', 'Diagram generation', 'Visual explanations', 'Spatial reasoning', 'Visual data interpretation'],
-    groups: ['vision', 'visual'],
-    dependencies: ['Camera permission', 'Vision-capable model', 'Visual Intelligence Engine (on-device rendering)'],
+    description: 'Camera vision and screen understanding: what JARVIS can see, with your permission.',
+    responsibilities: ['Image analysis', 'Camera input (with permission)', 'Screen understanding', 'Spatial reasoning', 'Visual data interpretation'],
+    groups: ['vision'],
+    dependencies: ['Camera permission', 'Vision-capable model'],
     settings: [{ label: 'Camera and screen awareness', section: 'companion' }]
   },
   automation: {
@@ -104,6 +104,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     tools: ['schedule_job', 'list_jobs', 'cancel_job'],
     dependencies: ['Job engine (persistent state, retries, recovery)', 'AI utility model for background agents', 'Autonomy level'],
     settings: [{ label: 'Tool permissions', section: 'system' }]
+  },
+  learn: {
+    id: 'learn',
+    name: 'Learn Mode',
+    description: 'Interactive lessons on the Visual Intelligence Engine: 3D models, simulations, graphs and diagrams you can explore, save and reopen.',
+    responsibilities: ['Visual explanations', 'Interactive 3D models and simulations', 'Graphs, timelines and diagrams', 'Guided lessons by level', 'Saved lessons and session history'],
+    groups: ['visual'],
+    dependencies: ['Visual Intelligence Engine (renders on this Mac)', 'AI provider (builds lessons from your questions)', 'Local lesson library'],
+    settings: [{ label: 'AI provider and models', section: 'providers' }]
   },
   integrations: {
     id: 'integrations',

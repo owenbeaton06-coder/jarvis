@@ -24,6 +24,8 @@ export interface BranchDeps {
   finance: FinanceService
   vision: () => Promise<VisionStatus>
   camera: () => { permission: CameraPermission; active: boolean }
+  /** Learn Mode: the open lesson (if any) and the saved-lesson count. */
+  visual?: () => { session: string | null; lessons: number }
 }
 
 interface Health {
@@ -115,6 +117,7 @@ export class BranchService {
     if (id === 'automation') return this.d.jobs().running > 0
     if (id === 'voice') return ['capturing', 'transcribing', 'responding'].includes(this.d.voice().status.mode)
     if (id === 'spatial') return this.d.camera().active
+    if (id === 'learn') return !!this.d.visual?.().session
     return false
   }
 
@@ -126,6 +129,7 @@ export class BranchService {
     if (id === 'automation' && this.d.jobs().running) return `${this.d.jobs().running} background job(s) running`
     if (id === 'voice') return { capturing: 'Listening', transcribing: 'Transcribing', responding: 'Speaking' }[this.d.voice().status.mode as 'capturing'] ?? 'Working'
     if (id === 'spatial' && this.d.camera().active) return 'Camera on'
+    if (id === 'learn') return `Lesson open: ${this.d.visual?.().session ?? ''}`
     return 'Working on the current request'
   }
 
@@ -291,7 +295,6 @@ export class BranchService {
           connections: [
             { name: 'Camera', state: v.permission === 'granted' ? 'connected' : denied ? 'error' : 'available', detail: v.active ? 'ON (indicator visible)' : `permission: ${v.permission}` },
             { name: 'Vision model', state: v.model ? 'connected' : 'not-configured', detail: v.model ? `${v.provider} · ${v.model}` : (v.reason ?? 'none'), settings: 'providers' },
-            { name: 'Visual Intelligence Engine', state: 'available', detail: 'renders on this Mac' },
             { name: 'Screen awareness', state: this.d.settings().awareness.mode === 'off' ? 'off' : 'connected', detail: this.d.settings().awareness.mode, settings: 'companion' }
           ],
           facts: [{ label: 'Frames analysed this session', value: String(v.framesSent) }]
@@ -317,6 +320,21 @@ export class BranchService {
             { label: 'Autonomy', value: AUTONOMY[a.level] },
             { label: 'Concurrency', value: String(a.concurrency) }
           ]
+        }
+      }
+      case 'learn': {
+        const vs = this.d.visual?.() ?? { session: null, lessons: 0 }
+        return {
+          ok: true,
+          degraded: aiDown,
+          verified: true,
+          why: vs.session ? `Lesson open: ${vs.session}` : `${vs.lessons} saved lesson(s)${aiDown ? ' · new lessons need the AI provider' : ''}`,
+          connections: [
+            { name: 'Visual Intelligence Engine', state: 'connected', detail: 'renders on this Mac (WebGL); built-in models work offline' },
+            { name: 'Lesson library', state: 'connected', detail: `${vs.lessons} saved lesson(s)` },
+            aiConn
+          ],
+          facts: [{ label: 'Saved lessons', value: String(vs.lessons) }]
         }
       }
       case 'integrations': {

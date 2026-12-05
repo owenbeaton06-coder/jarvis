@@ -277,12 +277,18 @@ app.on('second-instance', (_e, argv) => {
     return
   }
   // `--snap`: home screen snapshot of the JARVIS window only (checks/snap.png).
-  if (argv.includes('--snap')) {
+  const snapArg = argv.find((a) => a === '--snap' || a.startsWith('--snap='))
+  if (snapArg) {
     void (async () => {
       const j = jarvis
       if (!j) return
       showWindow()
+      const target = (snapArg.split('=')[1] || 'home') as Extract<MainEvent, { type: 'navigate' }>['target']
       j.emit({ type: 'navigate', target: 'home' })
+      if (target !== 'home') {
+        await new Promise((r) => setTimeout(r, 300))
+        j.emit({ type: 'navigate', target })
+      }
       await new Promise((r) => setTimeout(r, 3500))
       const { mkdirSync, writeFileSync } = await import('node:fs')
       const dir = join(j.paths.dataDir, 'checks')

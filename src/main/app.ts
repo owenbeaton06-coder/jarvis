@@ -322,7 +322,8 @@ export class JarvisApp {
       jobs: () => this.jobs.status(),
       finance: this.finance,
       vision: () => this.vision.status(this.cameraPermission()),
-      camera: () => ({ permission: this.cameraPermission(), active: this.visionSession.active })
+      camera: () => ({ permission: this.cameraPermission(), active: this.visionSession.active }),
+      visual: () => ({ session: this.visual.session?.doc.title ?? null, lessons: (this.repos.db.$raw.prepare('SELECT count(*) AS n FROM visual_lessons').get() as { n: number }).n })
     })
     this.intel = new IntelService({
       repos: this.repos,
@@ -1693,6 +1694,23 @@ export class JarvisApp {
       'visual.close': () => this.visual.close(),
       'visual.save': (title) => this.visual.save(title),
       'visual.lessons': () => this.repos.visual.list(100),
+      // Learn Mode history: every lesson JARVIS built (from the activity log, where the full spec is kept), newest first.
+      'visual.history': () => {
+        const rows = this.repos.db.$raw
+          .prepare("SELECT id, tool, args, created_at AS at FROM activity_log WHERE tool IN ('create_visualization', 'compare_models') AND status = 'ok' ORDER BY id DESC LIMIT 60")
+          .all() as { id: number; tool: string; args: string; at: string }[]
+        return rows.map((r) => {
+          let spec: Record<string, unknown> | null = null
+          try {
+            spec = (JSON.parse(r.args) as { spec?: Record<string, unknown> }).spec ?? null
+          } catch {
+            /* truncated (very large custom lesson): listed but not reopenable */
+          }
+          const tpl = typeof spec?.template === 'string' ? spec.template : null
+          const title = typeof spec?.title === 'string' ? spec.title : tpl ? tpl.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Visual lesson'
+          return { id: r.id, at: r.at, kind: r.tool === 'compare_models' ? ('compare' as const) : ('lesson' as const), title, level: typeof spec?.level === 'string' ? spec.level : null, spec: r.tool === 'create_visualization' ? spec : null }
+        })
+      },
       'visual.open': (id) => this.visual.open(id),
       'visual.duplicate': (id) => {
         const l = this.repos.visual.duplicate(id)

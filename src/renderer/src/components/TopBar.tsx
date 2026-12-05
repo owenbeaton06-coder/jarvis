@@ -76,12 +76,15 @@ export function TopBar() {
         {google?.connected && mail && mail.importantUnread > 0 && <IconChip icon={<Mail size={15} />} tone="warn" title={`${mail.importantUnread} important unread email(s)`} onClick={() => useStore.setState({ mailOpen: true })} badge={String(mail.importantUnread)} />}
         {ai.tone === 'bad' && <IconChip icon={<Brain size={15} />} tone="bad" title={ai.title} onClick={() => openSettings('providers')} />}
         <IconChip icon={online === false ? <WifiOff size={15} /> : <Wifi size={15} />} tone={online === false ? 'bad' : 'ok'} title={online === false ? 'Offline' : system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : `Online${system?.network.iface ? ` (${system.network.iface})` : ''}`} />
-        <IconChip
-          icon={voice.micOn ? <Radio size={15} /> : <MicOff size={15} />}
-          tone={voice.error ? 'bad' : wakeOn ? 'ok' : voice.micOn ? 'ok' : 'off'}
-          title={`${voice.error ?? (wakeOn ? 'Listening for “Hey JARVIS” (on this Mac)' : voice.micOn ? 'Microphone on' : 'Microphone off')} · ${tts.title}. Click to turn the microphone ${voice.micOn ? 'off' : 'on'}.`}
-          onClick={() => void call(voice.micOn ? 'voice.stop' : 'voice.start').catch((e) => toast(errText(e), 'error'))}
-        />
+        <MicToggle />
+        {voice.micOn && (
+          <IconChip
+            icon={<Radio size={15} />}
+            tone={voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : wakeOn ? 'ok' : 'off'}
+            title={`${wakeOn ? 'Listening for “Hey JARVIS” (on this Mac)' : 'Wake word off'} · ${tts.title}. Click for voice settings.`}
+            onClick={() => openSettings('voice')}
+          />
+        )}
         <button
           className={`no-drag flex h-8 items-center gap-1 rounded-md border px-2 font-display text-[11px] ${!b ? 'border-white/15 text-muted' : !b.charging && b.percent <= 15 ? 'border-crimson/50 text-crimson' : !b.charging && b.percent <= 30 ? 'border-amber/50 text-amber' : 'border-[#3ddc84]/40 text-[#3ddc84]'}`}
           title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
@@ -94,6 +97,40 @@ export function TopBar() {
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />
       </div>
     </header>
+  )
+}
+
+/** Microphone on/off: always visible; green and labelled when live, so it is never on unnoticed. */
+function MicToggle() {
+  const voice = useStore((s) => s.voice)
+  const [busy, setBusy] = useState(false)
+  const on = voice.micOn
+  const live = on && (voice.mode === 'capturing' || voice.mode === 'transcribing')
+  const toggle = async () => {
+    setBusy(true)
+    try {
+      await call(on ? 'voice.stop' : 'voice.start')
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button
+      onClick={() => void toggle()}
+      disabled={busy}
+      aria-pressed={on}
+      aria-label={on ? 'Turn microphone off' : 'Turn microphone on'}
+      title={voice.error ?? (on ? 'Microphone on (audio stays on this Mac). Click to turn off.' : 'Microphone off. Click to turn on.')}
+      className={`no-drag relative flex h-8 items-center gap-1.5 rounded-md border px-2.5 font-display text-[10.5px] tracking-[0.12em] uppercase transition disabled:opacity-60 ${
+        voice.error ? 'border-crimson/50 text-crimson' : on ? 'border-[#3ddc84]/50 bg-[#3ddc84]/10 text-[#3ddc84] shadow-[0_0_12px_-4px_#3ddc84]' : 'border-white/15 text-muted hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-ink'
+      }`}
+    >
+      {on ? <Mic size={15} /> : <MicOff size={15} />}
+      {on ? 'Mic on' : 'Mic off'}
+      {live && <span className="absolute -top-1 -right-1 h-2 w-2 animate-pulse rounded-full bg-[#3ddc84]" />}
+    </button>
   )
 }
 

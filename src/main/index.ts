@@ -277,6 +277,14 @@ app.on('second-instance', (_e, argv) => {
     return
   }
   // `--snap`: home screen snapshot of the JARVIS window only (checks/snap.png).
+  // `--dom-check=<css selector>`: report whether an element is on screen in the main window (for UI checks).
+  const domSel = argv.find((a) => a.startsWith('--dom-check='))?.slice('--dom-check='.length)
+  if (domSel && win && !win.isDestroyed()) {
+    void win.webContents
+      .executeJavaScript(`(() => { const els = [...document.querySelectorAll(${JSON.stringify(domSel)})]; return els.map((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { text: e.innerText.slice(0, 80), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), visible: cs.visibility !== 'hidden' && cs.display !== 'none' && r.width > 0 } }) })()`)
+      .then((r) => jarvis?.writeResult('dom-check.json', { selector: domSel, found: r, width: win!.getContentSize()[0] }))
+    return
+  }
   const snapArg = argv.find((a) => a === '--snap' || a.startsWith('--snap='))
   if (snapArg) {
     void (async () => {

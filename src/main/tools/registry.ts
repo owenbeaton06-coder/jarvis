@@ -21,7 +21,7 @@ export interface ToolServices {
   pickFile: () => Promise<string | null>
   trashItem: (path: string) => Promise<void>
   /** Gmail client (throws a clear error when Google isn't connected). */
-  gmail?: () => GmailClient
+  gmail?: () => import('../integrations/google/gmail').MailApi
   /** Active schedule source (Google Calendar or macOS Calendar). */
   calendar?: () => CalendarSource
   /** Paths the user explicitly handed to JARVIS this session (picked or dropped). */

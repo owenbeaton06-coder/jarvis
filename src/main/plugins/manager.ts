@@ -2,7 +2,7 @@
 // permissions, capabilities, test, sync, errors), modular adapters, and a persistent record of each
 // plugin's last test and sync. Adding a plugin = adding an adapter to the list.
 import { createHash } from 'node:crypto'
-import type { PluginCapability, PluginField, PluginId, PluginInfo, PluginState } from '@shared/plugins'
+import type { PluginCapability, PluginField, PluginId, PluginInfo, PluginMethod, PluginState } from '@shared/plugins'
 import type { GoogleStatus, Settings } from '@shared/types'
 import type { Repos } from '../db'
 import type { SecretVault } from '../secrets'
@@ -10,7 +10,8 @@ import type { GoogleAuth } from '../integrations/google/oauth'
 import { GmailClient } from '../integrations/google/gmail'
 import { GoogleCalendarClient } from '../integrations/google/calendar'
 import type { NativeBridge } from '../integrations/native'
-import { NotionClient, type NotionPageRef } from '../integrations/notion'
+import { NotionAuth, NotionClient, type NotionPageRef } from '../integrations/notion'
+import { MacMailClient } from '../integrations/macmail'
 import { CANVA_SCOPES, CanvaAuth, CanvaClient } from '../integrations/canva'
 
 /** What each adapter provides. */
@@ -24,9 +25,9 @@ export interface PluginAdapter {
   syncMode: PluginInfo['sync']['mode']
   syncDescribe: string
   /** Current state from real checks (no network unless cheap and needed). */
-  state(): Promise<{ state: PluginState; message: string | null; account: string | null; permissions: { label: string; granted: boolean }[]; setup: PluginInfo['setup'] }>
+  state(): Promise<{ state: PluginState; message: string | null; account: string | null; permissions: { label: string; granted: boolean }[]; setup: PluginInfo['setup']; methods?: PluginMethod[]; via?: string | null }>
   configure?(values: Record<string, string>): Promise<void>
-  connect?(): Promise<void>
+  connect?(method?: string): Promise<void>
   cancel?(): void
   disconnect?(): Promise<void>
   /** A real API round trip; returns what it proved, throws on failure. */
@@ -45,6 +46,8 @@ export interface PluginDeps {
   openExternal: (url: string) => Promise<void>
   log: (msg: string, err?: unknown) => void
   changed: (entity: 'mail' | 'calendar' | 'tasks') => void
+  /** Ask macOS for Calendar access (the system prompt, attributed to JARVIS). */
+  requestCalendar: () => Promise<{ calendar: string }>
 }
 
 type Row = { id: string; last_test_at: string | null; last_test_ok: number | null; last_test_detail: string | null; last_sync_at: string | null; last_sync_ok_at: string | null; last_sync_detail: string | null; last_error: string | null }
@@ -53,6 +56,8 @@ export class PluginManager {
   readonly adapters: PluginAdapter[]
   readonly notion: () => NotionClient | null
   readonly canva: { auth: CanvaAuth; client: CanvaClient }
+  readonly notionAuth: NotionAuth
+  readonly macMail = new MacMailClient()
   private busy = new Map<PluginId, string>()
 
   constructor(private d: PluginDeps) {
@@ -62,7 +67,8 @@ export class PluginManager {
     }
     const auth = new CanvaAuth(d.vault, () => d.settings().plugins.canva, d.openExternal)
     this.canva = { auth, client: new CanvaClient(() => auth.accessToken()) }
-    this.adapters = [googleCalendar(d), tasks(d), gmail(d), notion(d, this.notion), canva(d, this.canva)]
+    this.notionAuth = new NotionAuth(d.vault, () => d.settings().plugins.notion, d.openExternal)
+    this.adapters = [googleCalendar(d), tasks(d), gmail(d, this.macMail), notion(d, this.notion, this.notionAuth), canva(d, this.canva)]
   }
 
   private adapter(id: string): PluginAdapter {
@@ -89,7 +95,7 @@ export class PluginManager {
     try {
       st = await a.state()
     } catch (e) {
-      st = { state: 'error', message: e instanceof Error ? e.message : String(e), account: null, permissions: [], setup: null }
+      st = { state: 'error', message: e instanceof Error ? e.message : String(e), account: null, permissions: [], setup: null, methods: [], via: null }
     }
     if (this.busy.get(a.id) === 'connect') st = { ...st, state: 'connecting', message: st.message ?? 'Waiting for you to finish signing in in your browser…' }
     const r = this.row(a.id)
@@ -105,13 +111,15 @@ export class PluginManager {
       sync: { mode: a.syncMode, describe: a.syncDescribe, lastAt: r?.last_sync_at ?? null, lastOkAt: r?.last_sync_ok_at ?? null, detail: r?.last_sync_detail ?? null },
       lastTest: r?.last_test_at ? { at: r.last_test_at, ok: !!r.last_test_ok, detail: r.last_test_detail ?? '' } : null,
       lastError: r?.last_error ?? null,
+      methods: st.methods ?? [],
+      via: st.via ?? null,
       actions: {
-        connect: !!a.connect && !connected && st.state !== 'unconfigured' && st.state !== 'connecting',
+        connect: !!a.connect && !connected && st.state !== 'connecting' && (st.methods ?? []).some((m) => m.available),
         reconnect: !!a.connect && (connected || st.state === 'error'),
         disconnect: !!a.disconnect && (connected || st.state === 'error'),
         cancel: !!a.cancel && st.state === 'connecting',
         sync: !!a.sync && connected,
-        test: st.state !== 'unconfigured'
+        test: st.state === 'connected' || st.state === 'error' || a.id === 'tasks'
       }
     }
   }
@@ -127,12 +135,12 @@ export class PluginManager {
     return this.info(id)
   }
 
-  async connect(id: string): Promise<PluginInfo> {
+  async connect(id: string, method?: string): Promise<PluginInfo> {
     const a = this.adapter(id)
     if (!a.connect) throw new Error(`${a.name} does not need connecting.`)
     this.busy.set(a.id, 'connect')
     try {
-      await a.connect()
+      await a.connect(method)
       this.record(a.id, { last_error: null })
       await this.test(id).catch(() => undefined) // prove it works right away
     } catch (e) {
@@ -245,7 +253,22 @@ function googleState(s: GoogleStatus, d: PluginDeps, service: string): Awaited<R
   }
 }
 
+function googleMethods(d: PluginDeps, api: GoogleStatus): PluginMethod[] {
+  return [
+    { id: 'mac', label: 'Use my Mac’s Google account', description: 'Uses the Google account you added in System Settings → Internet Accounts. No developer setup; macOS asks once for permission.', available: true, needs: null, primary: true },
+    { id: 'api', label: 'Sign in with Google directly', description: 'Google’s own sign-in page and the Google APIs (full Gmail search, sending from JARVIS). Needs a one-time Google Cloud registration.', available: api.clientConfigured, needs: api.clientConfigured ? null : 'Register JARVIS with Google once (below).', primary: false }
+  ]
+}
+
 function googleCalendar(d: PluginDeps): PluginAdapter {
+  const macCalendars = async () => {
+    if (!d.native.available) return null
+    const acc = await d.native.access().catch(() => null)
+    if (acc?.calendar !== 'granted') return { granted: false, google: [] as string[], total: 0 }
+    const c = await d.native.calendars().catch(() => null)
+    const google = [...new Set((c?.eventCalendars ?? []).filter((x) => /google|gmail/i.test(x.source)).map((x) => x.source))]
+    return { granted: true, google, total: c?.eventCalendars.length ?? 0 }
+  }
   return {
     id: 'google-calendar',
     name: 'Google Calendar',
@@ -253,63 +276,112 @@ function googleCalendar(d: PluginDeps): PluginAdapter {
     description: 'Your Google calendars: upcoming events, availability, creating and changing events.',
     auth: 'oauth',
     syncMode: 'live',
-    syncDescribe: 'Read live from Google on every request (no copy kept, so it is always current).',
+    syncDescribe: 'Read live on every request (through macOS Calendar or Google’s API); no copy is kept, so it is always current.',
     capabilities: [
       { id: 'read', label: 'Read events', description: 'Upcoming events and event details', tools: ['calendar_list', 'get_calendar_event', 'search_calendar_events', 'list_calendars'], confirm: false },
       { id: 'availability', label: 'Check availability', description: 'Conflicts and free time', tools: ['calendar_conflicts'], confirm: false },
       { id: 'write', label: 'Create and change events', description: 'New events, edits, deletions', tools: ['calendar_create', 'update_calendar_event', 'delete_calendar_event'], confirm: true }
     ],
-    state: async () => googleState(d.calendar.refreshStatus(), d, 'Google Calendar'),
+    state: async () => {
+      const api = d.calendar.refreshStatus()
+      if (api.connected) return { ...googleState(api, d, 'Google Calendar'), methods: googleMethods(d, api), via: 'api' }
+      const mac = await macCalendars()
+      const base = googleState(api, d, 'Google Calendar')
+      if (mac?.granted && d.settings().calendarSource !== 'google')
+        return {
+          ...base,
+          state: 'connected',
+          message: mac.google.length ? null : 'macOS Calendar works, but no Google account is in it yet. Add Google in System Settings → Internet Accounts (turn Calendars on).',
+          account: mac.google.length ? `Through your Mac: ${mac.google.join(', ')}` : `Through your Mac (${mac.total} calendar(s))`,
+          permissions: [{ label: 'macOS Calendar access', granted: true }],
+          methods: googleMethods(d, api),
+          via: 'mac'
+        }
+      return { ...base, state: mac && !mac.granted && mac.total === 0 ? 'disconnected' : base.state === 'unconfigured' ? 'disconnected' : base.state, message: 'Choose how to sign in below.', methods: googleMethods(d, api), via: null }
+    },
     configure: (v) => configureGoogle(d, v),
-    connect: async () => {
-      const st = await d.calendar.connect()
+    connect: async (method) => {
+      if (method === 'api') {
+        const st = await d.calendar.connect()
+        d.changed('calendar')
+        if (!st.connected) throw new Error(st.message ?? 'Google Calendar did not connect.')
+        return
+      }
+      const r = await d.requestCalendar()
+      if (r.calendar !== 'granted') throw new Error('macOS Calendar access was not granted. Allow JARVIS in System Settings → Privacy & Security → Calendars.')
+      if (d.settings().calendarSource === 'google') d.updateSettings({ calendarSource: 'auto' } as never)
       d.changed('calendar')
-      if (!st.connected) throw new Error(st.message ?? 'Google Calendar did not connect.')
     },
     cancel: () => void d.calendar.cancel(),
     disconnect: async () => {
+      // Only the direct Google sign-in can be revoked here; macOS Calendar access is managed by macOS.
+      if (!d.calendar.refreshStatus().connected) throw new Error('JARVIS reads your calendars through macOS here. To stop, remove its access in System Settings → Privacy & Security → Calendars.')
       await d.calendar.disconnect()
       d.changed('calendar')
     },
     test: async () => {
-      const c = new GoogleCalendarClient((f) => d.calendar.accessToken(f))
-      const cals = await c.calendars()
-      const ev = await c.events(new Date(), new Date(Date.now() + 7 * 86400_000))
-      return `Read ${cals.length} calendar(s) and ${ev.length} event(s) in the next 7 days`
+      if (d.calendar.refreshStatus().connected) {
+        const c = new GoogleCalendarClient((f) => d.calendar.accessToken(f))
+        const cals = await c.calendars()
+        const ev = await c.events(new Date(), new Date(Date.now() + 7 * 86400_000))
+        return `Google API: ${cals.length} calendar(s), ${ev.length} event(s) in the next 7 days`
+      }
+      const mac = await macCalendars()
+      if (!mac?.granted) throw new Error('Not connected: macOS Calendar access is not granted.')
+      const ev = await d.native.events(new Date(), new Date(Date.now() + 7 * 86400_000))
+      return `macOS Calendar: ${mac.total} calendar(s)${mac.google.length ? ` incl. Google (${mac.google.join(', ')})` : ', no Google account yet'}; ${ev.length} event(s) in the next 7 days`
     }
   }
 }
 
-function gmail(d: PluginDeps): PluginAdapter {
+function gmail(d: PluginDeps, mac: MacMailClient): PluginAdapter {
   return {
     id: 'gmail',
     name: 'Gmail',
     vendor: 'Google',
-    description: 'Search and read mail, threads and drafts; find what needs attention. Sending always asks you first.',
+    description: 'Search and read mail, find what needs attention, and draft replies. Sending always asks you first.',
     auth: 'oauth',
     syncMode: 'live',
-    syncDescribe: 'Read live from Gmail when asked; message contents are not stored by JARVIS.',
+    syncDescribe: 'Read live when asked (through Mail on your Mac or Google’s API); message contents are not stored by JARVIS.',
     capabilities: [
       { id: 'read', label: 'Read and search', description: 'Inbox overview, search, messages and threads', tools: ['gmail_overview', 'gmail_search', 'gmail_read', 'gmail_thread'], confirm: false },
       { id: 'priority', label: 'Important mail and deadlines', description: 'Ranks mail that likely needs you', tools: ['gmail_priority'], confirm: false },
-      { id: 'drafts', label: 'Drafts', description: 'Create, edit and delete drafts', tools: ['gmail_list_drafts', 'gmail_create_draft', 'gmail_update_draft', 'gmail_delete_draft'], confirm: true },
-      { id: 'send', label: 'Send', description: 'Sends a draft only after you approve it', tools: ['gmail_send_draft'], confirm: true }
+      { id: 'drafts', label: 'Drafts', description: 'Create drafts (through your Mac: opened in Mail for you to send)', tools: ['gmail_list_drafts', 'gmail_create_draft', 'gmail_update_draft', 'gmail_delete_draft'], confirm: true },
+      { id: 'send', label: 'Send', description: 'Direct Google sign-in only: sends a draft after you approve it', tools: ['gmail_send_draft'], confirm: true }
     ],
-    state: async () => googleState(d.gmail.refreshStatus(), d, 'Gmail'),
+    state: async () => {
+      const api = d.gmail.refreshStatus()
+      const base = googleState(api, d, 'Gmail')
+      if (api.connected) return { ...base, methods: googleMethods(d, api), via: 'api' }
+      if (d.settings().plugins.gmailVia === 'mac') return { ...base, state: 'connected', message: null, account: 'Through Mail on your Mac', permissions: [{ label: 'Control Mail (macOS Automation)', granted: true }], methods: googleMethods(d, api), via: 'mac' }
+      return { ...base, state: 'disconnected', message: 'Choose how to sign in below.', methods: googleMethods(d, api), via: null }
+    },
     configure: (v) => configureGoogle(d, v),
-    connect: async () => {
-      const st = await d.gmail.connect()
+    connect: async (method) => {
+      if (method === 'api') {
+        const st = await d.gmail.connect()
+        d.changed('mail')
+        if (!st.connected) throw new Error(st.message ?? 'Gmail did not connect.')
+        return
+      }
+      const accts = await mac.accounts() // macOS asks once whether JARVIS may control Mail
+      if (!accts.length) throw new Error('Mail has no Google account. Add Google in System Settings → Internet Accounts (turn Mail on), then try again.')
+      d.updateSettings({ plugins: { ...d.settings().plugins, gmailVia: 'mac' } })
       d.changed('mail')
-      if (!st.connected) throw new Error(st.message ?? 'Gmail did not connect.')
     },
     cancel: () => void d.gmail.cancel(),
     disconnect: async () => {
-      await d.gmail.disconnect()
+      if (d.gmail.refreshStatus().connected) await d.gmail.disconnect()
+      d.updateSettings({ plugins: { ...d.settings().plugins, gmailVia: null } })
       d.changed('mail')
     },
     test: async () => {
-      const p = await new GmailClient((f) => d.gmail.accessToken(f)).profile()
-      return `Signed in as ${p.emailAddress}; ${p.messagesTotal.toLocaleString()} messages in the mailbox`
+      if (d.gmail.refreshStatus().connected) {
+        const p = await new GmailClient((f) => d.gmail.accessToken(f)).profile()
+        return `Google API: signed in as ${p.emailAddress}; ${p.messagesTotal.toLocaleString()} messages`
+      }
+      const o = await mac.overview()
+      return `Mail on your Mac: ${o.email}; ${o.unreadInbox} unread of ${o.totalInbox.toLocaleString()} in the inbox`
     }
   }
 }
@@ -354,62 +426,97 @@ function tasks(d: PluginDeps): PluginAdapter {
   }
 }
 
-function notion(d: PluginDeps, client: () => NotionClient | null): PluginAdapter {
+function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAuth): PluginAdapter {
   return {
     id: 'notion',
     name: 'Notion',
     vendor: 'Notion',
-    description: 'Search and read the pages and databases you share with JARVIS, create pages and database entries, and keep a local mirror for JARVIS’s knowledge.',
-    auth: 'token',
+    description: 'Search and read the pages and databases you choose, create pages and database entries, and keep a local mirror for JARVIS’s knowledge.',
+    auth: 'oauth',
     syncMode: 'mirror',
-    syncDescribe: 'Shared pages are mirrored locally (title, link, text) so JARVIS can find them quickly; Sync refreshes only pages edited since last time.',
+    syncDescribe: 'The pages you shared are mirrored locally (title, link, text) so JARVIS can find them quickly; Sync refreshes only pages edited since last time.',
     capabilities: [
-      { id: 'search', label: 'Search workspace', description: 'Pages and databases shared with the integration', tools: ['notion_search'], confirm: false },
+      { id: 'search', label: 'Search workspace', description: 'Pages and databases you shared with JARVIS', tools: ['notion_search'], confirm: false },
       { id: 'read', label: 'Read pages and databases', description: 'Page text and database rows', tools: ['notion_read', 'notion_query_database'], confirm: false },
       { id: 'write', label: 'Create and update', description: 'New pages, database entries, appending to pages', tools: ['notion_create_page', 'notion_append'], confirm: true }
     ],
     state: async () => {
       const has = !!d.vault.get('notion')
+      const info = auth.info()
       const mirrored = (d.repos.db.$raw.prepare('SELECT count(*) AS n FROM notion_pages').get() as { n: number }).n
+      const cfg = d.settings().plugins.notion
+      const registered = auth.configured()
       return {
-        state: has ? 'connected' : 'unconfigured',
-        message: has ? null : 'Paste a Notion internal integration token to connect.',
-        account: has ? `${mirrored} page(s) mirrored` : null,
-        permissions: has
-          ? [
-              { label: 'Read content (pages shared with the integration)', granted: true },
-              { label: 'Insert and update content (if enabled for the integration)', granted: true }
-            ]
-          : [],
+        state: has ? 'connected' : 'disconnected',
+        message: has ? null : registered ? 'Ready: press “Sign in with Notion”.' : 'Register JARVIS with Notion once (below), then sign in.',
+        account: has ? `${info?.workspace ? `${info.workspace}${info.owner ? ` · ${info.owner}` : ''} · ` : ''}${mirrored} page(s) mirrored` : null,
+        permissions: has ? [{ label: 'Pages and databases you selected in Notion', granted: true }] : [],
+        via: has ? (info ? 'oauth' : 'token') : null,
+        methods: [
+          { id: 'oauth', label: 'Sign in with Notion', description: 'Opens Notion, where you choose which pages JARVIS may use.', available: registered, needs: registered ? null : 'Register JARVIS with Notion once (below).', primary: true },
+          { id: 'token', label: 'Use an integration token (advanced)', description: 'Paste an internal integration secret in the form below instead of signing in.', available: false, needs: 'Paste the token in the form below.', primary: false }
+        ],
         setup: {
-          fields: [{ id: 'token', label: 'Internal integration token', secret: true, placeholder: 'ntn_… or secret_…', stored: has }],
-          steps: [
-            'Open Notion → Settings → Connections → Develop or manage integrations (or the link below).',
-            'New integration → Internal → choose your workspace; enable Read, Update and Insert content.',
-            'Copy the Internal Integration Secret and paste it here.',
-            'In Notion, open each page or database JARVIS may use → ••• → Connections → add your integration (child pages are included).'
+          fields: [
+            { id: 'clientId', label: 'OAuth client ID (public integration)', secret: false, placeholder: 'e.g. 1a2b3c4d-…', value: cfg.clientId },
+            { id: 'clientSecret', label: 'OAuth client secret', secret: true, placeholder: 'secret_…', stored: !!d.vault.get('notion_client_secret') },
+            { id: 'redirect', label: 'Redirect URI (register exactly this)', secret: false, placeholder: 'http://localhost:3002/notion/callback', value: cfg.redirect },
+            { id: 'token', label: 'Or: internal integration token (advanced)', secret: true, placeholder: 'ntn_… or secret_…', stored: has && !info }
           ],
-          links: [{ label: 'My integrations', url: 'https://www.notion.so/profile/integrations' }]
+          steps: [
+            'One time: open Notion’s integrations page (link below) → New integration → type Public.',
+            'Add the redirect URI shown below exactly, fill in the required company/website fields (anything describing your own use is fine).',
+            'Copy the OAuth client ID and secret into the form below and save.',
+            'Then press “Sign in with Notion” and pick the pages JARVIS may use. Next time it’s just the sign-in.'
+          ],
+          links: [{ label: 'Notion integrations', url: 'https://www.notion.so/profile/integrations' }]
         }
       }
     },
     configure: async (v) => {
       const token = v.token?.trim()
-      if (!token) throw new Error('Paste the integration token.')
-      const me = await new NotionClient(token).me() // verify before storing: no fake "connected"
-      d.vault.set('notion', token)
-      d.log(`notion connected (${me.workspace ?? 'workspace'})`)
+      if (token) {
+        const me = await new NotionClient(token).me() // verify before storing: no fake "connected"
+        d.vault.set('notion', token)
+        d.vault.clear('notion_oauth')
+        d.log(`notion connected with a token (${me.workspace ?? 'workspace'})`)
+      }
+      const cur = d.settings().plugins.notion
+      if (v.clientId !== undefined || v.redirect !== undefined || v.clientSecret) {
+        const redirect = v.redirect?.trim() || cur.redirect
+        try {
+          const u = new URL(redirect)
+          if (u.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(u.hostname) || !u.port) throw new Error()
+        } catch {
+          throw new Error('The redirect URI must look like http://localhost:3002/notion/callback (with a port).')
+        }
+        d.updateSettings({ plugins: { ...d.settings().plugins, notion: { clientId: (v.clientId ?? cur.clientId).trim(), redirect } } })
+        if (v.clientSecret?.trim()) d.vault.set('notion_client_secret', v.clientSecret.trim())
+      }
     },
+    connect: async () => {
+      await auth.connect()
+    },
+    cancel: () => auth.cancel(),
     disconnect: async () => {
-      d.vault.clear('notion')
+      auth.disconnect()
       d.repos.db.$raw.prepare('DELETE FROM notion_pages').run()
     },
     test: async () => {
-      const c = client()
+      let c = client()
       if (!c) throw new Error('Notion is not connected.')
-      const me = await c.me()
+      let me
+      try {
+        me = await c.me()
+      } catch (e) {
+        // An expired sign-in: refresh once (rotating refresh token), then retry.
+        if ((e as { status?: number }).status === 401 && (await auth.refresh().catch(() => false))) {
+          c = client()!
+          me = await c.me()
+        } else throw e
+      }
       const s = await c.search('', { limit: 5 })
-      return `Connected to ${me.workspace ?? 'the workspace'} as ${me.name ?? 'the integration'}; ${s.items.length ? `${s.items.length}+ shared page(s) visible` : 'no pages shared with the integration yet'}`
+      return `Connected to ${me.workspace ?? 'the workspace'} as ${me.name ?? 'JARVIS'}; ${s.items.length ? `${s.items.length}+ page(s) visible` : 'no pages shared with JARVIS yet'}`
     },
     sync: async () => syncNotion(d, client())
   }
@@ -477,8 +584,10 @@ function canva(d: PluginDeps, cv: { auth: CanvaAuth; client: CanvaClient }): Plu
       const t = cv.auth.tokens()
       const granted = new Set((t?.scope ?? '').split(/\s+/).filter(Boolean))
       return {
-        state: !configured ? 'unconfigured' : t ? 'connected' : 'disconnected',
-        message: !configured ? 'Add your Canva integration’s client ID and secret to connect.' : t ? null : 'Ready to connect.',
+        via: t ? 'oauth' : null,
+        methods: [{ id: 'oauth', label: 'Sign in with Canva', description: 'Opens Canva to approve access to your designs.', available: configured, needs: configured ? null : 'Register JARVIS with Canva once (below).', primary: true }],
+        state: t ? 'connected' : 'disconnected',
+        message: !configured ? 'Register JARVIS with Canva once (below), then sign in.' : t ? null : 'Ready: press “Sign in with Canva”.',
         account: t ? 'Canva account (connected)' : null,
         permissions: t ? CANVA_SCOPES.map((s) => ({ label: s, granted: granted.size ? granted.has(s) : true })) : [],
         setup: {

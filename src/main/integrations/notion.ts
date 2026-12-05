@@ -1,6 +1,10 @@
 // Notion API client (https://developers.notion.com, API version 2022-06-28). Authenticates with an
 // internal integration token the user creates at notion.so/my-integrations and shares pages with;
 // JARVIS sees only what was shared. Rate limit: ~3 requests/second — callers stay well below it.
+import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
+import type { SecretVault } from '../secrets'
+
 const API = 'https://api.notion.com/v1'
 const VERSION = '2022-06-28'
 
@@ -169,4 +173,102 @@ function toProp(type: string, value: string): unknown {
   if (type === 'url') return { url: value }
   if (type === 'email') return { email: value }
   return { rich_text: [{ text: { content: value } }] }
+}
+
+// ---------------------------------------------------------------- OAuth (public integration)
+// "Sign in with Notion": the user picks which pages JARVIS may use on Notion's own page. Needs a
+// public integration registered once (client ID + secret + redirect URL). The access token is
+// stored as the 'notion' secret (so the client above works unchanged); the refresh token and
+// workspace details as 'notion_oauth'. Refresh tokens rotate on every refresh.
+
+export const NOTION_DEFAULT_REDIRECT = 'http://localhost:3002/notion/callback'
+
+export class NotionAuth {
+  private pending: { abort: () => void } | null = null
+  constructor(
+    private vault: SecretVault,
+    private cfg: () => { clientId: string; redirect: string },
+    private openBrowser: (url: string) => Promise<void>,
+    private fetchImpl: typeof fetch = fetch
+  ) {}
+
+  configured(): boolean {
+    return !!this.cfg().clientId && !!this.vault.get('notion_client_secret')
+  }
+
+  info(): { workspace: string | null; owner: string | null } | null {
+    const raw = this.vault.local('notion_oauth')
+    if (!raw) return null
+    try {
+      const j = JSON.parse(raw) as { workspace_name?: string; owner_email?: string }
+      return { workspace: j.workspace_name ?? null, owner: j.owner_email ?? null }
+    } catch {
+      return null
+    }
+  }
+
+  private basic(): string {
+    const { clientId } = this.cfg()
+    const secret = this.vault.get('notion_client_secret')
+    if (!clientId || !secret) throw new NotionError('Register JARVIS with Notion once (client ID and secret) first.', 0)
+    return `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`
+  }
+
+  private async token(body: Record<string, string>): Promise<void> {
+    const res = await this.fetchImpl('https://api.notion.com/v1/oauth/token', { method: 'POST', headers: { Authorization: this.basic(), 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+    const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string | null; workspace_name?: string; workspace_id?: string; owner?: { user?: { person?: { email?: string } } }; error?: string; message?: string }
+    if (!res.ok || !j.access_token) throw new NotionError(j.message ?? j.error ?? `Notion sign-in failed (${res.status})`, res.status)
+    this.vault.set('notion', j.access_token)
+    const prev = this.info()
+    this.vault.set('notion_oauth', JSON.stringify({ refresh_token: j.refresh_token ?? null, workspace_name: j.workspace_name ?? prev?.workspace ?? null, workspace_id: j.workspace_id ?? null, owner_email: j.owner?.user?.person?.email ?? prev?.owner ?? null }))
+  }
+
+  async connect(): Promise<void> {
+    const redirect = new URL(this.cfg().redirect)
+    if (!['localhost', '127.0.0.1'].includes(redirect.hostname) || redirect.protocol !== 'http:' || !redirect.port) throw new NotionError('The redirect URL must be like http://localhost:3002/notion/callback (and registered in your Notion integration).', 0)
+    const state = randomBytes(24).toString('hex')
+    this.pending?.abort()
+    const code = await new Promise<string>((resolve, reject) => {
+      const server = createServer((req, res) => {
+        const u = new URL(req.url ?? '/', redirect.origin)
+        if (u.pathname !== redirect.pathname) return void res.writeHead(404).end()
+        const err = u.searchParams.get('error')
+        const ok = !err && u.searchParams.get('state') === state && u.searchParams.get('code')
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<html><body style="font-family:-apple-system;background:#05101a;color:#dff6ff;display:flex;align-items:center;justify-content:center;height:100vh"><h2>${ok ? 'Notion is connected to JARVIS. You can close this tab.' : 'Notion sign-in did not complete. You can close this tab.'}</h2></body></html>`)
+        server.close()
+        clearTimeout(timer)
+        this.pending = null
+        if (err) reject(new NotionError(err === 'access_denied' ? 'Notion access was declined.' : `Notion returned an error: ${err}`, 0))
+        else if (!ok) reject(new NotionError('The Notion sign-in response did not match this request; try again.', 0))
+        else resolve(u.searchParams.get('code')!)
+      })
+      const timer = setTimeout(() => (server.close(), reject(new NotionError('Timed out waiting for Notion sign-in (5 minutes).', 0))), 5 * 60_000)
+      this.pending = { abort: () => (server.close(), clearTimeout(timer), reject(new NotionError('Sign-in cancelled.', 0))) }
+      server.on('error', (e) => reject(new NotionError(`Could not listen on ${redirect.host} (${(e as NodeJS.ErrnoException).code ?? e.message}).`, 0)))
+      server.listen(Number(redirect.port), redirect.hostname, () => {
+        const url = new URL('https://api.notion.com/v1/oauth/authorize')
+        url.search = new URLSearchParams({ client_id: this.cfg().clientId, response_type: 'code', owner: 'user', redirect_uri: redirect.toString(), state }).toString()
+        void this.openBrowser(url.toString())
+      })
+    })
+    await this.token({ grant_type: 'authorization_code', code, redirect_uri: redirect.toString() })
+  }
+
+  cancel(): void {
+    this.pending?.abort()
+  }
+
+  /** Use the stored refresh token (rotates) when Notion rejects the access token. */
+  async refresh(): Promise<boolean> {
+    const raw = this.vault.local('notion_oauth')
+    const rt = raw ? (JSON.parse(raw) as { refresh_token?: string | null }).refresh_token : null
+    if (!rt) return false
+    await this.token({ grant_type: 'refresh_token', refresh_token: rt })
+    return true
+  }
+
+  disconnect(): void {
+    this.vault.clear('notion')
+    this.vault.clear('notion_oauth')
+  }
 }

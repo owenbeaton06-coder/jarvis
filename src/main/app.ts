@@ -24,7 +24,7 @@ import { buildBriefing, spokenBriefing } from './briefing'
 import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
-import { GmailClient } from './integrations/google/gmail'
+import { GmailClient, type MailApi } from './integrations/google/gmail'
 import type { DiagnosticsResult } from '@shared/api'
 import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -298,7 +298,8 @@ export class JarvisApp {
       native: this.native,
       openExternal: (url) => shell.openExternal(url),
       log: this.log,
-      changed: (entity) => this.emit({ type: 'data-changed', entity })
+      changed: (entity) => this.emit({ type: 'data-changed', entity }),
+      requestCalendar: () => this.requestMacAccess('calendar')
     })
     this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
@@ -871,9 +872,11 @@ export class JarvisApp {
     return calendarSource(this.settings, this.native, this.googleCalendar)
   }
 
-  gmail(): GmailClient {
-    if (!this.google.getStatus().connected) throw new Error('Gmail is not connected. Connect your Google account in Settings → System → Google, then try again.')
-    return new GmailClient((force) => this.google.accessToken(force))
+  /** Gmail through Google's API when signed in directly, otherwise through Mail on this Mac when chosen. */
+  gmail(): MailApi {
+    if (this.google.getStatus().connected) return new GmailClient((force) => this.google.accessToken(force))
+    if (this.settings.plugins.gmailVia === 'mac') return this.plugins.macMail
+    throw new Error('Gmail is not connected. Connect it in Settings → Plugins & Integrations → Gmail (your Mac’s Google account works, no setup).')
   }
 
   provider(): LLMProvider {
@@ -1710,7 +1713,7 @@ export class JarvisApp {
       'plugins.list': () => this.plugins.list(),
       'plugins.get': (id) => this.plugins.info(z.enum(PLUGIN_IDS).parse(id)),
       'plugins.configure': (id, values) => this.plugins.configure(z.enum(PLUGIN_IDS).parse(id), z.record(z.string(), z.string().max(20000)).parse(values)),
-      'plugins.connect': (id) => this.plugins.connect(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.connect': (id, method) => this.plugins.connect(z.enum(PLUGIN_IDS).parse(id), z.enum(['mac', 'api', 'oauth']).optional().parse(method)),
       'plugins.cancel': (id) => this.plugins.cancel(z.enum(PLUGIN_IDS).parse(id)),
       'plugins.disconnect': (id) => this.plugins.disconnect(z.enum(PLUGIN_IDS).parse(id)),
       'plugins.test': (id) => this.plugins.test(z.enum(PLUGIN_IDS).parse(id)),

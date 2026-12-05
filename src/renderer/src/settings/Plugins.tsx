@@ -192,18 +192,13 @@ function PluginPage({ id, initial, onBack }: { id: PluginId; initial: PluginInfo
           {p.account && p.message && <div className="text-[12px] text-amber">{p.message}</div>}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {p.actions.connect && (
-            <Btn name="connect" icon={<Plug size={13} />} primary onClick={() => void act('connect', () => call('plugins.connect', id), `${p.name} connected`)}>
-              Connect
-            </Btn>
-          )}
           {p.actions.cancel && (
             <button className="hud-btn flex items-center gap-1.5" onClick={() => void call('plugins.cancel', id).then(refresh)}>
               <X size={13} /> Cancel
             </button>
           )}
           {p.actions.reconnect && (
-            <Btn name="connect" icon={<RefreshCw size={13} />} onClick={() => void act('connect', () => call('plugins.connect', id), `${p.name} reconnected`)}>
+            <Btn name="connect" icon={<RefreshCw size={13} />} onClick={() => void act('connect', () => call('plugins.connect', id, (p.via as 'mac' | 'api' | 'oauth' | null) ?? undefined), `${p.name} reconnected`)}>
               Reconnect
             </Btn>
           )}
@@ -224,7 +219,28 @@ function PluginPage({ id, initial, onBack }: { id: PluginId; initial: PluginInfo
           )}
         </div>
       </section>
-      {busy === 'connect' && <p className="text-[12.5px] text-accent">Finish signing in in your browser; this page updates when it’s done.</p>}
+      {busy === 'connect' && <p className="text-[12.5px] text-accent">Finish signing in (in your browser, or approve the macOS prompt); this page updates when it’s done.</p>}
+
+      {p.methods.length > 0 && p.state !== 'connected' && (
+        <section className="hud-panel p-4">
+          <h3 className="hud-label mb-2">Sign in</h3>
+          <div className="grid gap-2 md:grid-cols-2">
+            {p.methods
+              .filter((m) => m.id !== 'token')
+              .map((m) => (
+                <div key={m.id} className={`rounded-sm border p-3 ${m.primary ? 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.06)]' : 'border-white/10'}`}>
+                  <div className="mb-1 text-[14px] text-ink">{m.label}</div>
+                  <p className="mb-2 text-[12px] text-muted">{m.description}</p>
+                  <button className={`hud-btn flex items-center gap-1.5 ${m.primary ? 'primary' : ''}`} disabled={!m.available || !!busy} onClick={() => void act('connect', () => call('plugins.connect', id, m.id as 'mac' | 'api' | 'oauth'), `${p.name} connected`)}>
+                    {busy === 'connect' ? <Loader2 size={13} className="animate-spin" /> : <Plug size={13} />} {m.available ? (m.id === 'mac' ? 'Use my Mac’s account' : 'Sign in') : 'Not ready'}
+                  </button>
+                  {m.needs && <p className="mt-1 text-[11.5px] text-amber">{m.needs}</p>}
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+      {p.state === 'connected' && p.via && <p className="text-[12px] text-muted">Signed in {p.via === 'mac' ? 'through your Mac’s account' : p.via === 'api' ? 'directly with Google' : p.via === 'token' ? 'with an integration token' : `with ${p.vendor}`}.</p>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="hud-panel p-4">
@@ -284,7 +300,7 @@ function PluginPage({ id, initial, onBack }: { id: PluginId; initial: PluginInfo
 
       {p.setup && (
         <section className="hud-panel p-4">
-          <h3 className="hud-label mb-2">{p.state === 'connected' ? 'Configuration' : 'Set up'}</h3>
+          <h3 className="hud-label mb-2">{p.id === 'gmail' || p.id === 'google-calendar' ? 'One-time registration (only for “Sign in with Google directly”)' : p.state === 'connected' ? 'Configuration' : 'One-time registration'}</h3>
           <ol className="mb-3 list-decimal space-y-0.5 pl-5 text-[13px] text-muted">
             {p.setup.steps.map((s) => (
               <li key={s}>{s}</li>

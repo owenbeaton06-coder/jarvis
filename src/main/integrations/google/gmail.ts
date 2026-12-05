@@ -266,3 +266,6 @@ export class GmailClient {
     return this.req('/drafts/send', { method: 'POST', body: JSON.stringify({ id }) })
   }
 }
+
+/** What JARVIS uses from a mail client (implemented by the Gmail API client and by Mail on the Mac). */
+export type MailApi = Pick<GmailClient, 'overview' | 'profile' | 'search' | 'message' | 'thread' | 'priority' | 'drafts' | 'draft' | 'createDraft' | 'updateDraft' | 'deleteDraft' | 'sendDraft'>

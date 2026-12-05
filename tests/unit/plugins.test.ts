@@ -26,7 +26,7 @@ function fakeFetch(handler: (url: string, init: RequestInit) => Response | Promi
 function manager() {
   const h = harness()
   const g = (svc: string) => new GoogleAuth(h.vault, () => h.repos.settings.get().google.clientId, async () => undefined, () => undefined, { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', userinfo: 'https://openidconnect.googleapis.com/v1/userinfo' } as never, { key: svc === 'mail' ? 'google_oauth' : 'google_oauth_calendar', label: svc, scopes: [] } as never, () => false)
-  const m = new PluginManager({ repos: h.repos, vault: h.vault, settings: () => h.repos.settings.get(), updateSettings: (p) => void h.repos.settings.update(p), gmail: g('mail'), calendar: g('cal'), native: { available: false } as never, openExternal: async () => undefined, log: () => undefined, changed: () => undefined })
+  const m = new PluginManager({ repos: h.repos, vault: h.vault, settings: () => h.repos.settings.get(), updateSettings: (p) => void h.repos.settings.update(p), gmail: g('mail'), calendar: g('cal'), native: { available: false } as never, openExternal: async () => undefined, log: () => undefined, changed: () => undefined, requestCalendar: async () => ({ calendar: 'denied' }) })
   return { h, m }
 }
 
@@ -36,13 +36,17 @@ describe('plugin manager', () => {
     const list = await m.list()
     expect(list.map((p) => p.id)).toEqual(['google-calendar', 'tasks', 'gmail', 'notion', 'canva'])
     const by = Object.fromEntries(list.map((p) => [p.id, p]))
-    expect(by['google-calendar'].state).toBe('unconfigured')
-    expect(by.gmail.state).toBe('unconfigured')
-    expect(by.notion.state).toBe('unconfigured')
-    expect(by.canva.state).toBe('unconfigured')
+    for (const id of ['google-calendar', 'gmail', 'notion', 'canva']) expect(by[id].state, id).toBe('disconnected')
+    // Google: the Mac-account route needs no setup; direct sign-in needs the one-time registration.
+    expect(by.gmail.methods.map((m) => [m.id, m.available])).toEqual([
+      ['mac', true],
+      ['api', false]
+    ])
+    expect(by.notion.methods.find((m) => m.id === 'oauth')).toMatchObject({ available: false, needs: expect.stringMatching(/Register/) })
     expect(by.tasks.state).toBe('connected') // built in
     expect(by.gmail.capabilities.find((c) => c.id === 'send')).toMatchObject({ confirm: true, tools: ['gmail_send_draft'] })
-    expect(by.gmail.actions).toMatchObject({ connect: false, test: false }) // cannot connect before setup
+    expect(by.gmail.actions).toMatchObject({ connect: true, test: false }) // the Mac route is available; nothing to test yet
+    expect(by.canva.actions.connect).toBe(false) // Canva needs its one-time registration first
     // Secrets never appear in what the window receives.
     h.vault.set('google_client_secret', 'GOCSPX-realsecret123')
     h.vault.set('notion', 'secret_notiontoken456')
@@ -57,7 +61,7 @@ describe('plugin manager', () => {
     expect(h.repos.settings.get().google.clientId).toBe('123-abc.apps.googleusercontent.com')
     expect(h.vault.get('google_client_secret')).toBe('GOCSPX-fixture')
     expect(info.state).toBe('disconnected') // configured, not connected: still not "connected"
-    expect(info.actions.connect).toBe(true)
+    expect(info.methods.find((m) => m.id === 'api')?.available).toBe(true)
     expect((await m.info('google-calendar')).state).toBe('disconnected') // one client serves both
   })
 
@@ -124,6 +128,49 @@ describe('Notion', () => {
     expect(hit).toHaveLength(2)
     pages.pop() // p2 is no longer shared
     expect(await syncNotion(h, c, { pause: 0 })).toMatch(/1 removed/)
+  })
+})
+
+describe('Notion sign-in', () => {
+  it('signs in through Notion (state checked), stores the token, and refreshes with a rotating refresh token', async () => {
+    const { NotionAuth } = await import('../../src/main/integrations/notion')
+    const h = harness()
+    h.vault.set('notion_client_secret', 'secret_client')
+    const port = 39600 + Math.floor(Math.random() * 300)
+    const cfg = { clientId: 'notion-client-id', redirect: `http://localhost:${port}/notion/callback` }
+    let auth = ''
+    const { f, calls } = fakeFetch((url, init) => {
+      const body = JSON.parse(String(init.body))
+      if (body.grant_type === 'authorization_code') return json(200, { access_token: 'ntn_access_1', refresh_token: 'rt_1', workspace_name: 'Owen WS', workspace_id: 'w1', bot_id: 'b', owner: { type: 'user', user: { person: { email: 'me@example.com' } } } })
+      if (body.grant_type === 'refresh_token') return json(200, { access_token: 'ntn_access_2', refresh_token: 'rt_2', workspace_name: 'Owen WS', workspace_id: 'w1', bot_id: 'b', owner: { type: 'workspace', workspace: true } })
+      return json(400, {})
+    })
+    const na = new NotionAuth(h.vault, () => cfg, async (url) => {
+      auth = url
+      setTimeout(() => void globalThis.fetch(`${cfg.redirect}?code=C1&state=${new URL(url).searchParams.get('state')}`), 20)
+    }, f)
+    await na.connect()
+    const a = new URL(auth)
+    expect(a.origin + a.pathname).toBe('https://api.notion.com/v1/oauth/authorize')
+    expect(Object.fromEntries(a.searchParams)).toMatchObject({ client_id: 'notion-client-id', response_type: 'code', owner: 'user', redirect_uri: cfg.redirect })
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(`Basic ${Buffer.from('notion-client-id:secret_client').toString('base64')}`)
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ grant_type: 'authorization_code', code: 'C1', redirect_uri: cfg.redirect })
+    expect(h.vault.get('notion')).toBe('ntn_access_1')
+    expect(na.info()).toEqual({ workspace: 'Owen WS', owner: 'me@example.com' })
+    expect(await na.refresh()).toBe(true)
+    expect(h.vault.get('notion')).toBe('ntn_access_2')
+    expect(JSON.parse(h.vault.local('notion_oauth')!).refresh_token).toBe('rt_2')
+    na.disconnect()
+    expect(h.vault.get('notion')).toBeNull()
+  })
+})
+
+describe('Gmail through Mail on the Mac', () => {
+  it('understands the Gmail search terms JARVIS uses', async () => {
+    const { parseQuery, baseSubject } = await import('../../src/main/integrations/macmail')
+    expect(parseQuery('in:inbox is:unread')).toEqual({ unread: true, from: null, days: 30, words: [] })
+    expect(parseQuery('from:"Jane Doe" invoice newer_than:7d')).toEqual({ unread: false, from: 'Jane Doe', days: 7, words: ['invoice'] })
+    expect(baseSubject('Re: Fwd: RE: Budget')).toBe('budget')
   })
 })
 

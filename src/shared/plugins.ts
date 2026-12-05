@@ -18,6 +18,16 @@ export interface PluginField {
   hint?: string
 }
 
+export interface PluginMethod {
+  id: string
+  label: string
+  description: string
+  available: boolean
+  /** Why it cannot be used yet (e.g. needs the one-time registration below). */
+  needs: string | null
+  primary: boolean
+}
+
 export interface PluginCapability {
   id: string
   label: string
@@ -43,5 +53,9 @@ export interface PluginInfo {
   lastTest: { at: string; ok: boolean; detail: string } | null
   lastError: string | null
   setup: { fields: PluginField[]; steps: string[]; links: { label: string; url: string }[] } | null
+  /** Ways to sign in (e.g. "Use my Mac's account" or "Sign in with Notion"); unavailable ones say why. */
+  methods: PluginMethod[]
+  /** The method the current connection uses, if connected. */
+  via: string | null
   actions: { connect: boolean; disconnect: boolean; reconnect: boolean; sync: boolean; test: boolean; cancel: boolean }
 }

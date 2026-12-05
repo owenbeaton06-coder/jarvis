@@ -283,7 +283,7 @@ export interface Rpc {
   'plugins.list': () => import('./plugins').PluginInfo[]
   'plugins.get': (id: import('./plugins').PluginId) => import('./plugins').PluginInfo
   'plugins.configure': (id: import('./plugins').PluginId, values: Record<string, string>) => import('./plugins').PluginInfo
-  'plugins.connect': (id: import('./plugins').PluginId) => import('./plugins').PluginInfo
+  'plugins.connect': (id: import('./plugins').PluginId, method?: 'mac' | 'api' | 'oauth') => import('./plugins').PluginInfo
   'plugins.cancel': (id: import('./plugins').PluginId) => void
   'plugins.disconnect': (id: import('./plugins').PluginId) => import('./plugins').PluginInfo
   'plugins.test': (id: import('./plugins').PluginId) => import('./plugins').PluginInfo

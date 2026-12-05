@@ -119,7 +119,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     name: 'Integrations',
     description: 'Gmail, calendars, Safari, Mac apps and system controls, files, and future services such as Notion.',
     responsibilities: ['Gmail', 'Calendar', 'Notion', 'Safari / browser workflows', 'Mac apps and settings', 'External APIs'],
-    groups: ['email', 'calendar', 'browser', 'desktop', 'system', 'accessibility', 'files'],
+    groups: ['email', 'calendar', 'browser', 'desktop', 'system', 'accessibility', 'files', 'notion', 'canva'],
     dependencies: ['Google account (OAuth)', 'Calendar and Reminders permission', 'Automation / Accessibility permissions', 'Notion token (not connected)'],
     settings: [
       { label: 'Google, calendars, permissions', section: 'system' }

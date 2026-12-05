@@ -25,10 +25,13 @@ export const SECRET_ENV: Record<SecretName, string> = {
   google_oauth: 'JARVIS_GOOGLE_OAUTH', // tokens: never expected in the environment
   google_oauth_calendar: 'JARVIS_GOOGLE_OAUTH_CALENDAR',
   account_session: 'JARVIS_ACCOUNT_SESSION', // account tokens: never expected in the environment
-  account_device: 'JARVIS_ACCOUNT_DEVICE'
+  account_device: 'JARVIS_ACCOUNT_DEVICE',
+  notion: 'NOTION_TOKEN',
+  canva_client_secret: 'CANVA_CLIENT_SECRET',
+  canva_oauth: 'JARVIS_CANVA_OAUTH' // tokens: never expected in the environment
 }
 
-export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar']
+export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar', 'notion', 'canva_client_secret', 'canva_oauth']
 
 export class SecretVault {
   private cache = new Map<SecretName, string>()

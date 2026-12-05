@@ -107,6 +107,7 @@ export function App() {
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })
         else if (e.target === 'deck:tasks') useStore.setState({ workspace: null, deckTab: 'tasks' })
         else if (e.target === 'settings:appearance') openSettings('appearance')
+        else if (e.target === 'settings:plugins') openSettings('plugins')
       }),
     []
   )

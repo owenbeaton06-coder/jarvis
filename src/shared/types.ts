@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'canva_client_secret' | 'canva_oauth'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -63,6 +63,8 @@ export interface Settings {
   /** How much JARVIS may do on its own in the background. */
   autonomy: import('./jobs').AutonomySettings
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
+  /** Plugins: non-secret configuration (secrets live in the vault). */
+  plugins: { canva: { clientId: string; redirect: string } }
   /** System Intelligence: sampling interval, pause, alert thresholds. */
   monitor: import('./system').MonitorSettings
   memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
@@ -576,7 +578,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'memory-universe' | 'view:learn' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }

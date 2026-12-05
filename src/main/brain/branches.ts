@@ -24,6 +24,8 @@ export interface BranchDeps {
   finance: FinanceService
   vision: () => Promise<VisionStatus>
   camera: () => { permission: CameraPermission; active: boolean }
+  /** Plugins: whether Notion / Canva are linked (cheap, local check). */
+  pluginLinked?: (id: 'notion' | 'canva') => boolean
   /** Learn Mode: the open lesson (if any) and the saved-lesson count. */
   visual?: () => { session: string | null; lessons: number }
 }
@@ -104,6 +106,8 @@ export class BranchService {
       const g = this.d.google().gmail
       if (!g.connected) notes.push('Gmail is not connected (the user can connect it in Settings → System); do not try email tools, say so.')
     }
+    if (groups.has('notion') && this.d.pluginLinked && !this.d.pluginLinked('notion')) notes.push('Notion is not connected (Settings → Plugins & Integrations); say so rather than trying Notion tools.')
+    if (groups.has('canva') && this.d.pluginLinked && !this.d.pluginLinked('canva')) notes.push('Canva is not connected (Settings → Plugins & Integrations); say so rather than trying Canva tools.')
     if (groups.has('information') && !this.d.secretConfigured('tavily')) notes.push('Web search is not configured (no Tavily key in Settings → System → Integrations); news and weather still work.')
     if (groups.has('vision')) {
       const v = this.d.camera()
@@ -347,7 +351,8 @@ export class BranchService {
           { name: 'Apple Calendar & Reminders', state: !ap ? 'available' : ap.calendar === 'granted' ? (ap.calendarCheck?.ok === false ? 'error' : 'connected') : ap.calendar === 'denied' ? 'error' : 'available', detail: !ap ? 'not checked' : `calendar ${ap.calendar}, reminders ${ap.reminders}${ap.calendarCheck?.error ? ` · ${ap.calendarCheck.error}` : ''}`, settings: 'system' },
           { name: 'Safari', state: 'available', detail: 'used on request; macOS asks for Automation permission the first time' },
           { name: 'Mac apps and settings', state: 'available', detail: 'on-device helper' },
-          { name: 'Notion', state: 'not-configured', detail: 'not built yet (needs an internal integration token)' }
+          { name: 'Notion', state: this.d.pluginLinked?.('notion') ? 'connected' : 'not-configured', detail: this.d.pluginLinked?.('notion') ? 'integration token stored; test it in Settings → Plugins' : 'not connected (Settings → Plugins & Integrations)', settings: 'plugins' },
+          { name: 'Canva', state: this.d.pluginLinked?.('canva') ? 'connected' : 'not-configured', detail: this.d.pluginLinked?.('canva') ? 'signed in' : 'not connected (Settings → Plugins & Integrations)', settings: 'plugins' }
         ]
         const errors = conns.filter((c) => c.state === 'error')
         const connected = conns.filter((c) => c.state === 'connected').length

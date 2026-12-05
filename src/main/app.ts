@@ -53,8 +53,10 @@ import { BACKGROUND_PREFIX } from './db/repos/conversations'
 import { JobEngine } from './jobs/engine'
 import { BrainRuns } from './brain/runs'
 import { SystemMonitor } from './system/monitor'
+import { PluginManager } from './plugins/manager'
 import { BranchService } from './brain/branches'
 import { BRANCH_IDS } from '@shared/branches'
+import { PLUGIN_IDS } from '@shared/plugins'
 import { FinanceService } from './finance/service'
 import { BACKGROUND_INSTRUCTIONS, backgroundToolFilter } from './jobs/background'
 import { hostname } from 'node:os'
@@ -124,6 +126,7 @@ export class JarvisApp {
   readonly finance: FinanceService
   readonly brainRuns: BrainRuns
   readonly monitor: SystemMonitor
+  plugins!: PluginManager
   branches!: BranchService
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
@@ -239,6 +242,8 @@ export class JarvisApp {
       }
     })
     const approvals = new ApprovalBroker(emit)
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const app = this
     this.registry = new ToolRegistry(
       {
         repos: this.repos,
@@ -262,6 +267,10 @@ export class JarvisApp {
         visual: this.visual,
         jobs: this.jobs,
         finance: this.finance,
+        // Created after Google auth (below); read lazily when a plugin tool runs.
+        get plugins() {
+          return app.plugins
+        },
         screen: {
           capture: () => this.awareness.captureFront(),
           analyze: (frames, question) => this.vision.analyze(frames, question, undefined, 'screen'),
@@ -276,6 +285,21 @@ export class JarvisApp {
     const browser = (url: string) => shell.openExternal(url)
     this.google = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-status', status }), GOOGLE_ENDPOINTS, GMAIL_SERVICE, () => this.googleCalendar?.getStatus().connected ?? false)
     this.googleCalendar = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-calendar-status', status }), GOOGLE_ENDPOINTS, CALENDAR_SERVICE, () => this.google.getStatus().connected)
+    this.plugins = new PluginManager({
+      repos: this.repos,
+      vault: this.vault,
+      settings: () => this.settings,
+      updateSettings: (patch) => {
+        this.repos.settings.update(patch)
+        this.emit({ type: 'data-changed', entity: 'settings' })
+      },
+      gmail: this.google,
+      calendar: this.googleCalendar,
+      native: this.native,
+      openExternal: (url) => shell.openExternal(url),
+      log: this.log,
+      changed: (entity) => this.emit({ type: 'data-changed', entity })
+    })
     this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
@@ -319,6 +343,7 @@ export class JarvisApp {
       secretConfigured: (name) => !!this.vault.status().find((x) => x.name === name)?.configured,
       google: () => ({ gmail: this.google.refreshStatus(), calendar: this.googleCalendar.refreshStatus() }),
       apple: () => this.integrationStatus(),
+      pluginLinked: (id) => (id === 'notion' ? !!this.vault.get('notion') : !!this.plugins?.canva.auth.tokens()),
       jobs: () => this.jobs.status(),
       finance: this.finance,
       vision: () => this.vision.status(this.cameraPermission()),
@@ -1682,6 +1707,14 @@ export class JarvisApp {
       },
       'jobs.timeline': (limit) => this.repos.jobs.timeline(Math.min(500, limit ?? 100)),
       'jobs.status': () => this.jobs.status(),
+      'plugins.list': () => this.plugins.list(),
+      'plugins.get': (id) => this.plugins.info(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.configure': (id, values) => this.plugins.configure(z.enum(PLUGIN_IDS).parse(id), z.record(z.string(), z.string().max(20000)).parse(values)),
+      'plugins.connect': (id) => this.plugins.connect(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.cancel': (id) => this.plugins.cancel(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.disconnect': (id) => this.plugins.disconnect(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.test': (id) => this.plugins.test(z.enum(PLUGIN_IDS).parse(id)),
+      'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
       'jobs.approve': (id) => this.jobs.approve(id),

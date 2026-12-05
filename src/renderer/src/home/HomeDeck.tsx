@@ -1,12 +1,13 @@
 // Intelligence Centre (home): Financial · Tasks · Projects · Automations · Analytics, with more tabs
 // (Notes, Memory, Alerts, Activity), an expand control and Quick Access. Financial figures come only
 // from the ledger, load only while the Financial tab is shown, and can be masked.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BarChart3, Bot, CalendarDays, ChevronRight, Eye, EyeOff, LineChart as LineIcon, ListPlus, Maximize2, Minimize2, MoreHorizontal, PieChart, Target, TrendingUp, Wallet } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bot, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, MoreHorizontal, Plus, Trash2, Wallet } from 'lucide-react'
 import type { Job } from '@shared/jobs'
-import { format } from '@shared/finance/money'
+import { format, parseAmount } from '@shared/finance/money'
+import type { AccountKind, FinAccount, Portfolio } from '@shared/finance/types'
 import type { DeckTab } from '../state/store'
-import { send, toast, useStore } from '../state/store'
+import { toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { ActivityLog, Intel, Memories, Notes, Tasks } from '../panels/IntelCentre'
 import { Projects } from '../panels/Projects'
@@ -44,7 +45,7 @@ export function HomeDeck({ className = '' }: { className?: string }) {
         <h2 className="shrink-0 font-display text-[12px] tracking-[0.14em] whitespace-nowrap text-accent uppercase glow-text">Intelligence centre</h2>
         <nav className="ml-1 flex min-w-0 items-center overflow-x-auto rounded-sm border border-white/10 scroll-thin" role="tablist">
           {MAIN.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`deck-tab shrink-0 border-r border-white/[0.06] px-2 py-1.5 font-display text-[9.5px] tracking-[0.1em] uppercase last:border-r-0 ${tab === t.id ? 'is-active' : 'text-muted hover:text-ink'}`}>
+            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`deck-tab shrink-0 border-r border-white/[0.06] px-[7px] py-1.5 font-display text-[9.5px] tracking-[0.06em] uppercase last:border-r-0 ${tab === t.id ? 'is-active' : 'text-muted hover:text-ink'}`}>
               {t.label}
             </button>
           ))}
@@ -78,7 +79,7 @@ export function HomeDeck({ className = '' }: { className?: string }) {
           </button>
         </div>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(220px,280px)] gap-3 p-3">
+      <div className="flex min-h-0 flex-1 flex-col p-3">
         <div className="flex min-h-0 flex-col overflow-hidden rounded-sm border border-white/[0.07] bg-black/10">
           {tab === 'financial' && <FinancialSummary />}
           {tab === 'tasks' && <Tasks />}
@@ -90,35 +91,8 @@ export function HomeDeck({ className = '' }: { className?: string }) {
           {tab === 'alerts' && <Notifications />}
           {tab === 'activity' && <ActivityLog />}
         </div>
-        <QuickAccess />
       </div>
     </section>
-  )
-}
-
-function QuickAccess() {
-  const items: { icon: ReactNode; label: string; run: () => void }[] = [
-    { icon: <TrendingUp size={16} />, label: 'Check stock prices', run: () => useStore.setState({ draft: 'What is the latest price of ' }) },
-    { icon: <CalendarDays size={16} />, label: 'View calendar', run: () => void send("What's on my schedule this week?") },
-    { icon: <ListPlus size={16} />, label: 'Add task', run: () => useStore.setState({ deckTab: 'tasks' }) },
-    { icon: <BarChart3 size={16} />, label: 'Run analysis', run: () => useStore.setState({ deckTab: 'intel' }) },
-    { icon: <PieChart size={16} />, label: 'Calculate budget', run: () => openFinance('budgets') }
-  ]
-  return (
-    <div className="flex min-h-0 flex-col overflow-hidden rounded-sm border border-white/[0.07] bg-black/10">
-      <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2">
-        <span className="font-display text-[11.5px] tracking-[0.16em] text-ink uppercase">Quick access</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
-        {items.map((i) => (
-          <button key={i.label} onClick={i.run} className="group flex w-full items-center gap-3 border-b border-white/[0.05] px-3 py-2.5 text-left text-[13px] text-ink/90 transition last:border-b-0 hover:bg-[rgba(var(--accent-rgb),0.06)]">
-            <span className="text-accent">{i.icon}</span>
-            <span className="flex-1">{i.label}</span>
-            <ChevronRight size={14} className="text-muted group-hover:text-accent" />
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }
 
@@ -134,12 +108,37 @@ function changes(hist: Overview['history']) {
   return { today: at(1), week: at(7), month: at(30) }
 }
 
+const INVEST_KINDS: AccountKind[] = ['tfsa', 'rrsp', 'fhsa', 'resp', 'investment']
+const MONEY_KINDS: { id: AccountKind; label: string }[] = [
+  { id: 'chequing', label: 'Chequing' },
+  { id: 'savings', label: 'Savings' },
+  { id: 'cash', label: 'Cash' },
+  { id: 'tfsa', label: 'TFSA' },
+  { id: 'rrsp', label: 'RRSP' },
+  { id: 'fhsa', label: 'FHSA' },
+  { id: 'investment', label: 'Investment account' },
+  { id: 'credit_card', label: 'Credit card (owed)' },
+  { id: 'line_of_credit', label: 'Line of credit (owed)' },
+  { id: 'loan', label: 'Loan (owed)' },
+  { id: 'mortgage', label: 'Mortgage (owed)' },
+  { id: 'other', label: 'Other' }
+]
+const KIND_LABEL = Object.fromEntries(MONEY_KINDS.map((k) => [k.id, k.label])) as Record<AccountKind, string>
+const today = () => new Date().toISOString().slice(0, 10)
+
+/** Financial tab: your own numbers, typed in — balances and investments. No bank or brokerage connection. */
 function FinancialSummary() {
   const [ov, setOv] = useState<Overview | null>(null)
+  const [pf, setPf] = useState<Portfolio | null>(null)
+  const [accounts, setAccounts] = useState<FinAccount[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [mask, setMask] = useState(() => localStorage.getItem(MASK_KEY) === '1')
+  const load = () => {
+    void call('finance.overview').then((o) => (setOv(o), setErr(null)), (e) => setErr(errText(e)))
+    void call('finance.portfolio').then(setPf, () => undefined)
+    void call('finance.accounts').then((a) => setAccounts(a.filter((x) => !x.archived)), () => undefined)
+  }
   useEffect(() => {
-    const load = () => void call('finance.overview').then((o) => (setOv(o), setErr(null)), (e) => setErr(errText(e)))
     load()
     return window.jarvis.on((e) => e.type === 'data-changed' && e.entity === 'finance' && load())
   }, [])
@@ -148,59 +147,43 @@ function FinancialSummary() {
     setMask(!mask)
   }
   const nw = ov?.netWorth
-  const money = (minor: number | null, signed = false) => (minor === null ? '—' : mask ? '•••••' : `${signed && minor > 0 ? '+' : ''}${format({ minor, currency: nw?.currency ?? 'CAD' })}`)
+  const ccy = nw?.currency ?? 'CAD'
+  const money = (minor: number | null, signed = false, c = ccy) => (minor === null ? '—' : mask ? '•••••' : `${signed && minor > 0 ? '+' : ''}${format({ minor, currency: c })}`)
   const hist = (ov?.history ?? []).slice(-90)
   const ch = changes(ov?.history ?? [])
   const first = hist[0]?.net
   const pct = nw && first !== undefined && first !== 0 && hist.length >= 2 ? ((nw.net.amount - first) / Math.abs(first)) * 100 : null
-  const goals = ov?.goals.length ?? 0
   const hasData = !!nw?.accounts.length
-  const tiles: { icon: ReactNode; label: string; sub?: string; tab: string }[] = [
-    { icon: <LineIcon size={20} />, label: 'Portfolio overview', tab: 'investments' },
-    { icon: <PieChart size={20} />, label: 'Budget tracker', tab: 'budgets' },
-    { icon: <Wallet size={20} />, label: 'Spending insights', tab: 'reports' },
-    { icon: <Target size={20} />, label: 'Goals', sub: `(${goals} active)`, tab: 'goals' }
-  ]
+  const investAccounts = accounts.filter((a) => INVEST_KINDS.includes(a.kind))
+  const cashAccounts = accounts.filter((a) => !(INVEST_KINDS.includes(a.kind) && a.balance === null))
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3 scroll-thin">
       <div className="flex items-center gap-2">
         <Wallet size={16} className="text-accent" />
         <span className="font-display text-[11.5px] tracking-[0.14em] whitespace-nowrap text-ink uppercase">Financial intelligence</span>
-        <span className={`flex items-center gap-1 font-display text-[9.5px] tracking-[0.12em] whitespace-nowrap uppercase ${hasData ? 'text-[#3ddc84]' : 'text-faint'}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${hasData ? 'bg-[#3ddc84]' : 'bg-faint'}`} />
-          {err ? 'Unavailable' : !ov ? '…' : hasData ? 'Active' : 'No data'}
-        </span>
-        {hasData && (
+        <span className="text-[11px] text-faint">your numbers · no bank connection needed</span>
         <button className="ml-auto rounded-sm p-1 text-muted hover:text-accent" onClick={toggleMask} title={mask ? 'Show amounts' : 'Hide amounts'} aria-label={mask ? 'Show amounts' : 'Hide amounts'}>
           {mask ? <EyeOff size={14} /> : <Eye size={14} />}
         </button>
-        )}
-        {hasData && (
-        <button className="flex shrink-0 items-center gap-1 rounded-sm border border-white/15 px-2 py-1 text-[11.5px] whitespace-nowrap text-ink/90 hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-accent" onClick={() => openFinance('investments')}>
-          Portfolio <ChevronRight size={13} />
+        <button className="flex shrink-0 items-center gap-1 rounded-sm border border-white/15 px-2 py-1 text-[11.5px] whitespace-nowrap text-ink/90 hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-accent" onClick={() => openFinance()}>
+          Full workspace <ChevronRight size={13} />
         </button>
-        )}
       </div>
-      {err ? (
-        <p className="text-[12.5px] text-crimson">{err}</p>
-      ) : !hasData ? (
-        <div className="rounded-sm border border-white/[0.07] p-3 text-[12.5px] text-muted">
-          {ov ? 'No accounts yet. Add an account or import a statement and your net worth, trend and changes appear here, calculated from your own records.' : 'Loading…'}
-          {ov && (
-            <button className="hud-btn primary mt-2 block" onClick={() => openFinance('accounts')}>
-              Add an account
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="grid min-h-[120px] grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-2.5">
+      {err && <p className="text-[12.5px] text-crimson">{err}</p>}
+
+      {hasData && nw && (
+        <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-2.5">
           <div className="relative overflow-hidden rounded-sm border border-white/[0.07] p-3">
             <div className="flex items-baseline gap-2">
-              <span className="data text-[26px] text-ink">{money(nw!.net.amount)}</span>
+              <span className="data text-[26px] text-ink">{money(nw.net.amount)}</span>
               {pct !== null && !mask && <span className={`text-[13px] ${pct >= 0 ? 'text-[#3ddc84]' : 'text-crimson'}`}>{`${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%`}</span>}
             </div>
-            <div className="text-[10.5px] text-faint">net worth · {nw!.net.basis === 'confirmed' ? 'reported' : nw!.net.basis === 'manual' ? 'entered by you' : nw!.net.basis}</div>
-            {hist.length >= 2 ? <Area values={hist.map((h) => h.net)} /> : <p className="mt-3 text-[11px] text-faint">The trend appears after two daily snapshots.</p>}
+            <div className="text-[10.5px] text-faint">
+              net worth · cash {money(nw.cash.amount)} · investments {money(nw.investments.amount)} · owed {money(nw.liabilities.amount)}
+            </div>
+            {nw.excluded.length > 0 && <div className="text-[10.5px] text-amber">Not counted: {nw.excluded.map((e) => `${e.name} (${e.reason})`).join('; ')}</div>}
+            {hist.length >= 2 ? <Area values={hist.map((h) => h.net)} /> : <p className="mt-2 text-[11px] text-faint">The trend line appears after two daily snapshots (taken each night).</p>}
           </div>
           <div className="flex flex-col justify-center divide-y divide-white/[0.06] rounded-sm border border-white/[0.07] px-3">
             {(
@@ -218,19 +201,183 @@ function FinancialSummary() {
           </div>
         </div>
       )}
-      <div className="grid grid-cols-4 gap-2">
-        {tiles.map((t) => (
-          <button key={t.label} onClick={() => openFinance(t.tab)} className="flex flex-col items-center gap-1.5 rounded-sm border border-white/[0.08] px-2 py-3 text-center text-[12.5px] text-ink/90 transition hover:border-[rgba(var(--accent-rgb),0.45)] hover:bg-[rgba(var(--accent-rgb),0.05)]">
-            <span className="text-accent">{t.icon}</span>
-            <span className="leading-tight">
-              {t.label}
-              {t.sub && <span className="block text-muted">{t.sub}</span>}
-            </span>
-          </button>
-        ))}
+
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <section className="rounded-sm border border-white/[0.07] p-3">
+          <h4 className="mb-1.5 font-display text-[10.5px] tracking-[0.16em] text-accent uppercase">Your money</h4>
+          {cashAccounts.length === 0 && <p className="mb-1.5 text-[12px] text-muted">Add what you have (and owe): name, type and amount.</p>}
+          {cashAccounts.map((a) => (
+            <BalanceRow key={a.id} a={a} mask={mask} />
+          ))}
+          <AddMoney onDone={load} />
+        </section>
+        <section className="rounded-sm border border-white/[0.07] p-3">
+          <h4 className="mb-1.5 font-display text-[10.5px] tracking-[0.16em] text-accent uppercase">Investments</h4>
+          {!pf?.holdings.length && <p className="mb-1.5 text-[12px] text-muted">Add a stock or fund: symbol, how many shares and today’s price.</p>}
+          {pf?.holdings.map((h) => (
+            <div key={h.id} className="flex items-center gap-2 border-b border-white/[0.05] py-1 text-[12.5px]">
+              <span className="w-16 font-medium text-ink">{h.symbol}</span>
+              <span className="data text-muted">{(h.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 4 })} × {h.quote ? money(h.quote.price, false, h.quote.currency) : '—'}</span>
+              <span className="data ml-auto text-ink">{h.value !== null ? money(h.value, false, h.valueCurrency) : '—'}</span>
+              {h.gain !== null && !mask && <span className={`data w-16 text-right text-[11.5px] ${h.gain >= 0 ? 'text-[#3ddc84]' : 'text-crimson'}`}>{h.gainPct !== null ? `${h.gain >= 0 ? '+' : ''}${(h.gainPct * 100).toFixed(1)}%` : ''}</span>}
+              <UpdatePrice symbol={h.symbol} exchange={h.exchange} currency={h.quote?.currency ?? h.currency} />
+              <button className="text-muted hover:text-crimson" title="Remove" aria-label={`Remove ${h.symbol}`} onClick={() => confirm(`Remove ${h.symbol}?`) && void call('finance.deleteHolding', h.id).catch((e) => toast(errText(e), 'error'))}>
+                <Trash2 size={12} />
+              </button>
+            </div>
+          ))}
+          {pf && pf.holdings.length > 0 && <p className="mt-1 text-[10.5px] text-faint">Values use the prices you entered (they don’t update by themselves).</p>}
+          <AddInvestment accounts={investAccounts} onDone={load} />
+        </section>
       </div>
     </div>
   )
+}
+
+/** A balance you can retype in place (Enter saves; the date is recorded). */
+function BalanceRow({ a, mask }: { a: FinAccount; mask: boolean }) {
+  const [edit, setEdit] = useState<string | null>(null)
+  const save = async () => {
+    try {
+      await call('finance.setBalance', a.id, Math.abs(parseAmount(edit ?? '', a.currency)))
+      setEdit(null)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  return (
+    <div className="flex items-center gap-2 border-b border-white/[0.05] py-1 text-[12.5px]">
+      <span className="min-w-0 flex-1 truncate text-ink">
+        {a.name} <span className="text-[11px] text-faint">{KIND_LABEL[a.kind] ?? a.kind}</span>
+      </span>
+      {edit !== null ? (
+        <input autoFocus className="hud-input !w-28 !py-0.5 text-right" value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' ? void save() : e.key === 'Escape' && setEdit(null))} onBlur={() => setEdit(null)} aria-label={`New balance for ${a.name}`} />
+      ) : (
+        <button className={`data hover:text-accent ${a.liability ? 'text-crimson/90' : 'text-ink'}`} title="Click to update" onClick={() => setEdit(a.balance !== null ? String(a.balance / 100) : '')}>
+          {a.balance === null ? 'enter amount' : mask ? '•••••' : `${a.liability ? '−' : ''}${format({ minor: a.balance, currency: a.currency })}`}
+        </button>
+      )}
+      <button className="text-muted hover:text-crimson" title="Remove" aria-label={`Remove ${a.name}`} onClick={() => confirm(`Remove “${a.name}” from JARVIS? (Nothing at your bank changes.)`) && void call('finance.deleteAccount', a.id).catch((e) => toast(errText(e), 'error'))}>
+        <Trash2 size={12} />
+      </button>
+    </div>
+  )
+}
+
+function AddMoney({ onDone }: { onDone: () => void }) {
+  const [f, setF] = useState({ name: '', kind: 'chequing' as AccountKind, amount: '' })
+  const add = async () => {
+    try {
+      const balance = f.amount.trim() ? Math.abs(parseAmount(f.amount, 'CAD')) : null
+      await call('finance.createAccount', { name: f.name.trim(), kind: f.kind, currency: 'CAD', balance })
+      setF({ name: '', kind: f.kind, amount: '' })
+      onDone()
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  return (
+    <form
+      className="mt-2 flex flex-wrap gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void add()
+      }}
+    >
+      <input className="hud-input !w-32 !py-1" placeholder="Name (e.g. TD)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Account name" />
+      <select className="hud-input !w-36 !py-1" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as AccountKind })} aria-label="Type">
+        {MONEY_KINDS.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.label}
+          </option>
+        ))}
+      </select>
+      <input className="hud-input !w-24 !py-1" placeholder="Amount" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} aria-label="Amount" />
+      <button className="hud-btn primary !py-1" disabled={!f.name.trim() || !f.amount.trim()}>
+        <Plus size={12} />
+      </button>
+    </form>
+  )
+}
+
+function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: () => void }) {
+  const [f, setF] = useState({ symbol: '', shares: '', price: '', cost: '', currency: 'CAD' as 'CAD' | 'USD', account: '' as string, rate: '' })
+  const add = async () => {
+    try {
+      const qty = Number(f.shares.replace(/,/g, ''))
+      if (!(qty > 0)) throw new Error('Enter how many shares (a number).')
+      const price = Math.abs(parseAmount(f.price, f.currency))
+      const symbol = f.symbol.trim().toUpperCase()
+      const exchange = f.currency === 'USD' ? 'US' : 'TSX'
+      let accountId = Number(f.account)
+      if (!accountId) {
+        const kind = (f.account.startsWith('new:') ? f.account.slice(4) : 'investment') as AccountKind
+        const created = await call('finance.createAccount', { name: kind === 'investment' ? 'Investments' : kind.toUpperCase(), kind, currency: f.currency })
+        accountId = created.id
+      }
+      await call('finance.saveHolding', { accountId, symbol, exchange, quantityMicro: Math.round(qty * 1e6), cost: f.cost.trim() ? Math.abs(parseAmount(f.cost, f.currency)) : null, currency: f.currency, assetClass: 'stock' })
+      await call('finance.addQuote', { symbol, exchange, price, currency: f.currency, asOf: today() })
+      if (f.currency === 'USD' && f.rate.trim()) await call('finance.setRate', 'USD', 'CAD', Math.round(Number(f.rate) * 1e6), today())
+      setF({ ...f, symbol: '', shares: '', price: '', cost: '' })
+      onDone()
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  return (
+    <form
+      className="mt-2 flex flex-wrap gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void add()
+      }}
+    >
+      <input className="hud-input !w-20 !py-1" placeholder="Symbol" value={f.symbol} onChange={(e) => setF({ ...f, symbol: e.target.value.toUpperCase() })} aria-label="Symbol" />
+      <input className="hud-input !w-20 !py-1" placeholder="Shares" inputMode="decimal" value={f.shares} onChange={(e) => setF({ ...f, shares: e.target.value })} aria-label="Shares" />
+      <input className="hud-input !w-24 !py-1" placeholder="Price now" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} aria-label="Current price per share" />
+      <input className="hud-input !w-24 !py-1" placeholder="Paid (total)" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} aria-label="Total amount paid (optional)" title="Optional: what you paid in total, to show gain or loss" />
+      <select className="hud-input !w-20 !py-1" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value as 'CAD' | 'USD' })} aria-label="Currency">
+        <option>CAD</option>
+        <option>USD</option>
+      </select>
+      <select className="hud-input !w-36 !py-1" value={f.account} onChange={(e) => setF({ ...f, account: e.target.value })} aria-label="Account">
+        {accounts.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+        {!accounts.length && <option value="">New: Investments</option>}
+        <option value="new:tfsa">New: TFSA</option>
+        <option value="new:rrsp">New: RRSP</option>
+        <option value="new:fhsa">New: FHSA</option>
+        {accounts.length > 0 && <option value="new:investment">New: Non-registered</option>}
+      </select>
+      {f.currency === 'USD' && <input className="hud-input !w-28 !py-1" placeholder="USD→CAD rate" inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} aria-label="USD to CAD exchange rate" title="Needed to count US holdings in your CAD net worth, e.g. 1.39" />}
+      <button className="hud-btn primary !py-1" disabled={!f.symbol.trim() || !f.shares.trim() || !f.price.trim()}>
+        <Plus size={12} />
+      </button>
+    </form>
+  )
+}
+
+/** Type today's price for a holding (recorded with today's date). */
+function UpdatePrice({ symbol, exchange, currency }: { symbol: string; exchange: string; currency: string }) {
+  const [v, setV] = useState<string | null>(null)
+  if (v === null)
+    return (
+      <button className="text-[11px] text-muted hover:text-accent" onClick={() => setV('')} title="Enter today's price">
+        price
+      </button>
+    )
+  const save = async () => {
+    try {
+      await call('finance.addQuote', { symbol, exchange, price: Math.abs(parseAmount(v, currency)), currency, asOf: today() })
+      setV(null)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  return <input autoFocus className="hud-input !w-20 !py-0.5 text-right" placeholder="price" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' ? void save() : e.key === 'Escape' && setV(null))} onBlur={() => setV(null)} aria-label={`Today's price for ${symbol}`} />
 }
 
 /** Small area chart of net worth (single series: no legend needed; values are the real snapshots). */

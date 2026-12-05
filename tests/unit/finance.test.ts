@@ -131,7 +131,7 @@ describe('ledger and analysis (fixtures)', () => {
     const { f } = setup()
     const a = f.ledger.createAccount({ name: 'Fixture RRSP', kind: 'rrsp' })
     f.ledger.saveHolding({ accountId: a.id, symbol: 'XEQT', exchange: 'TSX', quantityMicro: 10_000_000, cost: 30000 })
-    expect(f.netWorth().excluded[0].reason).toMatch(/no current quotes/)
+    expect(f.netWorth().excluded[0].reason).toMatch(/has no price/)
     f.ledger.addQuote({ symbol: 'XEQT', exchange: 'TSX', price: 3500, currency: 'CAD', asOf: '2026-12-04', source: 'fixture', delayed: true })
     const row = f.netWorth().accounts[0]
     expect(row).toMatchObject({ converted: 35000, basis: 'estimated' })
@@ -236,5 +236,30 @@ describe('portfolio and reports (fixture data)', () => {
     expect(r.months[0]).toMatchObject({ income: 0, expenses: 0, transactions: 0, budget: null })
     expect(cur.budget?.limit).toBe(10_000)
     expect(f.ledger.categories().some((c) => c.name === 'Savings' && c.kind === 'transfer')).toBe(true)
+  })
+})
+
+describe('typed-in finances (no connection)', () => {
+  it('balances and investments entered by hand make up net worth; US holdings count only with a rate', () => {
+    const { finance: f } = harness()
+    f.ledger.createAccount({ name: 'Fixture Chequing', kind: 'chequing', balance: 120_000 })
+    f.ledger.createAccount({ name: 'Fixture Card', kind: 'credit_card', balance: 30_000 })
+    const tfsa = f.ledger.createAccount({ name: 'TFSA', kind: 'tfsa', currency: 'CAD' })
+    f.ledger.saveHolding({ accountId: tfsa.id, symbol: 'XEQT', exchange: 'TSX', quantityMicro: 10_000_000, cost: 30_000, currency: 'CAD' })
+    f.ledger.addQuote({ symbol: 'XEQT', exchange: 'TSX', price: 3_500, currency: 'CAD', asOf: '2026-12-05', source: 'entered by you', delayed: true })
+    let nw = f.netWorth()
+    expect(nw.investments.amount).toBe(35_000)
+    expect(nw.cash.amount).toBe(120_000)
+    expect(nw.net.amount).toBe(120_000 + 35_000 - 30_000)
+    // A US stock in the same CAD account: excluded (whole account, with a reason) until a rate exists.
+    f.ledger.saveHolding({ accountId: tfsa.id, symbol: 'FIXT', exchange: 'US', quantityMicro: 2_000_000, cost: null, currency: 'USD' })
+    f.ledger.addQuote({ symbol: 'FIXT', exchange: 'US', price: 10_000, currency: 'USD', asOf: '2026-12-05', source: 'entered by you', delayed: true })
+    nw = f.netWorth()
+    expect(nw.excluded.find((e) => e.name === 'TFSA')?.reason).toMatch(/exchange rate/)
+    f.ledger.setRate('USD', 'CAD', 1_400_000, '2026-12-05', 'entered by you')
+    nw = f.netWorth()
+    expect(nw.excluded).toHaveLength(0)
+    expect(nw.investments.amount).toBe(35_000 + 28_000) // 2 × US$100 × 1.40
+    expect(nw.accounts.find((a) => a.name === 'TFSA')?.note).toMatch(/converted at USD\/CAD 1\.4000/)
   })
 })

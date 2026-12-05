@@ -189,13 +189,22 @@ export class FinanceService {
     if (!hs.length) return null
     let total = 0
     let oldest = null as string | null
+    const rates: string[] = []
     for (const h of hs) {
       const q = this.ledger.latestQuote(h.symbol, h.exchange)
-      if (!q || q.currency !== a.currency) return null // no quote, or a quote in another currency: not estimated silently
-      total += Math.round((q.price * h.quantityMicro) / 1e6)
+      if (!q) return null // a holding without any price: the account value is unknown, not guessed
+      let v = Number((BigInt(q.price) * BigInt(h.quantityMicro) + 500_000n) / 1_000_000n)
+      if (q.currency !== a.currency) {
+        // A holding priced in another currency counts only with a dated exchange rate you recorded.
+        const r = this.ledger.rate(q.currency, a.currency)
+        if (!r) return null
+        v = convert({ minor: v, currency: q.currency }, a.currency, r).minor
+        rates.push(`${r.base}/${r.quote} ${(r.rateMicro / 1e6).toFixed(4)} on ${r.asOf}`)
+      }
+      total += v
       oldest = !oldest || q.asOf < oldest ? q.asOf : oldest
     }
-    return { amount: total, basis: 'estimated', asOf: oldest, note: 'holdings × latest quotes' }
+    return { amount: total, basis: 'estimated', asOf: oldest, note: `holdings × latest prices${rates.length ? `; converted at ${[...new Set(rates)].join(', ')}` : ''}` }
   }
 
   netWorth(): NetWorth {
@@ -211,7 +220,7 @@ export class FinanceService {
     for (const a of this.ledger.accounts()) {
       const v = this.accountValue(a)
       if (!v) {
-        excluded.push({ id: a.id, name: a.name, reason: INVESTMENT_KINDS.includes(a.kind) ? 'no balance and no current quotes for its holdings' : 'no balance entered' })
+        excluded.push({ id: a.id, name: a.name, reason: INVESTMENT_KINDS.includes(a.kind) ? (this.ledger.holdings(a.id).length ? 'a holding has no price, or no exchange rate for its currency' : 'no balance or holdings entered') : 'no balance entered' })
         rows.push({ id: a.id, name: a.name, kind: a.kind, liability: a.liability, currency: a.currency, balance: null, converted: null, basis: 'manual', asOf: null, note: null })
         continue
       }

@@ -73,7 +73,7 @@ Status words mean what they say: **done** = implemented and tested, **partial** 
 | Intelligence dashboard (v1) | done | Workspaces → Intelligence: engine, autonomy, limits, Task Center (approve / run / retry / cancel, results, history), activity timeline |
 | Notifications | done | Completed / failed / waiting-for-you background jobs notify (macOS + notification list) |
 
-Tests: 26 engine/boundary tests (`tests/unit/jobs.test.ts`); full suite 339 passing. Live (real Groq, packaged app): a background job researched Notion competitors (4 web searches, 2 page reads) and completed with a sourced report; transient failures (provider tool error, empty answer, rate limits) were retried and recorded honestly.
+Tests: 26 engine/boundary tests (`tests/unit/jobs.test.ts`); full suite 338 passing. Live (real Groq, packaged app): a background job researched Notion competitors (4 web searches, 2 page reads) and completed with a sourced report; transient failures (provider tool error, empty answer, rate limits) were retried and recorded honestly.
 
 Bug found and fixed during the live test: voice input could continue the most recently *updated* conversation, which a running background job had just become, so microphone transcripts landed in the job's conversation. Background and diagnostic conversations are now never treated as the current conversation.
 

@@ -171,7 +171,7 @@ case "calendars":
     let def = store.defaultCalendarForNewEvents?.title ?? ""
     var rem: [[String: String]] = []
     if statusString(.reminder) == "granted" { rem = store.calendars(for: .reminder).map { ["title": $0.title, "source": $0.source.title] } }
-    let all = store.calendars(for: .event).map { ["title": $0.title, "source": $0.source.title, "type": calendarType($0), "writable": $0.allowsContentModifications] as [String: Any] }
+    let all = store.calendars(for: .event).map { ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title, "type": calendarType($0), "writable": $0.allowsContentModifications] as [String: Any] }
     emit(["eventCalendars": ev, "defaultEventCalendar": def, "reminderLists": rem, "allEventCalendars": all])
 
 case "events":
@@ -286,6 +286,33 @@ case "delete-event":
         $0.calendarItemIdentifier == itemId && (ekSpan == .futureEvents || abs($0.startDate.timeIntervalSince(occ ?? removedFrom)) < 1)
     }
     emit(["deleted": true, "verified": left.isEmpty, "title": title, "span": recurring ? span : "occurrence", "recurring": recurring, "remaining": left.count])
+
+case "calendar-info", "remove-calendar":
+    // A calendar by identifier or exact title (case-insensitive), with what removing it would mean.
+    // Removal is limited to subscribed and shared read-only calendars: never the user's own calendars,
+    // the default calendar, or Birthdays (generated from Contacts).
+    requireAccess(.event)
+    let q = (args["calendar"] as? String) ?? ""
+    let cals = store.calendars(for: .event)
+    let matches = cals.filter { $0.calendarIdentifier == q || $0.title.lowercased() == q.lowercased() }
+    guard !matches.isEmpty else { fail("No calendar named “\(q)”. Calendars: \(cals.map { $0.title }.joined(separator: ", ")).") }
+    guard matches.count == 1, let cal = matches.first else { fail("More than one calendar is named “\(q)” (\(matches.map { "\($0.title) in \($0.source.title)" }.joined(separator: ", "))). Use its id from list_calendars.") }
+    let type = calendarType(cal)
+    var reason: String? = nil
+    if type == "birthday" { reason = "Birthdays comes from Contacts; turn it off in Calendar ▸ Settings ▸ General instead." }
+    else if cal.allowsContentModifications { reason = "“\(cal.title)” is one of your own (editable) calendars. JARVIS only removes subscribed or shared read-only calendars." }
+    else if cal.calendarIdentifier == store.defaultCalendarForNewEvents?.calendarIdentifier { reason = "“\(cal.title)” is the default calendar." }
+    let now = Date()
+    let upcoming = store.events(matching: store.predicateForEvents(withStart: now, end: now.addingTimeInterval(365 * 86400), calendars: [cal])).count
+    let info: [String: Any] = ["id": cal.calendarIdentifier, "title": cal.title, "source": cal.source.title, "sourceType": cal.source.sourceType == .calDAV ? "caldav" : cal.source.sourceType == .subscribed ? "subscribed" : cal.source.sourceType == .local ? "local" : cal.source.sourceType == .exchange ? "exchange" : "other", "type": type, "writable": cal.allowsContentModifications, "upcomingEvents": upcoming, "removable": reason == nil, "reason": reason as Any? ?? NSNull()]
+    if cmd == "calendar-info" { emit(info) }
+    if let r = reason { fail(r) }
+    let id = cal.calendarIdentifier
+    do { try store.removeCalendar(cal, commit: true) } catch { fail("macOS refused to remove “\(cal.title)”: \(error.localizedDescription). Remove it in the Calendar app: right-click it in the sidebar and choose Unsubscribe or Delete.") }
+    // Verify with a fresh store: the calendar must be gone.
+    let fresh = EKEventStore()
+    let still = fresh.calendar(withIdentifier: id) != nil || fresh.calendars(for: .event).contains { $0.calendarIdentifier == id }
+    emit(["removed": true, "verified": !still, "title": cal.title, "source": cal.source.title, "upcomingEvents": upcoming])
 
 case "reminders":
     requireAccess(.reminder)

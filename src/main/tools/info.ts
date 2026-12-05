@@ -1,5 +1,6 @@
 // Live information: web research, news, weather, system, calendar, reminders, daily briefing.
 // Every tool reports clearly when an integration is not configured; nothing is invented.
+import { execFile } from 'node:child_process'
 import { z } from 'zod'
 import { defineTool, type Tool, type ToolContext } from './registry'
 import { Tavily } from '../integrations/tavily'
@@ -370,7 +371,7 @@ export const infoTools: Tool[] = [
     run: async (_i, ctx) => {
       const src = cal(ctx)
       const list = await src.calendars()
-      return `Source: ${src.label}\n${list.map((c) => `• ${c.title} (${c.source}, ${c.type})${c.writable ? '' : ' — read-only'}`).join('\n')}`
+      return `Source: ${src.label}\n${list.map((c) => `• ${c.title} (${c.source}, ${c.type})${c.writable ? '' : ' — read-only'}${c.id ? ` id=${c.id}` : ''}`).join('\n')}`
     }
   }),
   defineTool({
@@ -434,6 +435,46 @@ export const infoTools: Tool[] = [
       const text = `Deleted and verified ${done.length} of ${i.ids.length}:\n${[...done, ...failed].join('\n')}`
       if (!done.length) throw new Error(text)
       return { text, summary: `Deleted ${done.length}${failed.length ? `, ${failed.length} failed` : ''}` }
+    }
+  }),
+  defineTool({
+    name: 'remove_calendar',
+    description:
+      'Unsubscribe from / remove a whole subscribed or shared read-only calendar on this Mac (e.g. a sports schedule or holiday feed), by name or id from list_calendars. Use when the user wants to get rid of events that are in a read-only subscribed calendar. Never removes the user’s own editable calendars, the default calendar or Birthdays. The user always confirms first; removal is verified.',
+    schema: z.object({ calendar: z.string().min(1).describe('calendar name or id'), reason: z.string().max(240).optional() }),
+    risk: 'always-confirm',
+    category: 'calendar',
+    describe: async (i, ctx) => {
+      if (process.platform !== 'darwin' || !ctx.native.available) throw new Error('Removing calendars works only in the JARVIS Mac app.')
+      const c = await ctx.native.calendarInfo(i.calendar)
+      // Refused here, before any confirmation card: nothing to approve.
+      if (!c.removable) throw new Error(c.reason ?? `“${c.title}” cannot be removed by JARVIS.`)
+      const synced = c.sourceType !== 'local' && c.sourceType !== 'subscribed'
+      return {
+        title: `Remove the “${c.title}” calendar`,
+        detail: [
+          `${c.type === 'subscription' ? 'Subscribed' : 'Shared read-only'} calendar in ${c.source}, with ${c.upcomingEvents} event${c.upcomingEvents === 1 ? '' : 's'} in the next 12 months.`,
+          'All of its events disappear from Calendar.',
+          synced ? `It is synced through ${c.source}, so it is removed from your other devices too.` : 'It is stored on this Mac only.'
+        ].join('\n'),
+        setting: `Calendars › ${c.title}`,
+        why: i.reason,
+        reversible: 'Only by subscribing again with the calendar’s original link (macOS does not let JARVIS read it, so JARVIS cannot re-subscribe for you).',
+        danger: true,
+        level: 3
+      }
+    },
+    run: async (i, ctx) => {
+      try {
+        const r = await ctx.native.removeCalendar(i.calendar)
+        if (!r.verified) throw new Error(`macOS reported removing “${r.title}”, but it still appears. Remove it in the Calendar app: right-click it in the sidebar and choose Unsubscribe or Delete.`)
+        ctx.emit({ type: 'data-changed', entity: 'calendar' })
+        return { text: `Removed the “${r.title}” calendar (${r.source}); its ${r.upcomingEvents} upcoming event(s) are gone. Verified: it no longer appears in Calendar.`, summary: `Removed ${r.title}` }
+      } catch (e) {
+        // macOS refused: open Calendar so the user can do it in two clicks.
+        if (process.platform === 'darwin') execFile('/usr/bin/open', ['-a', 'Calendar'], () => undefined)
+        throw e
+      }
     }
   }),
   defineTool({

@@ -161,6 +161,13 @@ app.on('second-instance', (_e, argv) => {
       })().catch((e) => j.writeResult('system-check.json', { error: String(e) }))
     return
   }
+  // Read-only: what removing a calendar would mean (eligibility, account, upcoming events).
+  const calInfo = argv.find((a) => a.startsWith('--calendar-info='))?.slice('--calendar-info='.length)
+  if (calInfo) {
+    const j = jarvis
+    if (j) void j.native.calendarInfo(calInfo).then((r) => j.writeResult('calendar-info.json', r), (e) => j.writeResult('calendar-info.json', { error: String(e instanceof Error ? e.message : e) }))
+    return
+  }
   if (argv.includes('--batch-delete-selftest')) {
     const j = jarvis
     if (j) void j.batchDeleteSelfTest().then((r) => j.writeResult('batch-delete-selftest.json', r), (e) => j.writeResult('batch-delete-selftest.json', { error: String(e) }))

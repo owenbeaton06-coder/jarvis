@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { CalendarInfo, DeleteResult, DeleteSpan, AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
+import type { CalendarDetails, CalendarInfo, DeleteResult, DeleteSpan, AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
 
 export interface EventPatch {
   title?: string
@@ -63,6 +63,14 @@ export class NativeBridge {
   }
   async updateEvent(id: string, patch: EventPatch): Promise<CalendarEvent> {
     return (await this.call<{ event: CalendarEvent }>('update-event', { id, ...patch })).event
+  }
+  /** One calendar by id or exact name, with whether it may be removed and how many events it has ahead. */
+  calendarInfo(calendar: string): Promise<CalendarDetails> {
+    return this.call('calendar-info', { calendar })
+  }
+  /** Unsubscribes from / removes a subscribed or shared read-only calendar (EventKit removeCalendar), verified. */
+  removeCalendar(calendar: string): Promise<{ removed: boolean; verified: boolean; title: string; source: string; upcomingEvents: number }> {
+    return this.call('remove-calendar', { calendar }, 60000)
   }
   /** Deletes the approved event (EventKit remove(_:span:commit:)) and reports whether it is verifiably gone. */
   deleteEvent(id: string, span: DeleteSpan = 'occurrence'): Promise<DeleteResult> {

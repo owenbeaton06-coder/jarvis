@@ -461,6 +461,8 @@ export interface DeleteResult {
   recurring: boolean
 }
 export interface CalendarInfo {
+  /** macOS calendar identifier (absent for Google API calendars). */
+  id?: string
   title: string
   source: string
   type: string
@@ -937,4 +939,17 @@ export interface CompanionState {
   displays: { id: number; label: string; primary: boolean }[]
   hiddenBy: string | null
   dimmed: boolean
+}
+
+/** A macOS calendar and whether JARVIS may remove it (subscribed or shared read-only only). */
+export interface CalendarDetails {
+  id: string
+  title: string
+  source: string
+  sourceType: string
+  type: string
+  writable: boolean
+  upcomingEvents: number
+  removable: boolean
+  reason: string | null
 }

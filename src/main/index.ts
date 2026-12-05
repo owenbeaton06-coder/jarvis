@@ -285,6 +285,24 @@ app.on('second-instance', (_e, argv) => {
       .then((r) => jarvis?.writeResult('dom-check.json', { selector: domSel, found: r, width: win!.getContentSize()[0] }))
     return
   }
+  // `--core-preview`: render the holographic core alone, per state, in a hidden window and save
+  // checks/core-<state>.png (does not touch the main window the user is looking at).
+  if (argv.includes('--core-preview')) {
+    void (async () => {
+      const { mkdirSync, writeFileSync } = await import('node:fs')
+      const dir = join(jarvis!.paths.dataDir, 'checks')
+      mkdirSync(dir, { recursive: true })
+      for (const st of ['idle', 'listening', 'processing', 'executing', 'speaking']) {
+        const w = new BrowserWindow({ show: false, width: 900, height: 640, paintWhenInitiallyHidden: true, backgroundColor: '#03070c', webPreferences: { preload: join(__dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+        loadRenderer(w, `core-preview/${st}`)
+        await new Promise((r) => setTimeout(r, 3500))
+        writeFileSync(join(dir, `core-${st}.png`), (await w.webContents.capturePage()).toPNG())
+        w.destroy()
+      }
+      jarvis?.writeResult('core-preview.json', { ok: true })
+    })()
+    return
+  }
   const snapArg = argv.find((a) => a === '--snap' || a.startsWith('--snap='))
   if (snapArg) {
     void (async () => {

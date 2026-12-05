@@ -77,6 +77,23 @@ Tests: 26 engine/boundary tests (`tests/unit/jobs.test.ts`); full suite 338 pass
 
 Bug found and fixed during the live test: voice input could continue the most recently *updated* conversation, which a running background job had just become, so microphone transcripts landed in the job's conversation. Background and diagnostic conversations are now never treated as the current conversation.
 
+### Phase 2b — memory provenance: **done** (2026-12-05)
+
+| Component | State | Notes |
+| --- | --- | --- |
+| Provenance fields (migration 8) | done | confidence, verified, project link, replaced-by, conflicts-with; existing memories backfilled (stated → confirmed 0.95, inferred → unconfirmed 0.6); synced (links as uids) |
+| Memory layers | done (mapped, not duplicated) | profile = preference/habit/person/instruction · semantic = fact · project = project/decision/objective · procedural = workflow · episodic = `episodes` · operational = `jobs` |
+| Duplicates | done | Same text or same meaning → no new memory; hearing it again from you confirms an inferred one |
+| Conflict detection | done | Similar memories (cosine ≥ 0.55, top 2) are compared by the utility model (same / update / conflict / unrelated). Stated by you → replaces the old memory (kept as history). Inferred by JARVIS → waits in Review ("Replace old" / "Keep both" / "Discard") |
+| Corrections | done | Edits and `memory_update` record before/after/reason and mark the memory confirmed |
+| Project association | done | Explicit (`memory_save` project) or automatic when the text names an active project |
+| Provenance in answers | done | Recalled inferences are marked "unconfirmed" in JARVIS's context; `memory_search` shows confirmed/unconfirmed, date learned, project |
+| Memory timeline | done | Memory tab → Timeline (by day, filter by project); per-memory history on click |
+
+Tests: 10 new (`tests/unit/memory-provenance.test.ts`, real on-device embeddings, scripted judge); full suite 348 passing. Live: the conflict judge on the Groq utility model classified all four reference pairs correctly (update, conflict, unrelated, same). Migration verified on the real database (9 inferred → unconfirmed, 2 stated → confirmed).
+
+Limitation: the website workspace saves memories without the conflict check (no judge wired on the server yet); the revision history is per device (not synced).
+
 ### Known limitations (now)
 
 - Everything runs on this Mac: when it sleeps, jobs wait and run (or are skipped if stale) when it wakes. The cloud runtime (Phase 4) needs the server deployed.

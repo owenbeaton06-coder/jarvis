@@ -192,6 +192,31 @@ app.on('second-instance', (_e, argv) => {
     }
     return
   }
+  // The memory conflict judge on fixed examples with the configured provider (stores nothing).
+  if (argv.includes('--memory-judge-check')) {
+    const j = jarvis
+    if (j)
+      void (async () => {
+        const { makeJudge } = await import('./memory/judge')
+        const judge = makeJudge(() => j.provider())
+        const pairs: [string, string, string][] = [
+          ['User’s dentist appointment is on March 3.', 'User’s dentist appointment moved to March 10.', 'update'],
+          ['User is vegetarian.', 'User enjoys eating steak.', 'conflict'],
+          ['User’s favourite colour is blue.', 'User’s car is blue.', 'unrelated'],
+          ['User’s favourite colour is blue.', 'Blue is the colour the user likes best.', 'same']
+        ]
+        const results = []
+        for (const [a, b, expected] of pairs) {
+          try {
+            results.push({ a, b, expected, got: await judge(a, b) })
+          } catch (e) {
+            results.push({ a, b, expected, error: String(e) })
+          }
+        }
+        j.writeResult('memory-judge-check.json', { results })
+      })()
+    return
+  }
   if (argv.includes('--jobs-check')) {
     const j = jarvis
     if (j) j.writeResult('jobs-check.json', { status: j.jobs.status(), jobs: j.repos.jobs.list({ limit: 50 }), timeline: j.repos.jobs.timeline(40) })

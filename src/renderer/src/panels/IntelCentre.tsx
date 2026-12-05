@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, ChevronDown, Download, ExternalLink, FileText, Loader2, NotebookPen, Pencil, Play, Plus, Save, Search, Square, Trash2, X } from 'lucide-react'
 import type { DeckTab } from '../state/store'
-import type { Episode, Memory, Note, Priority, Report, ReportKind, Task } from '@shared/types'
+import type { Episode, Memory, MemoryRevision, Note, Priority, Report, ReportKind, Task } from '@shared/types'
 import { Empty, Panel } from '../components/Panel'
 import { load, send, toast, useStore } from '../state/store'
 import { exportReportPdf } from '../lib/exportPdf'
@@ -348,6 +348,86 @@ function ImportanceDots({ m }: { m: Memory }) {
   )
 }
 
+function ProjectBadge({ id }: { id: number }) {
+  const name = useStore((s) => s.projects.find((p) => p.id === id)?.name)
+  return name ? (
+    <span className="shrink-0 rounded-sm border border-[rgba(var(--accent-rgb),0.3)] px-1 text-[9.5px] text-accent/90" title="Linked project">
+      {name}
+    </span>
+  ) : null
+}
+
+const REVISION_LABEL: Record<MemoryRevision['kind'], string> = { created: 'Learned', corrected: 'Corrected', confirmed: 'Confirmed', superseded: 'Replaced', conflict: 'Contradicted', approved: 'Approved', linked: 'Linked' }
+
+/** One memory's history: when it was learned, confirmed, corrected or replaced, and from what. */
+function MemoryHistory({ id }: { id: number }) {
+  const [revs, setRevs] = useState<MemoryRevision[] | null>(null)
+  useEffect(() => void call('memory.history', id).then((r) => setRevs(r.revisions), () => setRevs([])), [id])
+  if (!revs) return <Loader2 size={12} className="m-2 animate-spin text-accent" />
+  return (
+    <div className="mb-1.5 ml-[84px] border-l border-[rgba(var(--accent-rgb),0.2)] pl-2.5">
+      {revs.map((r) => (
+        <div key={r.id} className="text-[11.5px] leading-snug">
+          <span className="data text-faint">{fmtDay(r.at)} {fmtTime(r.at)}</span> <span className="text-accent/90">{REVISION_LABEL[r.kind]}</span>
+          <span className="text-muted">
+            {r.source ? ` · ${r.source === 'extracted' ? 'inferred from a conversation' : r.source === 'user' ? 'from you' : r.source}` : ''}
+            {r.reason ? ` · ${r.reason}` : ''}
+          </span>
+          {r.before && r.kind !== 'created' && <div className="text-faint line-through">{r.before}</div>}
+          {r.after && r.kind !== 'created' && r.after !== r.before && <div className="text-ink/80">{r.after}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** What JARVIS learned, corrected and replaced over time (optionally for one project). */
+function MemoryTimeline() {
+  const projects = useStore((s) => s.projects)
+  const [project, setProject] = useState<number | null>(null)
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof window.jarvis.call<'memory.timeline'>>>>([])
+  const memories = useStore((s) => s.memories)
+  useEffect(() => void call('memory.timeline', project ? { projectId: project } : undefined).then(setRows, () => undefined), [project, memories])
+  const days = new Map<string, typeof rows>()
+  for (const r of rows) days.set(r.at.slice(0, 10), [...(days.get(r.at.slice(0, 10)) ?? []), r])
+  return (
+    <>
+      <div className="flex items-center gap-2 py-1.5 text-[11.5px] text-muted">
+        What JARVIS learned and changed, newest first.
+        <select className="hud-input ml-auto !w-auto !py-0.5 text-[12px]" value={project ?? ''} onChange={(e) => setProject(e.target.value ? Number(e.target.value) : null)} aria-label="Project">
+          <option value="">All projects</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!rows.length && <Empty>Nothing recorded yet.</Empty>}
+      {[...days.entries()].map(([day, list]) => (
+        <div key={day} className="mb-2">
+          <div className="data mb-0.5 text-[10.5px] text-faint">{fmtDay(list[0].at)}</div>
+          {list.map((r) => (
+            <div key={r.id} className="flex gap-2 py-0.5 text-[12.5px]">
+              <span className="data w-12 shrink-0 text-[10.5px] text-faint">{fmtTime(r.at)}</span>
+              <span className={`w-20 shrink-0 ${r.kind === 'superseded' || r.kind === 'conflict' ? 'text-amber' : r.kind === 'corrected' ? 'text-accent' : 'text-ok/90'}`}>{REVISION_LABEL[r.kind]}</span>
+              <span className="min-w-0 flex-1">
+                <span className={r.status === 'superseded' ? 'text-faint line-through' : 'text-ink'}>{r.after ?? r.before}</span>
+                {r.reason && <span className="text-muted"> · {r.reason}</span>}
+                {r.projectId && (
+                  <span className="ml-1">
+                    <ProjectBadge id={r.projectId} />
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  )
+}
+
 function MemoryBadges({ m }: { m: Memory }) {
   return (
     <>
@@ -361,6 +441,16 @@ function MemoryBadges({ m }: { m: Memory }) {
           sensitive
         </span>
       )}
+      {m.projectId && <ProjectBadge id={m.projectId} />}
+      {m.verified ? (
+        <span className="shrink-0 rounded-sm border border-ok/30 px-1 text-[9.5px] text-ok/90" title="You stated, added, approved or corrected this">
+          confirmed
+        </span>
+      ) : (
+        <span className="shrink-0 rounded-sm border border-amber/30 px-1 text-[9.5px] text-amber/90" title={`Inferred by JARVIS from a conversation (confidence ${Math.round(m.confidence * 100)}%). Edit or approve it to confirm.`}>
+          unconfirmed
+        </span>
+      )}
     </>
   )
 }
@@ -370,7 +460,8 @@ function Memories() {
   const stats = useStore((s) => s.memStats)
   const memPending = useStore((s) => s.memPending)
   const q = useStore((s) => s.memoryQuery)
-  const [view, setView] = useState<'memories' | 'review' | 'episodes'>('memories')
+  const [view, setView] = useState<'memories' | 'review' | 'episodes' | 'timeline'>('memories')
+  const [open, setOpen] = useState<number | null>(null)
   const [cat, setCat] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: number; content: string; category: string } | null>(null)
   const [adding, setAdding] = useState('')
@@ -401,7 +492,9 @@ function Memories() {
     setAdding('')
     setAddTemp(false)
   }
-  const shown = cat ? memories.filter((m) => m.category === cat) : memories
+  // Replaced memories are history, not knowledge: they appear in the timeline and a memory's history.
+  const current = memories.filter((m) => m.status !== 'superseded')
+  const shown = cat ? current.filter((m) => m.category === cat) : current
   const present = new Set(memories.map((m) => m.category))
   const epShown = q.trim() ? episodes.filter((e) => `${e.title} ${e.summary}`.toLowerCase().includes(q.trim().toLowerCase())) : episodes
   return (
@@ -436,24 +529,48 @@ function Memories() {
         <FilterChip active={view === 'episodes'} onClick={() => setView(view === 'episodes' ? 'memories' : 'episodes')}>
           Past conversations{episodes.length ? ` (${episodes.length})` : ''}
         </FilterChip>
+        <FilterChip active={view === 'timeline'} onClick={() => setView(view === 'timeline' ? 'memories' : 'timeline')}>
+          Timeline
+        </FilterChip>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 scroll-thin" data-testid={`memory-${view}`}>
         {view === 'review' && (
           <>
-            <p className="py-1.5 text-[11.5px] text-muted">These contain personal details (health, finances, contact information…). JARVIS will not use them until you approve.</p>
+            <p className="py-1.5 text-[11.5px] text-muted">JARVIS will not use these until you decide: personal details (health, finances, contact information…), and things it inferred that contradict what it already knows.</p>
             {pending.length === 0 && <Empty>Nothing waiting for review.</Empty>}
-            {pending.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 border-b border-white/[0.03] py-1.5">
-                <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-amber/80 uppercase">{m.category}</span>
-                <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
-                <button className="hud-btn primary !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.approve', m.id)}>
-                  <Check size={12} /> Keep
-                </button>
-                <button className="hud-btn !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.delete', m.id)}>
-                  <X size={12} /> Discard
-                </button>
-              </div>
-            ))}
+            {pending.map((m) => {
+              const other = m.conflictWith ? memories.find((x) => x.id === m.conflictWith) : null
+              return (
+                <div key={m.id} className="border-b border-white/[0.03] py-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-amber/80 uppercase">{m.conflictWith ? 'conflict' : m.category}</span>
+                    <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
+                    {m.conflictWith ? (
+                      <>
+                        <button className="hud-btn primary !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.approve', m.id, 'replace')} title="This is right: replace the old memory (kept in its history)">
+                          <Check size={12} /> Replace old
+                        </button>
+                        <button className="hud-btn !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.approve', m.id, 'keep')} title="Both are true">
+                          Keep both
+                        </button>
+                      </>
+                    ) : (
+                      <button className="hud-btn primary !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.approve', m.id)}>
+                        <Check size={12} /> Keep
+                      </button>
+                    )}
+                    <button className="hud-btn !px-2 !py-0.5 text-[11px]" onClick={() => call('memory.delete', m.id)}>
+                      <X size={12} /> Discard
+                    </button>
+                  </div>
+                  {m.conflictWith && (
+                    <div className="ml-[84px] text-[12px] text-muted">
+                      Contradicts what JARVIS knows: <span className="text-ink/80">“{other?.content ?? `memory #${m.conflictWith}`}”</span>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </>
         )}
         {view === 'episodes' && (
@@ -470,6 +587,7 @@ function Memories() {
             ))}
           </>
         )}
+        {view === 'timeline' && <MemoryTimeline />}
         {view === 'memories' && (
           <>
             {shown.length === 0 && <Empty>{q ? 'No memories match.' : 'No long-term memories yet. Tell JARVIS “remember that…”, or add one above.'}</Empty>}
@@ -490,10 +608,13 @@ function Memories() {
                   </button>
                 </div>
               ) : (
-                <div key={m.id} className="group flex items-center gap-2 border-b border-white/[0.03] py-1.5">
+                <div key={m.id} className="border-b border-white/[0.03]">
+                <div className="group flex items-center gap-2 py-1.5">
                   <span className="w-[76px] shrink-0 font-display text-[8.5px] tracking-[0.14em] text-accent/80 uppercase">{m.category}</span>
                   <ImportanceDots m={m} />
-                  <span className="flex-1 text-[13.5px] text-ink">{m.content}</span>
+                  <button className="flex-1 text-left text-[13.5px] text-ink hover:text-accent" onClick={() => setOpen(open === m.id ? null : m.id)} title="Show its history">
+                    {m.content}
+                  </button>
                   <MemoryBadges m={m} />
                   <span className="text-[10px] text-faint" title={`Source: ${m.source} · ${fmtDay(m.updatedAt)}${m.useCount ? ` · recalled ${m.useCount}×` : ''}`}>
                     {m.source === 'extracted' ? 'learned' : m.source === 'user' ? 'told' : 'manual'}
@@ -504,6 +625,8 @@ function Memories() {
                   <button className="msg-actions text-faint hover:text-crimson" onClick={() => call('memory.delete', m.id)} title="Forget">
                     <Trash2 size={12} />
                   </button>
+                </div>
+                {open === m.id && <MemoryHistory id={m.id} />}
                 </div>
               )
             )}

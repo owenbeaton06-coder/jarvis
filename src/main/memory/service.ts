@@ -40,10 +40,15 @@ export function resolveExpiry(expires: string | null | undefined, now = new Date
 }
 
 export type SaveResult =
-  | { status: 'saved'; memory: Memory }
-  | { status: 'pending'; memory: Memory; reason: string }
+  | { status: 'saved'; memory: Memory; superseded?: Memory }
+  | { status: 'pending'; memory: Memory; reason: string; conflictsWith?: Memory }
   | { status: 'duplicate'; memory: Memory }
   | { status: 'rejected'; reason: string }
+
+/** How a new statement relates to a similar stored one. */
+export type Relation = 'same' | 'update' | 'conflict' | 'unrelated'
+/** Asks a (small, fast) model to compare two statements; null when no model is available. */
+export type Judge = (stored: string, incoming: string) => Promise<Relation | null>
 
 export interface SaveOptions {
   category?: string
@@ -53,6 +58,8 @@ export interface SaveOptions {
   expires?: string | null
   /** The user explicitly approved storing this exact text (skips the sensitivity queue). */
   approved?: boolean
+  /** Link to a project (otherwise linked automatically when the text names an active project). */
+  projectId?: number | null
 }
 
 export interface Recall {
@@ -68,7 +75,7 @@ export class MemoryService {
   constructor(
     private repos: Repos,
     private modelDir: string,
-    private opts: { askBeforeSensitive: () => boolean; log?: (m: string, e?: unknown) => void; /** Plan limit on stored memories (-1 or absent = unlimited). */ maxMemories?: () => number }
+    private opts: { askBeforeSensitive: () => boolean; log?: (m: string, e?: unknown) => void; /** Plan limit on stored memories (-1 or absent = unlimited). */ maxMemories?: () => number; /** Compares a new memory with a similar stored one (conflict detection). */ judge?: Judge }
   ) {}
 
   /** Lazily load the on-device embedding model; null (keyword-only) when unavailable. */
@@ -128,12 +135,27 @@ export class MemoryService {
     if (text.length < 3) return { status: 'rejected', reason: 'Too short to be a memory.' }
     const s = screen(text)
     if (s.secret) return { status: 'rejected', reason: 'It looks like a password, key or account number. Those are never stored in memory; use the macOS Keychain instead.' }
+    const stated = o.source !== 'extracted' // you said it (or typed it) rather than JARVIS inferring it
     const dupe = await this.findDuplicate(text)
-    if (dupe) return { status: 'duplicate', memory: dupe }
+    if (dupe) {
+      // Hearing it again from you confirms it.
+      if (stated && !dupe.verified) {
+        this.repos.memories.update(dupe.id, { verified: true, confidence: 0.95 })
+        this.repos.memories.revise(dupe.id, 'confirmed', null, dupe.content, 'you said it again', o.source)
+      }
+      return { status: 'duplicate', memory: this.repos.memories.get(dupe.id) ?? dupe }
+    }
     const max = this.opts.maxMemories?.() ?? -1
     if (max >= 0 && this.repos.memories.count() >= max) return { status: 'rejected', reason: `Your plan keeps up to ${max} memories. Delete some in the Memory tab, or upgrade for more.` }
     const category = MEMORY_CATEGORIES.includes(o.category as MemoryCategory) ? o.category : o.category === 'routine' ? 'habit' : 'fact'
-    const pending = !!s.sensitive && !o.approved && this.opts.askBeforeSensitive()
+    const projectId = o.projectId ?? this.projectMentioned(text)
+    // Does it contradict or update something already known?
+    const rel = await this.relatedFact(text)
+    const conflicting = rel && (rel.relation === 'update' || rel.relation === 'conflict') ? rel.memory : null
+    if (rel?.relation === 'same') return { status: 'duplicate', memory: rel.memory }
+    // Unconfirmed information that contradicts what is known waits for you instead of replacing it.
+    const pendingConflict = !!conflicting && !stated
+    const pendingSensitive = !!s.sensitive && !o.approved && this.opts.askBeforeSensitive()
     const memory = this.repos.memories.add(text, {
       category,
       source: o.source,
@@ -141,16 +163,80 @@ export class MemoryService {
       importance: o.importance,
       expiresAt: resolveExpiry(o.expires),
       sensitive: !!s.sensitive,
-      status: pending ? 'pending' : 'active'
+      status: pendingSensitive || pendingConflict ? 'pending' : 'active',
+      projectId,
+      conflictWith: pendingConflict ? conflicting!.id : null
     })
+    if (pendingConflict) this.repos.memories.revise(conflicting!.id, 'conflict', conflicting!.content, text, `contradicted by unconfirmed memory #${memory.id}`, o.source)
     void this.index()
-    return pending ? { status: 'pending', memory, reason: s.sensitive! } : { status: 'saved', memory }
+    if (pendingConflict) return { status: 'pending', memory, reason: `it contradicts “${conflicting!.content}”`, conflictsWith: conflicting! }
+    if (pendingSensitive) return { status: 'pending', memory, reason: s.sensitive! }
+    // You stated newer information: it replaces the old memory (which is kept in the history).
+    if (conflicting) {
+      this.repos.memories.supersede(conflicting.id, memory.id, rel!.relation === 'update' ? 'updated by you' : 'you stated something different', o.source)
+      return { status: 'saved', memory, superseded: conflicting }
+    }
+    return { status: 'saved', memory }
   }
 
-  update(id: number, patch: { content?: string; category?: string; importance?: number; expires?: string | null }): Memory | null {
-    const { expires, ...rest } = patch
-    const m = this.repos.memories.update(id, { ...rest, ...(expires !== undefined ? { expiresAt: resolveExpiry(expires) } : {}) })
-    if (m && patch.content !== undefined) void this.index()
+  /** An active project named in the text (whole words, case-insensitive). */
+  private projectMentioned(text: string): number | null {
+    const lower = ` ${text.toLowerCase()} `
+    const hit = this.repos.projects
+      .list()
+      .filter((p) => p.status !== 'archived' && p.name.trim().length >= 3)
+      .find((p) => new RegExp(`[^a-z0-9]${p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^a-z0-9]`).test(lower))
+    return hit?.id ?? null
+  }
+
+  /** The most similar stored memories (up to two), judged by a small model. Measured with this
+   *  embedding model, contradictions in different words ("vegetarian" / "enjoys steak") score ≈ 0.58
+   *  and unrelated facts below ≈ 0.4, hence the 0.55 threshold; the judge makes the actual call. */
+  private async relatedFact(text: string): Promise<{ memory: Memory; relation: Relation } | null> {
+    if (!this.opts.judge) return null
+    const v = await this.embedOne(text)
+    if (!v) return null
+    const candidates = this.repos.memories
+      .retrievable()
+      .map(({ embedding, ...m }) => ({ m, sim: embedding ? cosine(v, fromBlob(embedding)!) : 0 }))
+      .filter((x) => x.sim >= 0.55)
+      .sort((a, b) => b.sim - a.sim)
+      .slice(0, 2)
+    for (const c of candidates) {
+      try {
+        const relation = await this.opts.judge(c.m.content, text)
+        if (relation && relation !== 'unrelated') return { memory: c.m, relation }
+      } catch (e) {
+        this.opts.log?.('memory conflict check failed', e)
+        return null
+      }
+    }
+    return null
+  }
+
+  /** You approved a pending memory. If it contradicted another one, "replace" retires the old one. */
+  approve(id: number, mode: 'replace' | 'keep' = 'replace'): Memory | null {
+    const m = this.repos.memories.get(id)
+    if (!m) return null
+    const other = m.conflictWith
+    const out = this.repos.memories.approve(id)
+    if (other && mode === 'replace') this.repos.memories.supersede(other, id, 'you approved the newer information', 'user')
+    return out
+  }
+
+  /** A correction (by you, or by JARVIS on your instruction): recorded in the memory's history and
+   *  treated as confirmed. */
+  update(id: number, patch: { content?: string; category?: string; importance?: number; expires?: string | null; projectId?: number | null; reason?: string }, source = 'user'): Memory | null {
+    const before = this.repos.memories.get(id)
+    if (!before) return null
+    const { expires, reason, ...rest } = patch
+    const corrected = patch.content !== undefined && patch.content.trim() !== before.content
+    const m = this.repos.memories.update(id, { ...rest, ...(expires !== undefined ? { expiresAt: resolveExpiry(expires) } : {}), ...(corrected ? { verified: true, confidence: 0.95 } : {}) })
+    if (m && corrected) {
+      this.repos.memories.revise(id, 'corrected', before.content, m.content, reason ?? '', source)
+      void this.index()
+    }
+    if (m && patch.projectId !== undefined && patch.projectId !== before.projectId) this.repos.memories.revise(id, 'linked', null, null, patch.projectId ? `linked to project #${patch.projectId}` : 'unlinked from its project', source)
     return m
   }
 
@@ -235,7 +321,8 @@ export class MemoryService {
   async contextFor(text: string, conversationId: number): Promise<string[]> {
     const r = await this.recall(text, { excludeConversation: conversationId })
     return [
-      ...r.memories.map((m) => `${m.content}${m.expiresAt ? ' (temporary)' : ''}`),
+      // Provenance travels with the memory: JARVIS must not present an inference as a confirmed fact.
+      ...r.memories.map((m) => `${m.content}${m.expiresAt ? ' (temporary)' : ''}${m.verified ? '' : ' (unconfirmed: inferred from an earlier conversation)'}${m.projectId ? ` [project: ${this.repos.projects.get(m.projectId)?.name ?? m.projectId}]` : ''}`),
       ...r.episodes.map((e) => `Earlier conversation (${e.startedAt.slice(0, 10)}) "${e.title}": ${e.summary.slice(0, 400)}`)
     ]
   }

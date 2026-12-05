@@ -9,7 +9,7 @@ export type SyncEntity = (typeof SYNC_ENTITIES)[number]
 export const POINTERS: Partial<Record<SyncEntity, Record<string, SyncEntity>>> = {
   conversation: { summarizedThrough: 'message', extractedThrough: 'message' },
   message: { conversationId: 'conversation' },
-  memory: { conversationId: 'conversation' },
+  memory: { conversationId: 'conversation', projectId: 'project', supersededBy: 'memory', conflictWith: 'memory' },
   episode: { conversationId: 'conversation' },
   task: { projectId: 'project' },
   note: { projectId: 'project' },
@@ -45,7 +45,7 @@ export const RECORD_SCHEMAS: Record<SyncEntity, z.ZodType<Record<string, unknown
   project: z.object({ name: str(200), description: str(20_000), status: z.enum(['active', 'paused', 'done', 'archived']), color: str(20), createdAt: ts, updatedAt: ts, dueAt: z.string().max(40).nullable().optional(), milestones: str(20_000).optional() }),
   conversation: z.object({ title: str(300), summary: opt(60_000), summarizedThrough: ptr, extractedThrough: ptr, createdAt: ts, updatedAt: ts, bookmarked: z.boolean().optional() }),
   message: z.object({ conversationId: z.string().max(80), role: z.enum(['user', 'assistant']), text: str(400_000), content: str(1_500_000), meta: opt(200_000), createdAt: ts }),
-  memory: z.object({ content: str(4000), category: str(40), source: z.enum(['user', 'extracted', 'manual']), conversationId: ptr, status: z.enum(['active', 'pending']), importance: z.number().int().min(1).max(3), sensitive: z.boolean(), expiresAt: z.string().max(40).nullable(), createdAt: ts, updatedAt: ts }),
+  memory: z.object({ content: str(4000), category: str(40), source: z.enum(['user', 'extracted', 'manual']), conversationId: ptr, status: z.enum(['active', 'pending', 'superseded']), importance: z.number().int().min(1).max(3), sensitive: z.boolean(), expiresAt: z.string().max(40).nullable(), createdAt: ts, updatedAt: ts, confidence: z.number().min(0).max(1).default(0.8), verified: z.boolean().default(false), projectId: ptr.default(null), supersededBy: ptr.default(null), conflictWith: ptr.default(null) }),
   episode: z.object({ conversationId: z.string().max(80), title: str(300), summary: str(20_000), startedAt: ts, updatedAt: ts }),
   task: z.object({ title: str(500), notes: opt(20_000), priority: z.enum(['low', 'medium', 'high', 'critical']), dueAt: z.string().max(40).nullable(), list: str(100), completedAt: z.string().max(40).nullable(), createdAt: ts, projectId: ptr }),
   note: z.object({ title: str(500), body: str(400_000), tags: str(4000), category: str(100), createdAt: ts, updatedAt: ts, projectId: ptr }),

@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, or, gt, sql } from 'drizzle-orm'
-import type { Memory } from '@shared/types'
+import type { Memory, MemoryRevision } from '@shared/types'
 import { memories } from '../schema'
 import { ftsQuery, now, type Db } from '../client'
 
@@ -21,6 +21,10 @@ export interface AddMemory {
   importance?: number
   sensitive?: boolean
   expiresAt?: string | null
+  confidence?: number
+  verified?: boolean
+  projectId?: number | null
+  conflictWith?: number | null
 }
 
 export class MemoryRepo {
@@ -39,15 +43,21 @@ export class MemoryRepo {
         importance: Math.min(3, Math.max(1, opts.importance ?? 2)),
         sensitive: !!opts.sensitive,
         expiresAt: opts.expiresAt ?? null,
+        confidence: Math.min(1, Math.max(0, opts.confidence ?? (opts.source === 'extracted' ? 0.6 : 0.95))),
+        verified: opts.verified ?? opts.source !== 'extracted',
+        projectId: opts.projectId ?? null,
+        conflictWith: opts.conflictWith ?? null,
         createdAt: ts,
         updatedAt: ts
       })
       .returning()
       .get()
-    return toMemory(row)
+    const m = toMemory(row)
+    this.revise(m.id, 'created', null, m.content, opts.conflictWith ? `conflicts with memory #${opts.conflictWith}` : '', opts.source)
+    return m
   }
 
-  update(id: number, patch: { content?: string; category?: string; importance?: number; expiresAt?: string | null }): Memory | null {
+  update(id: number, patch: { content?: string; category?: string; importance?: number; expiresAt?: string | null; confidence?: number; verified?: boolean; projectId?: number | null; status?: Memory['status']; supersededBy?: number | null; conflictWith?: number | null }): Memory | null {
     // Content changes invalidate the stored embedding (recomputed by MemoryService).
     const row = this.db
       .update(memories)
@@ -58,9 +68,35 @@ export class MemoryRepo {
     return row ? toMemory(row) : null
   }
 
+  /** You approved it: active, verified, no longer flagged as conflicting. */
   approve(id: number): Memory | null {
-    const row = this.db.update(memories).set({ status: 'active', updatedAt: now() }).where(eq(memories.id, id)).returning().get()
+    const row = this.db.update(memories).set({ status: 'active', verified: true, confidence: 0.95, conflictWith: null, updatedAt: now() }).where(eq(memories.id, id)).returning().get()
+    if (row) this.revise(id, 'approved', null, row.content, 'approved by you', 'user')
     return row ? toMemory(row) : null
+  }
+
+  /** Retire `oldId` in favour of `newId` (kept for history; never recalled again). */
+  supersede(oldId: number, newId: number, reason: string, source: string): void {
+    const old = this.get(oldId)
+    if (!old) return
+    this.db.update(memories).set({ status: 'superseded', supersededBy: newId, updatedAt: now() }).where(eq(memories.id, oldId)).run()
+    this.revise(oldId, 'superseded', old.content, this.get(newId)?.content ?? null, reason, source)
+  }
+
+  revise(memoryId: number, kind: MemoryRevision['kind'], before: string | null, after: string | null, reason: string, source: string): void {
+    this.db.$raw.prepare('INSERT INTO memory_revisions (memory_id, at, kind, before, after, reason, source) VALUES (?, ?, ?, ?, ?, ?, ?)').run(memoryId, now(), kind, before, after, reason.slice(0, 500), source)
+  }
+
+  revisions(memoryId: number): MemoryRevision[] {
+    return this.db.$raw.prepare('SELECT id, memory_id AS memoryId, at, kind, before, after, reason, source FROM memory_revisions WHERE memory_id = ? ORDER BY id').all(memoryId) as MemoryRevision[]
+  }
+
+  /** What JARVIS learned and changed, newest first (optionally for one project). */
+  timeline(o: { limit?: number; projectId?: number } = {}): (MemoryRevision & { category: string; projectId: number | null; status: string })[] {
+    const where = o.projectId ? 'WHERE m.project_id = ?' : ''
+    return this.db.$raw
+      .prepare(`SELECT r.id, r.memory_id AS memoryId, r.at, r.kind, r.before, r.after, r.reason, r.source, m.category, m.project_id AS projectId, m.status FROM memory_revisions r JOIN memories m ON m.id = r.memory_id ${where} ORDER BY r.id DESC LIMIT ?`)
+      .all(...(o.projectId ? [o.projectId] : []), o.limit ?? 200) as (MemoryRevision & { category: string; projectId: number | null; status: string })[]
   }
 
   setEmbedding(id: number, embedding: Buffer): void {
@@ -78,7 +114,10 @@ export class MemoryRepo {
   }
 
   delete(id: number): boolean {
-    return this.db.delete(memories).where(eq(memories.id, id)).run().changes > 0
+    const ok = this.db.delete(memories).where(eq(memories.id, id)).run().changes > 0
+    // Forgetting removes the history too: nothing of a deleted memory is kept.
+    if (ok) this.db.$raw.prepare('DELETE FROM memory_revisions WHERE memory_id = ?').run(id)
+    return ok
   }
 
   get(id: number): Memory | null {

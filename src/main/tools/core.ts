@@ -21,14 +21,17 @@ export const coreTools: Tool[] = [
       content: z.string().min(3).describe('e.g. "User\'s sister is named Pepper; birthday 12 March."'),
       category: z.enum(['preference', 'habit', 'person', 'project', 'decision', 'objective', 'workflow', 'instruction', 'fact']).default('fact'),
       importance: z.number().int().min(1).max(3).default(2).describe('3 = core/standing instruction or major decision, 2 = normal, 1 = minor'),
-      expires: z.string().optional().describe('"today", "week", an ISO date, or omit for permanent')
+      expires: z.string().optional().describe('"today", "week", an ISO date, or omit for permanent'),
+      project: z.string().max(80).optional().describe('the project it belongs to, by name (optional; linked automatically when the text names one)')
     }),
     risk: 'safe',
     category: 'memory',
     describe: (i) => ({ title: 'Save memory', detail: i.content }),
     run: async (i, ctx) => {
       if (i.expires && i.expires !== 'today' && i.expires !== 'week' && i.expires !== 'never' && Number.isNaN(Date.parse(i.expires))) return 'Error: expires must be "today", "week", "never" or an ISO date.'
-      const r = await ctx.memory.save(i.content, { category: i.category, importance: i.importance, expires: i.expires ?? null, source: 'user', conversationId: ctx.conversationId })
+      const project = i.project ? ctx.repos.projects.list().find((p) => p.name.toLowerCase() === i.project!.toLowerCase()) : null
+      if (i.project && !project) return `Error: no project named "${i.project}". Projects: ${ctx.repos.projects.list().map((p) => p.name).join(', ') || 'none'}.`
+      const r = await ctx.memory.save(i.content, { category: i.category, importance: i.importance, expires: i.expires ?? null, source: 'user', conversationId: ctx.conversationId, projectId: project?.id })
       ctx.emit({ type: 'data-changed', entity: 'memories' })
       switch (r.status) {
         case 'duplicate':
@@ -37,9 +40,9 @@ export const coreTools: Tool[] = [
           return { text: `Not saved: ${r.reason}`, summary: 'Not saved' }
         case 'pending':
           ctx.emit({ type: 'memory-pending', count: ctx.repos.memories.pending().length })
-          return { text: `Memory #${r.memory.id} contains ${r.reason} information, so it is waiting for the user's approval in Memory → Review before it is used. Tell the user.`, summary: 'Awaiting your review' }
+          return { text: r.conflictsWith ? `Memory #${r.memory.id} contradicts memory #${r.conflictsWith.id} (“${r.conflictsWith.content}”), so it is waiting in Memory → Review for the user to choose. Tell the user.` : `Memory #${r.memory.id} contains ${r.reason} information, so it is waiting for the user's approval in Memory → Review before it is used. Tell the user.`, summary: 'Awaiting your review' }
         default:
-          return { text: `Saved as memory #${r.memory.id}${r.memory.expiresAt ? ` (temporary, expires ${r.memory.expiresAt})` : ''}.`, summary: `Remembered: ${r.memory.content}` }
+          return { text: `Saved as memory #${r.memory.id}${r.memory.expiresAt ? ` (temporary, expires ${r.memory.expiresAt})` : ''}${r.memory.projectId ? ` (project #${r.memory.projectId})` : ''}.${r.superseded ? ` It replaces memory #${r.superseded.id} (“${r.superseded.content}”), which is kept in the history.` : ''}`, summary: r.superseded ? `Updated: ${r.memory.content}` : `Remembered: ${r.memory.content}` }
       }
     }
   }),
@@ -54,7 +57,7 @@ export const coreTools: Tool[] = [
     run: async (i, ctx) => {
       const r = await ctx.memory.recall(i.query, { limit: i.limit, episodes: 4, excludeConversation: ctx.conversationId })
       const lines = [
-        ...r.memories.map((m) => `#${m.id} (${m.category}${m.importance === 3 ? ', important' : ''}${m.expiresAt ? `, temporary until ${m.expiresAt}` : ''}) ${m.content}`),
+        ...r.memories.map((m) => `#${m.id} (${m.category}${m.importance === 3 ? ', important' : ''}${m.expiresAt ? `, temporary until ${m.expiresAt}` : ''}${m.verified ? ', confirmed' : ', unconfirmed'}, learned ${m.createdAt.slice(0, 10)}${m.projectId ? `, project ${ctx.repos.projects.get(m.projectId)?.name ?? m.projectId}` : ''}) ${m.content}`),
         ...r.episodes.map((e) => `[conversation ${e.startedAt.slice(0, 10)}] ${e.title}: ${e.summary}`)
       ]
       return lines.length ? lines.join('\n') : 'No matching memories or past conversations.'
@@ -68,7 +71,8 @@ export const coreTools: Tool[] = [
       content: z.string().min(3).optional(),
       category: z.enum(['preference', 'habit', 'person', 'project', 'decision', 'objective', 'workflow', 'instruction', 'fact']).optional(),
       importance: z.number().int().min(1).max(3).optional(),
-      expires: z.string().optional().describe('"today", "week", "never", or an ISO date')
+      expires: z.string().optional().describe('"today", "week", "never", or an ISO date'),
+      reason: z.string().max(200).optional().describe('why it changed, e.g. "user corrected the date"')
     }),
     risk: 'confirm',
     defaultMode: 'auto',

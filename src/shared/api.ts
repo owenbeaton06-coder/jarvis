@@ -129,9 +129,13 @@ export interface Rpc {
   'memory.list': () => Memory[]
   'memory.search': (q: string) => Memory[]
   'memory.add': (content: string, category?: string, opts?: { importance?: number; expires?: string | null }) => { status: 'saved' | 'duplicate' | 'rejected'; memory?: Memory; reason?: string }
-  'memory.update': (id: number, patch: { content?: string; category?: string; importance?: number; expires?: string | null }) => Memory | null
+  'memory.update': (id: number, patch: { content?: string; category?: string; importance?: number; expires?: string | null; projectId?: number | null; reason?: string }) => Memory | null
   'memory.pending': () => Memory[]
-  'memory.approve': (id: number) => Memory | null
+  /** Approve a pending memory; for a conflicting one, "replace" retires the old memory, "keep" keeps both. */
+  'memory.approve': (id: number, mode?: 'replace' | 'keep') => Memory | null
+  /** What JARVIS learned, corrected and replaced, newest first (optionally for one project). */
+  'memory.timeline': (o?: { projectId?: number }) => (import('./types').MemoryRevision & { category: string; projectId: number | null; status: string })[]
+  'memory.history': (id: number) => { memory: Memory | null; revisions: import('./types').MemoryRevision[] }
   'memory.episodes': () => Episode[]
   'memory.engine': () => { semantic: boolean; error: string | null; episodes: number; pending: number }
   'memory.delete': (id: number) => boolean
@@ -316,7 +320,7 @@ export type RpcMethod = keyof Rpc
 export const RPC_METHODS: RpcMethod[] = [
   'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.status', 'provider.test', 'provider.models',
   'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond', 'approval.pending',
-  'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats', 'memory.pending', 'memory.approve', 'memory.episodes', 'memory.engine',
+  'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats', 'memory.pending', 'memory.approve', 'memory.timeline', 'memory.history', 'memory.episodes', 'memory.engine',
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',

@@ -80,13 +80,15 @@ export function coreHandlers(c: Core) {
       return ok
     },
     'memory.pending': () => r.memories.pending(),
-    'memory.approve': (id) => {
-      const m = r.memories.approve(id)
+    'memory.approve': (id, mode) => {
+      const m = c.memory.approve(id, mode ?? 'replace')
       changed('memories')
       c.emit({ type: 'memory-pending', count: r.memories.pending().length })
       return m
     },
     'memory.episodes': () => r.episodes.list(200),
+    'memory.timeline': (o) => r.memories.timeline({ limit: 300, projectId: o?.projectId }),
+    'memory.history': (id) => ({ memory: r.memories.get(id), revisions: r.memories.revisions(id) }),
     'memory.engine': async () => ({ semantic: await c.memory.semanticAvailable(), error: c.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
     'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
 

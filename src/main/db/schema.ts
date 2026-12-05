@@ -1,6 +1,6 @@
 // Drizzle schema. Column types are chosen to map cleanly onto PostgreSQL
 // (integer ids, ISO-8601 text timestamps, JSON stored as text).
-import { sqliteTable, integer, text, index, blob } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, integer, text, index, blob, real } from 'drizzle-orm/sqlite-core'
 
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
@@ -45,9 +45,14 @@ export const memories = sqliteTable('memories', {
   category: text('category').notNull().default('general'),
   source: text('source', { enum: ['user', 'extracted', 'manual'] }).notNull(),
   conversationId: integer('conversation_id'),
-  status: text('status', { enum: ['active', 'pending'] }).notNull().default('active'),
+  status: text('status', { enum: ['active', 'pending', 'superseded'] }).notNull().default('active'),
   importance: integer('importance').notNull().default(2),
   sensitive: integer('sensitive', { mode: 'boolean' }).notNull().default(false),
+  confidence: real('confidence').notNull().default(0.8),
+  verified: integer('verified', { mode: 'boolean' }).notNull().default(false),
+  projectId: integer('project_id'),
+  supersededBy: integer('superseded_by'),
+  conflictWith: integer('conflict_with'),
   expiresAt: text('expires_at'),
   lastUsedAt: text('last_used_at'),
   useCount: integer('use_count').notNull().default(0),

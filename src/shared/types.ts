@@ -318,16 +318,36 @@ export interface Memory {
   category: string
   source: 'user' | 'extracted' | 'manual'
   conversationId: number | null
-  /** 'pending' = suggested by JARVIS (e.g. sensitive) and awaiting the user's approval. */
-  status: 'active' | 'pending'
+  /** 'pending' = suggested by JARVIS (sensitive, or conflicting) and awaiting the user's approval;
+   *  'superseded' = replaced by newer information (kept for history, never recalled). */
+  status: 'active' | 'pending' | 'superseded'
   importance: 1 | 2 | 3
   sensitive: boolean
   /** Temporary memories expire; permanent ones have null. */
   expiresAt: string | null
   lastUsedAt: string | null
   useCount: number
+  /** 0–1: how sure JARVIS is (you stated it ≈ 0.95; inferred from a conversation ≈ 0.6). */
+  confidence: number
+  /** You stated, added, approved or corrected it yourself. */
+  verified: boolean
+  projectId: number | null
+  supersededBy: number | null
+  /** A pending memory that contradicts this active one (review: replace or keep both). */
+  conflictWith: number | null
   createdAt: string
   updatedAt: string
+}
+
+export interface MemoryRevision {
+  id: number
+  memoryId: number
+  at: string
+  kind: 'created' | 'corrected' | 'confirmed' | 'superseded' | 'conflict' | 'approved' | 'linked'
+  before: string | null
+  after: string | null
+  reason: string
+  source: string
 }
 
 /** A remembered past conversation (what was discussed and decided). */

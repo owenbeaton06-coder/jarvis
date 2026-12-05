@@ -30,8 +30,8 @@ export const LOCAL_DEFS: LocalDef[] = [
   {
     entity: 'memory',
     table: 'memories',
-    columns: { content: 'content', category: 'category', source: 'source', conversationId: 'conversation_id', status: 'status', importance: 'importance', sensitive: 'sensitive', expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at' },
-    bools: ['sensitive'],
+    columns: { content: 'content', category: 'category', source: 'source', conversationId: 'conversation_id', status: 'status', importance: 'importance', sensitive: 'sensitive', expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at', confidence: 'confidence', verified: 'verified', projectId: 'project_id', supersededBy: 'superseded_by', conflictWith: 'conflict_with' },
+    bools: ['sensitive', 'verified'],
     invalidate: { fields: ['content', 'category'], column: 'embedding' }
   },
   {

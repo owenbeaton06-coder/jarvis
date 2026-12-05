@@ -11,6 +11,7 @@ import { ApprovalBroker, ToolRegistry } from './tools/registry'
 import { ALL_TOOLS } from './tools'
 import { expandPath } from './tools/desktop'
 import { MemoryService } from './memory/service'
+import { makeJudge } from './memory/judge'
 import { Orchestrator } from './llm/orchestrator'
 import { ProviderManager } from './llm/manager'
 import { type LLMProvider } from './llm/provider'
@@ -139,7 +140,7 @@ export class JarvisApp {
     })
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)
-    this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log })
+    this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log, judge: makeJudge(() => this.provider()) })
     this.browser = new BrowserService({ emit, mode: () => this.settings.browser.mode, browser: () => this.settings.browser.browser, screenshotsDir: join(paths.dataDir, 'screenshots'), log: this.log })
     this.library = new LibraryService({ repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
     this.mac = new MacSystemController(this.native, (url) => shell.openExternal(url))

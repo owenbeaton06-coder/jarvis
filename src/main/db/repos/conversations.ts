@@ -1,10 +1,13 @@
-import { and, asc, desc, eq, gt } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, notLike } from 'drizzle-orm'
 import type { ConversationSummary } from '@shared/types'
 import { conversations, messages } from '../schema'
 import { now, type Db } from '../client'
 
 export type StoredMessage = typeof messages.$inferSelect
 export type StoredConversation = typeof conversations.$inferSelect
+
+/** Title prefix of conversations JARVIS runs background jobs in. */
+export const BACKGROUND_PREFIX = 'Background · '
 
 export class ConversationRepo {
   constructor(private db: Db) {}
@@ -18,8 +21,18 @@ export class ConversationRepo {
     return this.db.select().from(conversations).where(eq(conversations.id, id)).get() ?? null
   }
 
+  /** The user's most recent conversation. JARVIS's own working conversations (background jobs,
+   *  diagnostics) are never "current": voice and new messages must not land in them. */
   latest(): StoredConversation | null {
-    return this.db.select().from(conversations).orderBy(desc(conversations.updatedAt)).limit(1).get() ?? null
+    return (
+      this.db
+        .select()
+        .from(conversations)
+        .where(and(notLike(conversations.title, `${BACKGROUND_PREFIX}%`), notLike(conversations.title, 'Diagnostics:%')))
+        .orderBy(desc(conversations.updatedAt))
+        .limit(1)
+        .get() ?? null
+    )
   }
 
   list(limit = 50): ConversationSummary[] {

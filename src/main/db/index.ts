@@ -10,6 +10,7 @@ import { EpisodeRepo } from './repos/episodes'
 import { ProjectRepo } from './repos/projects'
 import { NotificationRepo } from './repos/notifications'
 import { VisualRepo } from './repos/visual'
+import { JobRepo } from './repos/jobs'
 
 export interface Repos {
   db: Db
@@ -24,6 +25,7 @@ export interface Repos {
   projects: ProjectRepo
   notifications: NotificationRepo
   visual: VisualRepo
+  jobs: JobRepo
 }
 
 export function createRepos(path: string): Repos {
@@ -40,6 +42,7 @@ export function createRepos(path: string): Repos {
     episodes: new EpisodeRepo(db),
     projects: new ProjectRepo(db),
     notifications: new NotificationRepo(db),
-    visual: new VisualRepo(db)
+    visual: new VisualRepo(db),
+    jobs: new JobRepo(db)
   }
 }

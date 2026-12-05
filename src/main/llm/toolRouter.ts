@@ -25,7 +25,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
 }
 
 const RULES: [ToolGroup, RegExp][] = [
-  ['productivity', /\b(task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],
+  ['productivity', /\b(overnight|in the background|background job|jobs?|every (?:day|morning|evening|week|monday|tuesday|wednesday|thursday|friday)|recurring|while i(?:'m| am) (?:asleep|away|out)|tonight|tomorrow morning|task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],
   ['calendar', /\b(calendar|calender|calander|calandar|calendars|unsubscribe|subscription|subscribed|practice|appointments?|lesson|recurring|occurrences?|cancel my|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
   ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],
   ['information', /\b(search|look up|lookup|google|news|headline|headlines|weather|forecast|temperature|research|latest|current|today'?s|price of|stock|who is|who was|what is|what's happening|find out|brief|briefing|morning|article|website|link|url|http)/i],

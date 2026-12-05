@@ -60,6 +60,8 @@ export interface Settings {
   companion: CompanionSettings
   /** Desktop Awareness: what JARVIS may know about what you are doing on the Mac. */
   awareness: AwarenessSettings
+  /** How much JARVIS may do on its own in the background. */
+  autonomy: import('./jobs').AutonomySettings
   notifications: { taskDue: boolean; lowBattery: boolean; replyWhenHidden: boolean; failedActions: boolean }
   memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
@@ -544,6 +546,7 @@ export interface IntegrationStatus {
 export type MainEvent =
   | { type: 'assistant-state'; state: AssistantState }
   | { type: 'companion-state'; state: CompanionState }
+  | { type: 'jobs-changed' }
   | { type: 'visual-session'; session: import('./visual/doc').VisualSession | null }
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }

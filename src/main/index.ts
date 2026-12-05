@@ -173,6 +173,30 @@ app.on('second-instance', (_e, argv) => {
     if (j) void j.batchDeleteSelfTest().then((r) => j.writeResult('batch-delete-selftest.json', r), (e) => j.writeResult('batch-delete-selftest.json', { error: String(e) }))
     return
   }
+  // `--jobs-retry=<id prefix>`: the Task Center's Retry / Run now, from the command line.
+  const retry = argv.find((a) => a.startsWith('--jobs-retry='))?.slice('--jobs-retry='.length)
+  if (retry) {
+    const j = jarvis
+    if (j) {
+      const job = j.repos.jobs.list({ limit: 500 }).find((x) => x.id.startsWith(retry))
+      try {
+        if (!job) throw new Error('no such job')
+        if (job.status === 'running' && !j.jobs.isRunning(job.id)) j.repos.jobs.update(job.id, { status: 'failed', leaseOwner: null, leaseUntil: null, lastError: 'Interrupted by a restart' }, new Date().toISOString())
+        // A retry from the command line starts over in a fresh conversation.
+        const { conversationId: _old, ...payload } = job.payload
+        j.repos.jobs.update(job.id, { payload }, new Date().toISOString())
+        j.writeResult('jobs-retry.json', { job: j.jobs.runNow(job.id) })
+      } catch (e) {
+        j.writeResult('jobs-retry.json', { error: String(e) })
+      }
+    }
+    return
+  }
+  if (argv.includes('--jobs-check')) {
+    const j = jarvis
+    if (j) j.writeResult('jobs-check.json', { status: j.jobs.status(), jobs: j.repos.jobs.list({ limit: 50 }), timeline: j.repos.jobs.timeline(40) })
+    return
+  }
   if (argv.includes('--visual-check')) {
     const j = jarvis
     if (j) void visualCheck().then((r) => j.writeResult('visual-check.json', r), (e) => j.writeResult('visual-check.json', { error: String(e) }))

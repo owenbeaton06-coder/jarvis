@@ -38,6 +38,8 @@ export interface ToolServices {
   /** macOS system control and the permission manager (Mac only). */
   mac?: import('../system/controller').MacSystemController
   permissions?: import('../system/permissions').PermissionManager
+  /** The durable job engine (background work and reminders). */
+  jobs?: import('../jobs/engine').JobEngine
   /** Visual Intelligence Engine (the open lesson and saved lessons). */
   visual?: import('../visual/engine').VisualEngine
   /** Screen awareness (Mac only): one capture of the front window, then the vision model. */

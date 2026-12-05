@@ -41,6 +41,10 @@ export interface OrchestratorDeps {
   alwaysGroups?: () => ToolGroup[]
   /** Desktop Awareness: the active app line (null when off or private). */
   desktop?: () => string | null
+  /** Background work: which tools this run may use (a reason string = not allowed). */
+  toolFilter?: (name: string) => string | null
+  /** Extra system instructions for this orchestrator (e.g. "you are running unattended"). */
+  systemExtra?: string
 }
 
 export interface Attachments {
@@ -179,13 +183,13 @@ export class Orchestrator {
 
     const history = this.buildHistory(conversationId, userRow.id)
     const turn: NeutralMessage[] = [{ role: 'user', content: JSON.parse(userRow.content) as Block[] }]
-    const system = jarvisSystemPrompt(settings)
+    const system = jarvisSystemPrompt(settings) + (this.d.systemExtra ? `\n\n${this.d.systemExtra}` : '')
     // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
     const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.() ?? [])
     const toolset = () => {
       const available = this.d.registry.groups(settings.mode).map(asGroup).filter((g): g is ToolGroup => !!g)
       const missing = TOOL_GROUPS.filter((g) => available.includes(g) && !groups.has(g))
-      const specs = this.d.registry.specs(settings.mode, groups)
+      const specs = this.d.registry.specs(settings.mode, groups).filter((t) => !this.d.toolFilter?.(t.name))
       return missing.length ? [...specs, loadToolsSpec(missing)] : specs
     }
     let tools = toolset()
@@ -271,13 +275,16 @@ export class Orchestrator {
             const tv: ToolCallView = { id: c.id, name: c.name, input: c.input, status: 'running' }
             view.tools.push(tv)
             emit({ type: 'chat-tool', conversationId, messageId, tool: { ...tv } })
-            const r = await this.d.registry.execute(c.name, c.input, {
-              conversationId,
-              signal: controller.signal,
-              onStart: (tool) => {
-                if (tool.risk !== 'safe') emit({ type: 'assistant-state', state: 'executing' })
-              }
-            })
+            const refused = this.d.toolFilter?.(c.name)
+            const r = refused
+              ? { content: `Not allowed here: ${refused}`, isError: true, status: 'error' as const, output: undefined }
+              : await this.d.registry.execute(c.name, c.input, {
+                  conversationId,
+                  signal: controller.signal,
+                  onStart: (tool) => {
+                    if (tool.risk !== 'safe') emit({ type: 'assistant-state', state: 'executing' })
+                  }
+                })
             tv.status = r.status === 'ok' ? 'ok' : r.status === 'denied' ? 'denied' : 'error'
             this.d.log?.(`turn c${conversationId}: tool ${c.name} → ${r.status} in ${Date.now() - tStart} ms${r.isError ? ` (${r.content.slice(0, 160).replace(/\s+/g, ' ')})` : ''}`)
             tv.summary = r.output?.summary ?? (r.isError ? r.content.slice(0, 160) : undefined)

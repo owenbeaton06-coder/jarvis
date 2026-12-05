@@ -9,6 +9,7 @@ import { browserTools } from './browser'
 import { visionTools } from './vision'
 import { systemTools } from './system'
 import { visualTools } from './visual'
+import { jobTools } from './jobs'
 
 type Category = NonNullable<Tool['category']>
 const CATEGORY: Record<string, Category> = {
@@ -25,7 +26,7 @@ const CATEGORY: Record<string, Category> = {
 /** Operations that change the computer beyond opening things: only offered in COMMAND mode. */
 export const COMMAND_ONLY = new Set(['shell_run', 'run_script', 'file_move', 'file_trash'])
 
-export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools, ...visualTools].map((t) => ({
+export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools, ...visualTools, ...jobTools].map((t) => ({
   ...t,
   category: t.category ?? CATEGORY[t.name] ?? 'system',
   modes: COMMAND_ONLY.has(t.name) ? ['command'] : t.modes

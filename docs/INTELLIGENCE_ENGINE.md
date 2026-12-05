@@ -1,0 +1,90 @@
+# JARVIS Intelligence Engine (JIE) — audit, plan and progress
+
+Living document for the "Master Intelligence Engine" upgrade. Updated at the end of every phase.
+Status words mean what they say: **done** = implemented and tested, **partial** = some of it works
+(the gap is listed), **missing** = not built.
+
+## 1. Architecture audit (2026-12-05)
+
+### What exists
+
+| Area | Current implementation | Verdict |
+| --- | --- | --- |
+| Desktop app | Electron 45 + React 19 (electron-vite), main process holds all logic and secrets; typed allow-listed RPC + pushed events; three windows (main, companion orb, command center) sharing one `JarvisApp` | **Reuse** |
+| AI providers | `ProviderManager`: GroqCloud (default, `openai/gpt-oss-120b`), Anthropic, OpenAI, any OpenAI-compatible; separate utility model for background work; per-provider token budget; `buildFor(model)` for task-specific models (used by Vision) | **Reuse**; extend with role → model mapping (reasoning / fast / vision) |
+| Reasoning loop | `Orchestrator`: streamed tool loop, tool routing by group with `load_tools`, request validation (`llm/validate.ts`), budget trimming that never drops the current request | **Reuse** as the single reasoning core for chat, voice, companion and background work |
+| Tool registry | `ToolRegistry`: ~95 tools, zod schemas, risk tiers (safe / confirm / always-confirm), escalation, approval broker (UI and voice), activity log with redaction; definitions validated at registration and before every request | **Reuse**; add output/timeout metadata and per-tool autonomy level |
+| Memory | SQLite `memories` (FTS5 + on-device embeddings, categories incl. preference/project/decision/objective/workflow/instruction/fact, importance, usage, expiry, sensitive-review queue), `episodes` (summaries of past conversations), `projects` (+ milestones, deadlines), `tasks`, `notes`, `reports` (research), `doc_*` (Second Brain), knowledge graph and timeline views | **Reuse**; add source/confidence/verified, project links and conflict detection (Phase 2b) |
+| Research | `IntelService`: multi-search reports with citations, saved to `reports` | **Reuse** as the Research agent's engine |
+| Visual | Visual Intelligence Engine (lessons in `visual_lessons`) | Reuse |
+| Mac control | Swift helper (EventKit, CoreAudio, CoreWLAN, IOBluetooth, Accessibility, frontmost watcher), Safari automation, camera, screen awareness | **Reuse** as the local execution layer |
+| Gmail / Calendar | Google OAuth (PKCE), Gmail client, Google Calendar + macOS EventKit behind one `CalendarSource` | Reuse |
+| Accounts & sync | Supabase JWT auth; offline-first three-way sync of the SQLite tables to a Postgres hub; server-side per-user **workspaces** that run the same core for the website chat | **Reuse** — the server is the natural cloud runtime |
+| Owen Corp | `owen` schema: identities, product registry with scopes, cross-product consent, audit log | Reuse for future products (ULTRON) |
+| Scheduling | Four independent timers: morning briefing (`setInterval` 60 s), notifier (due tasks, battery), Second Brain re-index (30 min), idle memory extraction | **Replace** with one durable job engine (no competing schedulers) |
+| Notifications | `Notifier` (macOS notifications + stored notification list, synced) | Reuse; add categories and quiet hours |
+
+### What is missing
+
+1. **Durable work.** Nothing records "do X at time T", retries it, survives a restart or shows its state. Tasks (`tasks` table) are to-dos for the user, not executable jobs.
+2. **A cloud runtime that runs on its own.** Server workspaces are created on demand for website requests and evicted after idle; no job ever runs there. **The server is not deployed**: it runs only on this Mac (`npm run local`), so "while my Mac is asleep" is impossible until it is hosted (Supabase + Fly.io, prepared in `server/README.md`, needs the user's accounts).
+3. **Mac ↔ cloud execution bridge.** Sync moves data; nothing moves *work* (task delivery, acknowledgement, results, idempotency).
+4. **Agents.** No delegation: one conversation loop does everything.
+5. **Autonomy levels.** Per-tool ask/auto exists; no global level, pause switch, budgets or circuit breakers for unattended work.
+6. **Notion.** Not present at all.
+7. **Intelligence dashboard.** Parts exist (Timeline, Projects, Memory tab, Activity log); no task/agent/autonomy centre.
+
+### Bugs and risks found
+
+- The four timers each re-implement "has this run today?" logic (the briefing keeps its own marker in `settings`).
+- Unattended work and approvals: an approval requested while nobody is watching waits 5 minutes then counts as denied — correct for safety, but background jobs need to *park* in "awaiting approval" instead.
+- Groq free tier (8k tokens/min, 1k requests/day) limits how much background reasoning can run; budgets are required, not optional.
+
+## 2. Phased plan
+
+| Phase | Scope | Depends on |
+| --- | --- | --- |
+| 1 | This audit and plan | — |
+| 2a | **Durable job engine** in the shared core (runs on the Mac now, on the server in Phase 4): job table + event history, lifecycle states, idempotency keys, leases, retries with backoff, timeouts, concurrency limit, daily run budget, per-kind circuit breaker, global pause, recurrence, cancellation; briefing and reminders moved onto it; AI tools to schedule/list/cancel; Task Center UI | — |
+| 2b | Memory upgrade: source, confidence, verified flag, project links, duplicate/conflict detection with "ask before replacing", correction flow, memory timeline by project | 2a |
+| 3 | Tool registry metadata (timeouts, output shape, autonomy level per tool), model roles (reasoning / fast / vision) | — |
+| 4 | **Cloud runtime**: job runner inside the server with a persistent per-user worker (not idle-evicted while jobs are due), jobs synced through the hub, cloud-safe tool set | 2a, deployed server |
+| 5 | **Mac execution bridge**: device registration, heartbeats, job delivery/ack/result over the existing authenticated sync channel, `waiting_for_mac`, re-check relevance and approval on reconnect, idempotent execution | 4 |
+| 6 | **Notion**: connection (internal integration token for this single-user app; OAuth later for distribution), page/database selection, workspace mapping (10 databases, reusing equivalents), two-way sync with external ids, hashes, cursors, conflict copies, rate-limit and pagination handling, tools | 2a, user's Notion token |
+| 7 | **Agent Manager**: research, project manager, knowledge, coding (Mac only, approvals), personal assistant, finance (read/report only) as job kinds with bounded context, tools and budgets; result validation; parent/child jobs | 2a, 3 |
+| 8 | Intelligence dashboard (overview, agents, memory, Notion, autonomy, activity timeline) and notification categories + quiet hours | 2a–7 |
+| 9 | Integration, reliability and security testing across all of the above | all |
+
+## 3. Progress
+
+### Phase 1 — audit and plan: **done** (2026-12-05)
+
+### Phase 2a — durable job engine: **done** (2026-12-05)
+
+| Component | State | Notes |
+| --- | --- | --- |
+| Job store (`jobs`, `job_events`, migration 7) | done | Lifecycle: created, planned, awaiting approval, scheduled, queued, running, waiting for Mac, waiting for external service, completed, failed, cancelled; full event history |
+| Engine (`src/main/jobs/engine.ts`) | done | Leases (single runner), idempotency keys, retries 1/2/4 min, per-kind timeouts, concurrency limit, daily AI-job budget, circuit breaker (3 failures → 30 min), global pause, recurrence (`daily@`, `weekdays@`, `weekly:`, `monthly:`, `every:`), deadlines, stale-occurrence skipping, crash/sleep recovery, approval parking, rate-limit waits that do not consume attempts |
+| One scheduler | done | The morning briefing's own timer was replaced by a recurring system job |
+| Job kinds | done: reminder, briefing, agent | `agent` = background AI work through the same orchestrator |
+| Autonomy levels 1–4 | done (background tool boundary) | L1 read · L2 + drafts · L3 + JARVIS's own records · L4 + follow-up jobs. Never in the background: anything needing confirmation, sending, deleting, or operating the computer/apps/browser/camera/screen |
+| Provider sharing | done | AI jobs wait while you are talking to JARVIS; on Groq they use the utility model (separate rate limits) |
+| AI tools | done | `schedule_job`, `list_jobs`, `cancel_job` |
+| Intelligence dashboard (v1) | done | Workspaces → Intelligence: engine, autonomy, limits, Task Center (approve / run / retry / cancel, results, history), activity timeline |
+| Notifications | done | Completed / failed / waiting-for-you background jobs notify (macOS + notification list) |
+
+Tests: 26 engine/boundary tests (`tests/unit/jobs.test.ts`); full suite 339 passing. Live (real Groq, packaged app): a background job researched Notion competitors (4 web searches, 2 page reads) and completed with a sourced report; transient failures (provider tool error, empty answer, rate limits) were retried and recorded honestly.
+
+Bug found and fixed during the live test: voice input could continue the most recently *updated* conversation, which a running background job had just become, so microphone transcripts landed in the job's conversation. Background and diagnostic conversations are now never treated as the current conversation.
+
+### Known limitations (now)
+
+- Everything runs on this Mac: when it sleeps, jobs wait and run (or are skipped if stale) when it wakes. The cloud runtime (Phase 4) needs the server deployed.
+- AI-written results are marked "not machine-verified"; sources are in the text.
+- A background job that needs approval stops and reports what it needs ("NEEDS APPROVAL: …"); approving re-runs it with the same limited tools — sensitive actions still have to be done with you.
+- Groq free tier: 8k tokens/min and ~1k requests/day per model limit how much background research can run.
+
+### Required configuration (for later phases)
+
+- Phase 4–5: Supabase project + server hosting (Fly.io config in `server/`), server Groq key.
+- Phase 6: a Notion internal integration token (notion.so/my-integrations) and sharing the chosen pages/databases with it.

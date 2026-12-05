@@ -49,6 +49,10 @@ import { MacSystemController } from './system/controller'
 import { PermissionManager } from './system/permissions'
 import { DesktopAwareness } from './desktop/awareness'
 import { VisualEngine } from './visual/engine'
+import { BACKGROUND_PREFIX } from './db/repos/conversations'
+import { JobEngine } from './jobs/engine'
+import { BACKGROUND_INSTRUCTIONS, backgroundToolFilter } from './jobs/background'
+import { hostname } from 'node:os'
 import type { Companion } from './desktop/companion'
 import type { BluetoothStatus, SystemControl } from '@shared/types'
 
@@ -111,6 +115,7 @@ export class JarvisApp {
   readonly permissions: PermissionManager
   readonly awareness: DesktopAwareness
   readonly visual: VisualEngine
+  readonly jobs: JobEngine
   /** The floating companion (created by index.ts once the app is ready). */
   companion: Companion | null = null
   /** Shows (and focuses) the main window; set by index.ts. */
@@ -165,6 +170,39 @@ export class JarvisApp {
       show: () => this.showMain?.(),
       remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
     })
+    let jobsTimer: NodeJS.Timeout | null = null
+    this.jobs = new JobEngine({
+      repos: this.repos,
+      owner: `mac:${hostname()}`,
+      // The Mac runs every kind of job (Phase 5 adds the cloud runner, which leaves "mac" jobs waiting).
+      runsTargets: ['mac', 'any', 'cloud'],
+      autonomy: () => ({ ...this.settings.autonomy, paused: this.settings.autonomy.paused || this.locked }),
+      foregroundBusy: () => this.orchestrator?.busy ?? false,
+      log: this.log,
+      changed: () => {
+        if (jobsTimer) return
+        jobsTimer = setTimeout(() => ((jobsTimer = null), this.emit({ type: 'jobs-changed' })), 250)
+      },
+      outcome: (job, what) => {
+        if (job.kind === 'briefing' || job.kind === 'reminder') return // they notify by themselves
+        const body = (job.result ?? job.lastError ?? '').replace(/^NEEDS (APPROVAL|INPUT):\s*/i, '').slice(0, 220)
+        if (what === 'completed') this.notifier.notify(`Done: ${job.title}`, body, 'job')
+        else if (what === 'failed') this.notifier.notify(`Job failed: ${job.title}`, body, 'job', 'error')
+        else this.notifier.notify(`Waiting for you: ${job.title}`, body, 'job', 'warn')
+      },
+      runners: {
+        reminder: async (job) => {
+          this.notifier.notify(job.title, job.objective || job.title, 'reminder')
+          this.emit({ type: 'toast', level: 'info', text: `Reminder: ${job.title}` })
+          return { result: 'Reminder delivered.', verified: true }
+        },
+        briefing: async () => {
+          if (!(await this.morningBriefing(true))) throw new Error('JARVIS is signed out; the briefing was not delivered.')
+          return { result: 'Morning briefing delivered.', verified: true }
+        },
+        agent: (job, ctx) => this.runAgentJob(job, ctx)
+      }
+    })
     const approvals = new ApprovalBroker(emit)
     this.registry = new ToolRegistry(
       {
@@ -187,6 +225,7 @@ export class JarvisApp {
         mac: this.mac,
         permissions: this.permissions,
         visual: this.visual,
+        jobs: this.jobs,
         screen: {
           capture: () => this.awareness.captureFront(),
           analyze: (frames, question) => this.vision.analyze(frames, question, undefined, 'screen'),
@@ -275,10 +314,63 @@ export class JarvisApp {
     const indexLibrary = () => !this.locked && this.library.folders().length && void this.library.reindex().catch((e) => this.log('library index failed', e))
     setTimeout(indexLibrary, 30_000)
     this.libraryTimer = setInterval(indexLibrary, 30 * 60_000)
-    this.briefingTimer = setInterval(() => void this.morningBriefing().catch((e) => this.log('scheduled briefing failed', e)), 60_000)
+    // One scheduler for everything JARVIS does on its own: the morning briefing is a recurring job.
+    this.ensureBriefingJob()
+    this.jobs.start()
   }
 
-  private briefingTimer: NodeJS.Timeout | null = null
+  private ensureBriefingJob(): void {
+    const b = this.settings.briefing
+    try {
+      this.jobs.ensure('system:briefing', { kind: 'briefing', title: 'Morning briefing', objective: 'Calendar, tasks, weather, news and anything waiting for you.', recur: `daily@${b.time}`, priority: 2 }, b.enabled)
+    } catch (e) {
+      this.log('briefing job', e)
+    }
+  }
+
+  /** A background AI job: the same orchestrator, limited to the tools its autonomy level allows. */
+  private async runAgentJob(job: import('@shared/jobs').Job, ctx: import('./jobs/engine').RunContext): Promise<import('./jobs/engine').RunOutcome> {
+    const events: MainEvent[] = []
+    // Model by role: on Groq, background work uses the utility model, whose rate limits are separate
+    // from the conversation model's, so a long research job never starves the user's own chat.
+    const s0 = this.settings
+    const background = () => (s0.provider === 'groq' && s0.groqUtilityModel ? this.providers.buildFor(s0.groqUtilityModel) : this.provider())
+    const o = new Orchestrator({
+      repos: this.repos,
+      registry: this.registry,
+      provider: background,
+      settings: () => this.settings,
+      // Data changes reach the UI; chat events stay out of the conversation the user is viewing.
+      emit: (e) => (events.push(e), e.type === 'data-changed' && this.emit(e)),
+      speech: () => null,
+      gate: () => this.providers.canSend(),
+      log: this.log,
+      memory: this.memory,
+      toolFilter: (name) => backgroundToolFilter(this.registry.get(name), this.settings, this.settings.autonomy),
+      systemExtra: BACKGROUND_INSTRUCTIONS
+    })
+    let conv = typeof job.payload.conversationId === 'number' ? job.payload.conversationId : null
+    if (!conv || !this.repos.conversations.get(conv)) {
+      conv = this.repos.conversations.create(`${BACKGROUND_PREFIX}${job.title}`).id
+      this.repos.jobs.update(job.id, { payload: { ...job.payload, conversationId: conv } }, new Date().toISOString())
+    }
+    ctx.signal.addEventListener('abort', () => o.cancel(), { once: true })
+    const { done, blocked } = o.send(`${job.objective}\n\n(Background job “${job.title}”, started ${new Date().toLocaleString()}.)`, { conversationId: conv })
+    if (blocked) throw new Error(blocked)
+    await done
+    const final = events.filter((e) => e.type === 'chat-done' || e.type === 'chat-error').at(-1)
+    if (!final) throw new Error('The AI provider gave no answer.')
+    if (final.type === 'chat-error' && /rate-limit|rate limit|out of credit|too large for your Groq plan/i.test(final.error)) return { status: 'waiting_external', result: `The AI provider is rate-limiting (${s0.provider}).`, retryAt: new Date(Date.now() + 5 * 60_000) }
+    if (final.type === 'chat-error') throw new Error(final.error)
+    if (final.type !== 'chat-done') throw new Error('Unexpected end of the job.')
+    const text = final.message.text.trim()
+    if (!text) throw new Error('The job finished without a result.')
+    ctx.note(`Tools used: ${final.message.tools.map((t) => `${t.name} (${t.status})`).join(', ') || 'none'}`)
+    if (/^NEEDS (APPROVAL|INPUT):/i.test(text)) return { result: text, status: 'awaiting_approval' }
+    // An AI-written result cannot be machine-verified; it is marked unverified, with its sources in the text.
+    return { result: text, verified: null }
+  }
+
   private lastRequest: string | null = null
   private libraryTimer: NodeJS.Timeout | null = null
 
@@ -680,7 +772,7 @@ export class JarvisApp {
 
   async shutdown(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
-    if (this.briefingTimer) clearInterval(this.briefingTimer)
+    this.jobs.stop()
     if (this.libraryTimer) clearInterval(this.libraryTimer)
     this.account.stop()
     this.notifier.stop()
@@ -1161,6 +1253,8 @@ export class JarvisApp {
         if (before.provider !== next.provider || before.groqModel !== next.groqModel || before.groqUtilityModel !== next.groqUtilityModel || before.anthropicModel !== next.anthropicModel || before.openaiModel !== next.openaiModel || before.customModel !== next.customModel || before.customBaseUrl !== next.customBaseUrl)
           void this.providers.refresh()
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
+        if (patch.briefing) this.ensureBriefingJob()
+        if (patch.autonomy) void this.jobs.tick()
         if (patch.companion || patch.transparency || patch.awareness) {
           this.companion?.apply(before, next)
           this.awareness.sync()
@@ -1454,6 +1548,17 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
+      'jobs.get': (id) => {
+        const job = this.repos.jobs.get(id)
+        if (!job) throw new Error('That job no longer exists.')
+        return { job, events: this.repos.jobs.events(id) }
+      },
+      'jobs.timeline': (limit) => this.repos.jobs.timeline(Math.min(500, limit ?? 100)),
+      'jobs.status': () => this.jobs.status(),
+      'jobs.approve': (id) => this.jobs.approve(id),
+      'jobs.cancel': (id) => this.jobs.cancel(id),
+      'jobs.runNow': (id) => this.jobs.runNow(id),
       'visual.session': () => this.visual.session,
       'visual.create': (spec) => this.visual.create(spec),
       'visual.command': (cmd, target) => this.visual.command(cmd, target ?? 'main'),

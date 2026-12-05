@@ -235,6 +235,13 @@ export interface Rpc {
 
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'jobs.list': (statuses?: import('./jobs').JobStatus[]) => import('./jobs').Job[]
+  'jobs.get': (id: string) => { job: import('./jobs').Job; events: import('./jobs').JobEvent[] }
+  'jobs.timeline': (limit?: number) => (import('./jobs').JobEvent & { title: string; kind: string })[]
+  'jobs.status': () => { running: number; paused: boolean; agentRunsToday: number; breakers: { kind: import('./jobs').JobKind; openUntil: string }[] }
+  'jobs.approve': (id: string) => import('./jobs').Job
+  'jobs.cancel': (id: string) => import('./jobs').Job
+  'jobs.runNow': (id: string) => import('./jobs').Job
   'visual.session': () => import('./visual/doc').VisualSession | null
   /** Open a built-in or generic visualization (validated; throws with the problems). */
   'visual.create': (spec: unknown) => import('./visual/doc').VisualSession
@@ -319,7 +326,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'

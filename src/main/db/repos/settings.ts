@@ -69,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
     quickActions: ['schedule', 'open-calendar', 'gmail', 'tasks', 'open-app', 'system', 'memory', 'new-chat']
   },
   awareness: { mode: 'off', suggestions: 'occasional', excluded: [] },
+  autonomy: { level: 2, paused: false, dailyAgentRuns: 20, concurrency: 2 },
   notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
   memory: { autoExtract: true, retentionDays: 0, askBeforeSensitive: true },
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },

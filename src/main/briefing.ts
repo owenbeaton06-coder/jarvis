@@ -16,7 +16,7 @@ async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
   }
 }
 
-export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource; /** Set when running off the Mac (website): why Mac-only sections are empty. */ offMac?: string }): Promise<Briefing> {
+export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource; /** Performance Intelligence: today's goal priorities and risks. */ goals?: () => { level: 'info' | 'warn' | 'critical'; text: string }[]; /** Set when running off the Mac (website): why Mac-only sections are empty. */ offMac?: string }): Promise<Briefing> {
   const { repos, native, settings } = deps
   const now = new Date()
   const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
@@ -66,6 +66,11 @@ export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; 
   const notes: { level: 'info' | 'warn' | 'critical'; text: string }[] = []
   const overdue = repos.tasks.list('open', 500).filter((t) => t.dueAt && Date.parse(t.dueAt) < now.getTime())
   if (overdue.length) notes.push({ level: 'warn', text: `${overdue.length} overdue task${overdue.length > 1 ? 's' : ''}: ${overdue.slice(0, 3).map((t) => t.title).join(', ')}` })
+  try {
+    notes.push(...(deps.goals?.() ?? []))
+  } catch {
+    /* goals unavailable: the briefing goes on without them */
+  }
   if (deps.pendingApprovals) notes.push({ level: 'warn', text: `${deps.pendingApprovals} action${deps.pendingApprovals > 1 ? 's' : ''} awaiting your approval` })
   if (sys?.battery && !sys.battery.charging && sys.battery.percent <= 20) notes.push({ level: 'critical', text: `Battery at ${sys.battery.percent}% and discharging` })
   if (sys?.storage && sys.storage.used / sys.storage.total > 0.9) notes.push({ level: 'warn', text: `Disk ${Math.round((sys.storage.used / sys.storage.total) * 100)}% full` })

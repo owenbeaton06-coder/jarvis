@@ -1,7 +1,7 @@
 // Branches: JARVIS's intelligence systems. Home-screen grid (live state from real health checks) and
 // the detail workspace (overview, capabilities, activity, connections, settings, logs, performance).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AudioLines, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree } from 'lucide-react'
+import { AudioLines, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import type { PermissionMode } from '@shared/types'
@@ -23,7 +23,8 @@ export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
   learn: (s) => <GraduationCap size={s} />,
   archive: (s) => <Images size={s} />,
   studio: (s) => <Clapperboard size={s} />,
-  documents: (s) => <FolderTree size={s} />
+  documents: (s) => <FolderTree size={s} />,
+  performance: (s) => <Target size={s} />
 }
 
 /** State colour + text label (never colour alone). */
@@ -82,7 +83,7 @@ function useBranches(): BranchSummary[] | null {
 }
 
 export const openBranch = (id: BranchId) =>
-  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'studio', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
+  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'studio', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
 
 /** Home screen: the eight branches with their real state. */
 export function BranchGrid({ className = '' }: { className?: string }) {

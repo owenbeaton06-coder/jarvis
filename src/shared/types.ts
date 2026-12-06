@@ -70,6 +70,8 @@ export interface Settings {
   archive: import('./archive').ArchiveSettings
   /** VIDEO CREATION CENTRE: switched-off providers and spending limits. */
   studio: import('./studio').StudioSettings
+  /** Performance Intelligence: notification choices, work window, stalled threshold. */
+  performance: import('./performance').PerformanceSettings
   plugins: { canva: { clientId: string; redirect: string }; notion: { clientId: string; redirect: string }; gmailVia: 'mac' | null }
   /** System Intelligence: sampling interval, pause, alert thresholds. */
   monitor: import('./system').MonitorSettings
@@ -584,7 +586,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -593,7 +595,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }

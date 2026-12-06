@@ -38,6 +38,7 @@ import { listMacVoices } from './voice/tts'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { DocumentService } from './documents/service'
+import { PerformanceService } from './performance/service'
 import { readDocument } from './tools/desktop'
 import { StudioService } from './studio/service'
 import { CreativeDirector } from './studio/director'
@@ -127,6 +128,7 @@ export class JarvisApp {
   readonly archive: ArchiveService
   readonly studio: StudioService
   readonly documents: DocumentService
+  readonly performance: PerformanceService
   readonly browser: BrowserService
   readonly vision: VisionService
   readonly mac: MacSystemController
@@ -275,6 +277,26 @@ export class JarvisApp {
             const s = this.archive.stats()
             return { result: `${folders.length ? `Scanned ${folders.length} auto-import folder(s): ${added} new item(s).` : 'No auto-import folders.'} ${s.total} item(s) indexed${s.pending ? `, ${s.pending} still processing` : ''}.`, verified: true }
           }
+          if (job.payload.task === 'performance.daily') {
+            if (this.locked) return { result: 'Signed out; skipped.', verified: true }
+            this.performance.refresh()
+            const sent = await this.performance.dailyCheck()
+            const st = this.settings.performance
+            const made: string[] = []
+            // Reports for the last complete week (Mondays) and month (the 1st); one per period, never duplicated.
+            // Missing reports for the last complete week and month are made whenever JARVIS next runs.
+            const has = (kind: 'weekly' | 'monthly') => {
+              const p = this.performance.lastPeriod(kind).start
+              const key = `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, '0')}-${String(p.getDate()).padStart(2, '0')}`
+              return this.performance.reports().some((r) => r.kind === kind && r.periodStart === key)
+            }
+            if (this.performance.goals({ includeArchived: true }).length) {
+              if (!has('weekly')) made.push((await this.performance.generateReport('weekly')).periodStart)
+              if (!has('monthly')) made.push((await this.performance.generateReport('monthly')).periodStart)
+            }
+            if (made.length && st?.notify?.reports) this.notifier?.notify('Performance report ready', 'Your report is in Performance Intelligence → Reports.', 'performance')
+            return { result: `Checked goals; ${sent.length} notification(s); ${made.length ? `report(s) for ${made.join(', ')}` : 'no new report'}.`, verified: true }
+          }
           if (job.payload.task === 'documents.monitor') {
             if (this.locked) return { result: 'Signed out; folders were not checked.', verified: true }
             const f = await this.documents.monitor()
@@ -330,6 +352,21 @@ export class JarvisApp {
         return m ? (JSON.parse(m[0]) as { id: string; category?: string; title?: string }[]) : []
       }
     })
+    // PERFORMANCE INTELLIGENCE: goals and habits on the shared Tasks, Calendar, Memory and notifier.
+    this.performance = new PerformanceService({
+      repos: this.repos,
+      settings: () => this.settings.performance,
+      emit,
+      log: this.log,
+      calendar: () => this.calendar(),
+      complete: (p) => this.provider().complete(p),
+      remember: (text) => this.memory.save(text, { category: 'fact', source: 'extracted', importance: 0.5 }),
+      notify: (title, body) => this.notifier?.notify(title, body, 'performance'),
+      notion: () => {
+        const c = this.plugins?.notion()
+        return c ? { createPage: async (parent, title, content) => c.createPage(parent, title, content) } : null
+      }
+    })
     const approvals = new ApprovalBroker(emit)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const app = this
@@ -359,6 +396,7 @@ export class JarvisApp {
         archive: this.archive,
         studio: this.studio,
         documents: this.documents,
+        performance: this.performance,
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -458,6 +496,10 @@ export class JarvisApp {
         const f = this.archive.folders()
         return { stats: this.archive.stats(), settings: this.settings.archive, reader: this.native.available, folders: f.length, autoFolders: f.filter((x) => x.auto).length }
       },
+      performance: () => {
+        const o = this.performance.overview()
+        return { active: o.counts.active, atRisk: o.counts.atRisk, overdue: o.overdue.length, habits: this.performance.habits().length, running: !!o.timer, lastReport: this.performance.reports()[0]?.periodStart ?? null, calendar: (() => { try { this.calendar(); return true } catch { return false } })() }
+      },
       documents: () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) }),
       studio: () => {
         const db = this.repos.db.$raw
@@ -527,6 +569,7 @@ export class JarvisApp {
       this.archive.kick()
       this.archive.rewatch()
     }, 8000)
+    this.jobs.ensure('system:performance-daily', { kind: 'system', title: 'Performance check', objective: 'Recalculates goal progress, sends deadline / risk / habit alerts you enabled, and makes weekly and monthly reports.', recur: 'every:3h', payload: { task: 'performance.daily' }, priority: 4 }, true)
     this.jobs.ensure('system:documents-monitor', { kind: 'system', title: 'Document Centre check', objective: 'Looks for clutter, duplicates, old versions, misplaced and poorly named files in the folders you let JARVIS organize.', recur: 'every:6h', payload: { task: 'documents.monitor' }, priority: 5 }, true)
     this.watchDocuments()
     this.jobs.ensure('system:archive-scan', { kind: 'system', title: 'Archive indexing', objective: 'Imports new media from the folders you set to auto-import, and finishes thumbnails and on-device analysis.', recur: 'every:1h', payload: { task: 'archive.scan' }, priority: 5 }, true)
@@ -551,6 +594,62 @@ export class JarvisApp {
       } catch (e) {
         this.log(`documents: cannot watch ${f.path}`, e)
       }
+    }
+  }
+
+  /** Briefing lines from Performance Intelligence: the top priorities and any goal at risk. */
+  private goalBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
+    const o = this.performance.overview()
+    if (!o.counts.active) return []
+    const out: { level: 'info' | 'warn' | 'critical'; text: string }[] = []
+    if (o.priorities.length) out.push({ level: 'info', text: `Goal priorities today: ${o.priorities.slice(0, 3).map((p) => `${p.title} (${p.goal}; ${p.why})`).join('; ')}` })
+    for (const g of o.goals.filter((x) => x.risk.level === 'at_risk' || x.risk.level === 'overdue').slice(0, 2)) out.push({ level: 'warn', text: `Goal at risk: ${g.name} — ${g.risk.reasons[0] ?? ''}` })
+    return out
+  }
+
+  /** PERFORMANCE INTELLIGENCE RPCs (the user's own actions; JARVIS's proposals go through decide()). */
+  private performanceHandlers() {
+    const P = this.performance
+    type S = PerformanceService
+    return {
+      'performance.overview': (f?: Parameters<S['overview']>[0]) => P.overview(f ?? {}),
+      'performance.views': (o?: { includeArchived?: boolean }) => P.views(o ?? {}),
+      'performance.view': (id: number) => P.view(id),
+      'performance.categories': () => P.categories(),
+      'performance.addCategory': (name: string) => P.addCategory(name),
+      'performance.createGoal': (g: Parameters<S['createGoal']>[0]) => P.createGoal(g),
+      'performance.updateGoal': (id: number, p: Parameters<S['updateGoal']>[1]) => P.updateGoal(id, p ?? {}, 'user'),
+      'performance.setStatus': (id: number, s: Parameters<S['setStatus']>[1]) => P.setStatus(id, s, 'user'),
+      'performance.duplicateGoal': (id: number) => P.duplicateGoal(id),
+      'performance.addMilestone': (goalId: number, m: Parameters<S['addMilestone']>[1]) => P.addMilestone(goalId, m),
+      'performance.updateMilestone': (id: number, p: Parameters<S['updateMilestone']>[1]) => P.updateMilestone(id, p ?? {}, 'user'),
+      'performance.deleteMilestone': (id: number) => P.deleteMilestone(id),
+      'performance.createTask': (t: Parameters<S['createTask']>[0]) => P.createTask(t),
+      'performance.linkTask': (taskId: number, goalId: number, o?: Parameters<S['linkTask']>[2]) => P.linkTask(taskId, goalId, o ?? {}),
+      'performance.unlinkTask': (taskId: number) => P.unlinkTask(taskId),
+      'performance.updateTask': (taskId: number, p: Parameters<S['updateTask']>[1]) => P.updateTask(taskId, p ?? {}, 'user'),
+      'performance.dependencies': () => P.dependencies(),
+      'performance.addDependency': (from: { type: 'goal' | 'milestone' | 'task'; id: number }, to: { type: 'goal' | 'milestone' | 'task'; id: number }) => P.addDependency(from, to),
+      'performance.removeDependency': (id: number) => P.removeDependency(id),
+      'performance.habits': () => P.habitsOverview(),
+      'performance.addHabit': (h: Parameters<S['addHabit']>[0]) => P.addHabit(h),
+      'performance.setHabitState': (id: number, s: 'pause' | 'resume' | 'archive') => P.setHabitState(id, s),
+      'performance.checkHabit': (id: number, date: string, done: boolean) => P.checkHabit(id, date, !!done),
+      'performance.timer': () => P.runningTimer(),
+      'performance.startTimer': (o: Parameters<S['startTimer']>[0]) => P.startTimer(o),
+      'performance.stopTimer': () => P.stopTimer(),
+      'performance.timeEntries': () => P.timeEntries().slice(0, 200),
+      'performance.addTime': (e: Parameters<S['addTime']>[0]) => P.addTime(e),
+      'performance.editTime': (id: number, p: Parameters<S['editTime']>[1]) => P.editTime(id, p ?? {}),
+      'performance.deleteTime': (id: number) => P.deleteTime(id),
+      'performance.coach': () => P.coach(),
+      'performance.recommendations': (s?: 'open' | 'all') => P.recommendations(s ?? 'open'),
+      'performance.decide': (id: number, d: 'approve' | 'reject') => P.decide(id, d),
+      'performance.reports': () => P.reports(),
+      'performance.generateReport': (kind: 'weekly' | 'monthly') => P.generateReport(kind === 'monthly' ? 'monthly' : 'weekly'),
+      'performance.exportReport': (id: number, page: string) => P.exportReport(id, String(page).match(/[0-9a-f]{32}/i)?.[0] ?? String(page)),
+      'performance.freeSlots': (days?: number) => P.freeSlots(Math.min(14, days ?? 7)),
+      'performance.proposeBlock': (goalId: number, start: string, minutes: number) => P.proposeBlock(goalId, start, minutes)
     }
   }
 
@@ -890,7 +989,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar() })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => this.goalBriefing() })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -1813,7 +1912,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar() })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => this.goalBriefing() })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -2068,6 +2167,7 @@ export class JarvisApp {
       ...this.archiveHandlers(),
       ...this.studioHandlers(),
       ...this.documentHandlers(),
+      ...this.performanceHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

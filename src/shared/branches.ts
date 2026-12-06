@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio', 'documents'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio', 'documents', 'performance'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -132,6 +132,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     groups: ['studio'],
     dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine'],
     settings: [{ label: 'Provider keys', section: 'plugins' }]
+  },
+  performance: {
+    id: 'performance',
+    name: 'Performance Intelligence',
+    description: 'Your goals, milestones, habits and time, measured from your records, with an AI coach that finds bottlenecks and proposes changes you approve.',
+    responsibilities: ['Goal and milestone tracking', 'Weighted progress and forecasts', 'Habit consistency', 'Time tracking', 'Bottleneck detection and coaching', 'Weekly and monthly reports', 'Deadline alerts'],
+    groups: ['performance'],
+    dependencies: ['JARVIS Tasks', 'Calendar (optional: conflicts, free time, work blocks)', 'AI provider (coach interpretation)', 'Memory (achievements and preferences)', 'Job engine (daily checks, reports)', 'Notion (optional report copies)'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
   },
   documents: {
     id: 'documents',

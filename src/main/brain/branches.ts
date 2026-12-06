@@ -32,6 +32,7 @@ export interface BranchDeps {
   /** Archive Centre: library stats and whether the macOS media reader is present. */
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
   /** Video Creation Centre: projects, jobs, providers and the renderer. */
+  performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
   studio?: () => { projects: number; active: number; failed: number; providers: import('@shared/studio').ProviderInfo[]; renderer: boolean; spend: number; limit: number }
 }
@@ -383,6 +384,29 @@ export class BranchService {
             { label: 'Videos', value: String(s.videos) },
             { label: 'Screenshots', value: String(s.screenshots) },
             { label: 'Storage', value: formatBytes(s.bytes) }
+          ]
+        }
+      }
+      case 'performance': {
+        const pf = this.d.performance?.()
+        if (!pf) return { ok: false, why: 'Performance Intelligence runs in the JARVIS Mac app.', connections: [] }
+        const job = this.d.repos.jobs.byKey('system:performance-daily')
+        return {
+          ok: true,
+          attention: pf.atRisk + pf.overdue > 0,
+          degraded: aiDown,
+          verified: pf.active > 0,
+          why: !pf.active ? 'No active goals yet' : pf.atRisk + pf.overdue ? `${pf.atRisk} goal(s) at risk, ${pf.overdue} overdue milestone(s)` : `${pf.active} active goal(s)${pf.running ? ' · timer running' : ''}`,
+          connections: [
+            { name: 'JARVIS Tasks', state: 'connected', detail: 'goal tasks are ordinary JARVIS tasks' },
+            { name: 'Calendar', state: pf.calendar ? 'connected' : 'not-configured', detail: pf.calendar ? 'deadline conflicts, free time, work blocks (with approval)' : 'not connected: conflict and free-time analysis unavailable', settings: 'plugins' },
+            aiConn,
+            { name: 'Daily check & reports', state: job && job.status !== 'failed' ? 'connected' : job ? 'error' : 'off', detail: job ? `${job.status}${pf.lastReport ? ` · last report ${pf.lastReport}` : ''}` : 'not scheduled' }
+          ],
+          facts: [
+            { label: 'Active goals', value: String(pf.active) },
+            { label: 'Habits', value: String(pf.habits) },
+            { label: 'At risk', value: String(pf.atRisk) }
           ]
         }
       }

@@ -1,4 +1,6 @@
 import { DocumentCentre } from './documents/DocumentCentre'
+import { Performance } from './performance/Performance'
+import { PerformanceWidget } from './performance/Widget'
 import { Studio } from './studio/Studio'
 import { useEffect } from 'react'
 import { ArchiveCentre } from './archive/ArchiveCentre'
@@ -17,6 +19,21 @@ import { HoloCore } from './hud/HoloCore'
 const surface = location.hash.slice(1)
 // Before the first paint, so the transparent orb window never flashes an opaque background.
 if (surface === 'orb' || surface === 'command') document.documentElement.dataset.surface = surface
+// Development check surface: PERFORMANCE INTELLIGENCE on a tab (or the home widget) — --performance-preview.
+function PerfPreview({ tab }: { tab?: string }) {
+  useEffect(() => {
+    void load.settings()
+    if (tab && tab !== 'widget') useStore.setState({ performanceFocus: decodeURIComponent(tab) })
+  }, [tab])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className={`hud-panel flex min-h-0 flex-col overflow-hidden ${tab === 'widget' ? 'h-[260px] w-[560px]' : 'flex-1'}`}>
+        {tab === 'widget' ? <PerformanceWidget /> : <Performance />}
+      </section>
+    </div>
+  )
+}
+
 function DocsPreview({ tab }: { tab?: string }) {
   useEffect(() => void load.settings(), [])
   return (
@@ -68,6 +85,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('performance-preview') ? (
+      <PerfPreview tab={surface.split('/')[1]} />
     ) : surface.startsWith('documents-preview') ? (
       <DocsPreview tab={surface.split('/')[1]} />
     ) : surface.startsWith('studio-preview') ? (

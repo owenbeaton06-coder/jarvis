@@ -12,11 +12,13 @@ import { call, errText } from '../lib/rpc'
 import { ActivityLog, Intel, Memories, Notes, Tasks } from '../panels/IntelCentre'
 import { Projects } from '../panels/Projects'
 import { Notifications } from '../panels/Notifications'
+import { PerformanceWidget } from '../performance/Widget'
 import { openFinance } from '../finance/FinanceCard'
 
 type Overview = Awaited<ReturnType<typeof window.jarvis.call<'finance.overview'>>>
 
 const MAIN: { id: DeckTab; label: string }[] = [
+  { id: 'performance', label: 'Goals' },
   { id: 'financial', label: 'Financial' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'projects', label: 'Projects' },
@@ -81,6 +83,7 @@ export function HomeDeck({ className = '' }: { className?: string }) {
       </header>
       <div className="flex min-h-0 flex-1 flex-col p-3">
         <div className="flex min-h-0 flex-col overflow-hidden rounded-sm border border-white/[0.07] bg-black/10">
+          {tab === 'performance' && <PerformanceWidget />}
           {tab === 'financial' && <FinancialSummary />}
           {tab === 'tasks' && <Tasks />}
           {tab === 'projects' && <Projects />}

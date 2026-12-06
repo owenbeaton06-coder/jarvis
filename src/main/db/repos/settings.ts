@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
   personality: { humour: 55, sarcasm: 35, formality: 60, initiative: 40, teasing: 25, contextual: true, professional: false },
   studio: { disabled: [], confirmAboveUsd: 0, monthlyUsd: 25 },
+  performance: { notify: { deadlines: true, overdue: true, stalled: true, atRisk: true, habits: true, reports: true, recommendations: false }, deadlineDays: 3, maxPerDay: 3, workHours: { start: 9, end: 21 }, stalledDays: 10 },
   archive: { analysis: { onDevice: true, ocr: true, cloud: 'off' }, access: { assistant: true, intelligence: true, finance: true, memory: true } },
   plugins: { canva: { clientId: '', redirect: 'http://127.0.0.1:3001/oauth/redirect' }, notion: { clientId: '', redirect: 'http://localhost:3002/notion/callback' }, gmailVia: null },
   monitor: { intervalSec: 3, paused: false, tempUnit: 'C', alerts: { enabled: true, cpu: 90, memory: 90, battery: 15, storageFreeGb: 10, sustainSec: 60, thermal: 'heavy' } },

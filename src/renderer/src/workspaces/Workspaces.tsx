@@ -2,7 +2,7 @@
 // focused on the conversation: Timeline, Projects, Profile, Knowledge graph and Second Brain.
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Atom, BookOpenText, BrainCircuit, Cpu, GitBranch, Wallet, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
+import { Atom, BookOpenText, Images, BrainCircuit, Cpu, GitBranch, Wallet, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
 import { useStore, type WorkspaceId } from '../state/store'
 import { Timeline } from './Timeline'
 import { ProjectsWorkspace } from './ProjectsWorkspace'
@@ -19,6 +19,7 @@ const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'intelligence', label: 'Intelligence', icon: <BrainCircuit size={15} /> },
   { id: 'branches', label: 'Branches', icon: <GitBranch size={15} /> },
   { id: 'finance', label: 'Finance', icon: <Wallet size={15} /> },
+  { id: 'archive', label: 'Archive Centre', icon: <Images size={15} /> },
   { id: 'visual', label: 'Visual', icon: <Atom size={15} /> },
   { id: 'timeline', label: 'Timeline', icon: <History size={15} /> },
   { id: 'projects', label: 'Projects', icon: <FolderKanban size={15} /> },
@@ -39,7 +40,7 @@ export function Workspaces() {
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin" aria-label="Workspaces">
           <div className="hud-label mb-4 hidden px-2 pt-1 md:block">Workspaces</div>
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => (t.id === 'finance' ? useStore.setState({ workspace: null, centerView: 'finance' }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
+            <button key={t.id} onClick={() => (t.id === 'finance' || t.id === 'archive' ? useStore.setState({ workspace: null, centerView: t.id }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
               {t.icon}
               {t.label}
             </button>

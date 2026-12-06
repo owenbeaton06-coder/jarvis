@@ -66,6 +66,8 @@ export interface Settings {
   /** JARVIS's personality: humour, sarcasm, formality, initiative, teasing, context, professional mode. */
   personality: import('./personality').PersonalitySettings
   /** Plugins: non-secret configuration (secrets live in the vault). */
+  /** ARCHIVE CENTRE: on-device/AI analysis and which branches may read the media library. */
+  archive: import('./archive').ArchiveSettings
   plugins: { canva: { clientId: string; redirect: string }; notion: { clientId: string; redirect: string }; gmailVia: 'mac' | null }
   /** System Intelligence: sampling interval, pause, alert thresholds. */
   monitor: import('./system').MonitorSettings
@@ -580,7 +582,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -610,6 +612,9 @@ export type MainEvent =
   | { type: 'activity-line'; text: string | null }
   | { type: 'show-briefing' }
   | { type: 'library-progress'; done: number; total: number }
+  | { type: 'archive-changed'; ids: number[] }
+  | { type: 'archive-progress'; pending: number; analysing: number }
+  | { type: 'archive-open'; id?: number; ids?: number[]; query?: string }
   | { type: 'browser-changed' }
   | { type: 'vision-open' }
   | { type: 'vision-close'; reason: string | null }

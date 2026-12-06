@@ -244,6 +244,35 @@ export interface Rpc {
   'system.monitorFocus': (on: boolean) => void
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'archive.query': (q: import('./archive').MediaQuery) => import('./archive').MediaPage
+  'archive.get': (id: number) => (import('./archive').MediaItem & { suggestedCollections: import('./archive').MediaCollection[] }) | null
+  'archive.stats': () => import('./archive').ArchiveStats
+  'archive.recent': (limit?: number) => import('./archive').MediaItem[]
+  'archive.pickFiles': () => import('./archive').ImportResult | null
+  'archive.import': (paths: string[]) => import('./archive').ImportResult
+  'archive.update': (id: number, patch: { name?: string; description?: string; tags?: string[]; category?: string | null; favourite?: boolean }) => import('./archive').MediaItem
+  'archive.bulk': (ids: number[], op: { favourite?: boolean; addTags?: string[]; removeTags?: string[]; category?: string | null }) => number
+  'archive.trash': (ids: number[]) => number
+  'archive.restore': (ids: number[]) => number
+  'archive.purge': (ids: number[]) => number
+  'archive.emptyTrash': () => number
+  'archive.collections': () => import('./archive').MediaCollection[]
+  'archive.saveCollection': (c: { id?: number; name: string; description?: string; coverId?: number | null }) => import('./archive').MediaCollection
+  'archive.deleteCollection': (id: number) => void
+  'archive.addToCollection': (collectionId: number, ids: number[]) => number
+  'archive.removeFromCollection': (collectionId: number, ids: number[]) => number
+  'archive.folders': () => import('./archive').ArchiveFolder[]
+  'archive.addFolder': (auto: boolean) => { folder: import('./archive').ArchiveFolder; result: import('./archive').ImportResult } | null
+  'archive.setFolderAuto': (id: number, auto: boolean) => void
+  'archive.removeFolder': (id: number) => void
+  'archive.scanFolder': (id: number) => import('./archive').ImportResult
+  'archive.reanalyse': (ids?: number[]) => number
+  'archive.describe': (id: number) => import('./archive').MediaItem
+  'archive.reveal': (id: number) => void
+  'archive.openOriginal': (id: number) => void
+  'archive.export': (ids: number[]) => { saved: number; dir: string } | null
+  'archive.remember': (id: number, note?: string) => string
+  'archive.saveSnapshot': (jpegBase64: string) => { id: number; duplicate: boolean }
   'finance.overview': () => { netWorth: import('./finance/types').NetWorth; month: import('./finance/types').MonthSummary; budget: { categoryId: number; name: string; limit: number; spent: number; remaining: number; used: number | null; projected: number; overPace: boolean }[]; recurring: (import('./finance/analysis').Recurring & { status: 'detected' | 'confirmed' })[]; goals: import('./finance/types').FinGoal[]; history: { date: string; currency: string; assets: number; liabilities: number; net: number }[]; unusual: (import('./finance/analysis').Tx & { reason: string })[]; today: string }
   'finance.portfolio': () => import('./finance/types').Portfolio
   'finance.report': (months?: number) => import('./finance/types').FinReport
@@ -367,6 +396,9 @@ export interface Rpc {
 export type RpcMethod = keyof Rpc
 
 export const RPC_METHODS: RpcMethod[] = [
+  'archive.query', 'archive.get', 'archive.stats', 'archive.recent', 'archive.pickFiles', 'archive.import', 'archive.update', 'archive.bulk', 'archive.trash', 'archive.restore', 'archive.purge', 'archive.emptyTrash',
+  'archive.collections', 'archive.saveCollection', 'archive.deleteCollection', 'archive.addToCollection', 'archive.removeFromCollection', 'archive.folders', 'archive.addFolder', 'archive.setFolderAuto', 'archive.removeFolder', 'archive.scanFolder',
+  'archive.reanalyse', 'archive.describe', 'archive.reveal', 'archive.openOriginal', 'archive.export', 'archive.remember', 'archive.saveSnapshot',
   'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.status', 'provider.test', 'provider.models',
   'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond', 'approval.pending',
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats', 'memory.pending', 'memory.approve', 'memory.timeline', 'memory.history', 'memory.universe', 'memory.episodes', 'memory.engine',

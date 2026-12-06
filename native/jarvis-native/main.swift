@@ -129,7 +129,7 @@ let cmd = argv[1]
 var args: [String: Any] = [:]
 if argv.count >= 3, let d = argv[2].data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { args = o }
 
-if let out = systemCommand(cmd, args) ?? accessibilityCommand(cmd, args) ?? desktopCommand(cmd, args) { emit(out) }
+if let out = systemCommand(cmd, args) ?? accessibilityCommand(cmd, args) ?? desktopCommand(cmd, args) ?? mediaCommand(cmd, args) { emit(out) }
 
 switch cmd {
 case "access":

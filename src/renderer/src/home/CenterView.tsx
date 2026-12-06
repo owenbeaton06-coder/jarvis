@@ -1,7 +1,8 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, Cpu, GraduationCap, Wallet } from 'lucide-react'
+import { ArrowLeft, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
+import { ArchiveCentre } from '../archive/ArchiveCentre'
 import { LearnMode } from '../learn/LearnMode'
 import { Finance } from '../finance/Finance'
 import { SystemIntelligence } from '../system/SystemIntelligence'
@@ -10,10 +11,11 @@ import { useStore } from '../state/store'
 const VIEWS = {
   system: { title: 'System Intelligence', icon: <Cpu size={14} /> },
   finance: { title: 'Financial Intelligence', icon: <Wallet size={14} /> },
-  learn: { title: 'Learn Mode', icon: <GraduationCap size={14} /> }
+  learn: { title: 'Learn Mode', icon: <GraduationCap size={14} /> },
+  archive: { title: 'Archive Centre', icon: <Images size={14} /> }
 } as const
 
-export function CenterView({ view }: { view: 'system' | 'finance' | 'learn' }) {
+export function CenterView({ view }: { view: 'system' | 'finance' | 'learn' | 'archive' }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className="hud-panel col-span-2 flex min-h-0 flex-col overflow-hidden" aria-label={VIEWS[view].title}>
@@ -28,7 +30,13 @@ export function CenterView({ view }: { view: 'system' | 'finance' | 'learn' }) {
           {VIEWS[other].icon} {VIEWS[other].title}
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : view === 'learn' ? <LearnMode /> : <Finance />}</div>
+      {view === 'archive' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ArchiveCentre />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : view === 'learn' ? <LearnMode /> : <Finance />}</div>
+      )}
     </section>
   )
 }

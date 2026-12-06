@@ -3,7 +3,7 @@
 // vision model shown; nothing is recorded or kept unless you save a snapshot.
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Camera, CameraOff, Download, Loader2, Pause, Play, Send, Settings2, X } from 'lucide-react'
+import { Camera, CameraOff, Download, Loader2, Pause, Play, Send, Settings2, X, Images } from 'lucide-react'
 import type { MainEvent, VisionAnswer, VisionFrame, VisionStatus } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { toast, updateSettings, useStore } from '../state/store'
@@ -179,6 +179,13 @@ export function VisionPanel() {
     if (path) toast(`Saved ${path.split('/').pop()}`)
   }
 
+  const toArchive = async () => {
+    const f = video.current && grab(video.current, 'snapshot', 4096)
+    if (!f) return
+    const r = await call('archive.saveSnapshot', f.data).catch((e) => (toast(errText(e), 'error'), null))
+    if (r) toast(r.duplicate ? 'Already in the Archive.' : 'Saved to the Archive.')
+  }
+
   if (!open) return null
   const close = () => {
     stop()
@@ -249,6 +256,9 @@ export function VisionPanel() {
               </button>
               <button className="hud-btn flex items-center gap-1.5" disabled={!on} onClick={() => void snapshot()} title="Save the current picture (only if you choose)">
                 <Download size={12} /> Snapshot
+              </button>
+              <button className="hud-btn flex items-center gap-1.5" disabled={!on} onClick={() => void toArchive()} title="Save the current picture into ARCHIVE CENTRE (only if you choose)">
+                <Images size={12} /> To Archive
               </button>
               <label className="flex items-center gap-1 text-[12px] text-muted">
                 Live

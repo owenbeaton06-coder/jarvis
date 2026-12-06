@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles } from 'lucide-react'
+import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
 import type { FishVoice, GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -12,6 +12,7 @@ import { AccountSection, isWeb } from './Account'
 import { AppearanceSection, CompanionSection } from './Ambient'
 import { PluginsSection } from './Plugins'
 import { PersonalitySection } from './Personality'
+import { ArchiveSection } from './Archive'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'account', label: 'Account', icon: <CloudCog size={15} /> },
@@ -19,6 +20,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'voice', label: 'Voice', icon: <Mic size={15} /> },
   { id: 'personality', label: 'Personality', icon: <Sparkles size={15} /> },
   { id: 'plugins', label: 'Plugins & Integrations', icon: <Plug size={15} /> },
+  { id: 'archive', label: 'Archive', icon: <Images size={15} /> },
   { id: 'system', label: 'System', icon: <Cog size={15} /> },
   { id: 'memory', label: 'Memory', icon: <Brain size={15} /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette size={15} /> },
@@ -57,6 +59,7 @@ export function Settings() {
           {section === 'voice' && <Voice s={settings} />}
           {section === 'personality' && <PersonalitySection s={settings} />}
           {section === 'plugins' && <PluginsSection />}
+          {section === 'archive' && <ArchiveSection s={settings} />}
           {section === 'system' && <System s={settings} />}
           {section === 'memory' && <MemorySettings s={settings} />}
           {section === 'appearance' && (isWeb() ? <Appearance s={settings} /> : <AppearanceSection s={settings} />)}

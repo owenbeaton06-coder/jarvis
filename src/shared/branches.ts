@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -113,6 +113,16 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     groups: ['visual'],
     dependencies: ['Visual Intelligence Engine (renders on this Mac)', 'AI provider (builds lessons from your questions)', 'Local lesson library'],
     settings: [{ label: 'AI provider and models', section: 'providers' }]
+  },
+  archive: {
+    id: 'archive',
+    name: 'Archive Centre',
+    description: 'Your media library: photos, videos, screenshots and recordings, stored on this Mac, indexed on-device and searchable in plain language.',
+    responsibilities: ['Media storage', 'Metadata and thumbnails', 'On-device labels and text', 'Smart categories and collections', 'Natural-language media search', 'Media for other branches (with your permission)'],
+    groups: ['archive'],
+    tools: ['finance_documents'],
+    dependencies: ['Local media storage', 'macOS media reader and Vision (jarvis-native)', 'Archive indexing job', 'AI vision model (only for optional AI descriptions)'],
+    settings: [{ label: 'Archive settings and branch access', section: 'archive' }]
   },
   integrations: {
     id: 'integrations',

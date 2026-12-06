@@ -95,6 +95,7 @@ export function App() {
   useEffect(
     () =>
       window.jarvis.on((e) => {
+        if (e.type === 'archive-open') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false, archiveFocus: { id: e.id, ids: e.ids, query: e.query, at: Date.now() } })
         if (e.type !== 'navigate') return
         if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
         else if (e.target === 'home') useStore.setState({ workspace: null, centerView: null, financeOverlay: false })
@@ -102,6 +103,7 @@ export function App() {
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
         else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null })
+        else if (e.target === 'view:archive') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })
         else if (e.target === 'memory-universe') useStore.setState({ memoryUniverse: true, workspace: null, universeQuery: e.tab ?? null })
         else if (e.target === 'workspace:branches') useStore.setState({ workspace: 'branches', ...(e.tab && (BRANCH_IDS as readonly string[]).includes(e.tab) ? { workspaceBranch: e.tab as BranchId } : {}) })
         else if (e.target === 'deck:memory') useStore.setState({ workspace: null, deckTab: 'memory' })

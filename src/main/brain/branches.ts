@@ -1,6 +1,7 @@
 // Branch registry service: health of each branch from the real services behind it, live work from
 // the Brain's run record, activity/logs/performance from the activity log and the job engine.
 // Nothing here is decorative: a branch is ONLINE only when its service has been verified working.
+import { formatBytes } from '@shared/archive'
 import type { BranchConnection, BranchDetail, BranchEvent, BranchId, BranchPerformance, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS, BRANCHES, branchOfTool, deriveState } from '@shared/branches'
 import { toolLabel } from '@shared/toolLabels'
@@ -28,6 +29,8 @@ export interface BranchDeps {
   pluginLinked?: (id: 'notion' | 'canva') => boolean
   /** Learn Mode: the open lesson (if any) and the saved-lesson count. */
   visual?: () => { session: string | null; lessons: number }
+  /** Archive Centre: library stats and whether the macOS media reader is present. */
+  archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
 }
 
 interface Health {
@@ -122,6 +125,10 @@ export class BranchService {
     if (id === 'voice') return ['capturing', 'transcribing', 'responding'].includes(this.d.voice().status.mode)
     if (id === 'spatial') return this.d.camera().active
     if (id === 'learn') return !!this.d.visual?.().session
+    if (id === 'archive') {
+      const s = this.d.archive?.().stats
+      return !!s && s.pending + s.analysing > 0
+    }
     return false
   }
 
@@ -134,6 +141,10 @@ export class BranchService {
     if (id === 'voice') return { capturing: 'Listening', transcribing: 'Transcribing', responding: 'Speaking' }[this.d.voice().status.mode as 'capturing'] ?? 'Working'
     if (id === 'spatial' && this.d.camera().active) return 'Camera on'
     if (id === 'learn') return `Lesson open: ${this.d.visual?.().session ?? ''}`
+    if (id === 'archive') {
+      const s = this.d.archive?.().stats
+      return s ? `Indexing: ${s.pending} to read, ${s.analysing} to analyse` : 'Indexing'
+    }
     return 'Working on the current request'
   }
 
@@ -339,6 +350,35 @@ export class BranchService {
             aiConn
           ],
           facts: [{ label: 'Saved lessons', value: String(vs.lessons) }]
+        }
+      }
+      case 'archive': {
+        const a = this.d.archive?.()
+        if (!a) return { ok: false, why: 'The Archive runs in the JARVIS Mac app.', connections: [] }
+        const s = a.stats
+        const job = this.d.repos.jobs.byKey('system:archive-scan')
+        const cloud = a.settings.analysis.cloud
+        const denied = (Object.entries(a.settings.access) as [string, boolean][]).filter(([, v]) => !v).map(([k]) => k)
+        return {
+          ok: true,
+          degraded: !a.reader,
+          verified: s.total > 0,
+          why: !a.reader ? 'The macOS media reader is missing: no thumbnails or metadata for new items' : s.total ? `${s.total} item(s) · ${formatBytes(s.bytes)}` : 'Empty: add photos and videos in the Archive',
+          connections: [
+            { name: 'Local media storage', state: 'connected', detail: `${s.total} item(s), ${formatBytes(s.bytes)} in ${s.storageDir}` },
+            { name: 'macOS media reader (metadata, thumbnails)', state: a.reader ? 'connected' : 'error', detail: a.reader ? 'ImageIO + AVFoundation via jarvis-native' : 'jarvis-native not found' },
+            { name: 'On-device analysis (labels, faces, text)', state: a.settings.analysis.onDevice ? 'connected' : 'off', detail: a.settings.analysis.onDevice ? `macOS Vision, on this Mac${a.settings.analysis.ocr ? ', with text recognition' : ''}` : 'off (Archive settings)', settings: 'archive' },
+            { name: 'AI descriptions', state: cloud === 'off' ? 'off' : 'available', detail: cloud === 'off' ? 'off: no media leaves this Mac' : `${cloud === 'auto' ? 'automatic' : 'on request'}; sends one image at a time to your AI provider`, settings: 'archive' },
+            { name: 'Authorized folders', state: a.folders ? 'connected' : 'off', detail: a.folders ? `${a.folders} folder(s), ${a.autoFolders} importing automatically` : 'none: imports only what you add' },
+            { name: 'Archive indexing job', state: job && job.status !== 'failed' ? 'connected' : job ? 'error' : 'off', detail: job ? `${job.status}${job.lastError ? ` · ${job.lastError}` : ''}` : 'not scheduled' },
+            { name: 'Branch access', state: denied.length ? 'available' : 'connected', detail: denied.length ? `blocked: ${denied.join(', ')}` : 'chat, Intelligence, Finance and Memory may read it', settings: 'archive' }
+          ],
+          facts: [
+            { label: 'Photos', value: String(s.photos) },
+            { label: 'Videos', value: String(s.videos) },
+            { label: 'Screenshots', value: String(s.screenshots) },
+            { label: 'Storage', value: formatBytes(s.bytes) }
+          ]
         }
       }
       case 'integrations': {

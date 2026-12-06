@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, protocol, session, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { RPC_METHODS, type RpcMethod } from '@shared/api'
@@ -9,7 +9,12 @@ import { Companion } from './desktop/companion'
 app.setName('JARVIS')
 // Test/isolation hook: run against a separate data directory (used by the e2e suite).
 if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USER_DATA)
+// ARCHIVE CENTRE media (thumbnails, photos, streamed video). Registered before ready; served only
+// for archive items by id (no file paths in URLs).
+protocol.registerSchemesAsPrivileged([{ scheme: 'jarvis-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 let jarvis: JarvisApp | null = null
+/** Hidden check windows (dev hooks) allowed to call RPCs while they exist. */
+const checkWindows = new Set<Electron.WebContents>()
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let companion: Companion | null = null
@@ -129,7 +134,7 @@ function lockDownSession(): void {
       cb({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': ["default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:"]
+          'Content-Security-Policy': ["default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: jarvis-media:; font-src 'self' data:; media-src 'self' blob: data: jarvis-media:; connect-src 'self'; worker-src 'self' blob:"]
         }
       })
     )
@@ -303,6 +308,37 @@ app.on('second-instance', (_e, argv) => {
     })()
     return
   }
+  // `--archive-import=<path>|<path>…`: import files into the running JARVIS's Archive (dev checks).
+  const arcImport = argv.find((a) => a.startsWith('--archive-import='))?.slice('--archive-import='.length)
+  if (arcImport && jarvis) {
+    const j = jarvis
+    void j.archive.importPaths(arcImport.split('|').filter(Boolean)).then(async (r) => {
+      await j.archive.idle()
+      j.writeResult('archive-import.json', { result: r, stats: j.archive.stats() })
+    })
+    return
+  }
+  // `--archive-preview[=<id>|q:<search>]`: ARCHIVE CENTRE in a hidden window → checks/archive.png.
+  const arcArg = argv.find((a) => a === '--archive-preview' || a.startsWith('--archive-preview='))
+  if (arcArg) {
+    void (async () => {
+      const { mkdirSync, writeFileSync } = await import('node:fs')
+      const dir = join(jarvis!.paths.dataDir, 'checks')
+      mkdirSync(dir, { recursive: true })
+      const w = new BrowserWindow({ show: false, width: 1400, height: 880, paintWhenInitiallyHidden: true, backgroundColor: '#03070c', webPreferences: { preload: join(__dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+      checkWindows.add(w.webContents)
+      loadRenderer(w, `archive-preview/${encodeURIComponent(arcArg.split('=')[1] ?? '')}`)
+      await new Promise((r) => setTimeout(r, 5000))
+      writeFileSync(join(dir, 'archive.png'), (await w.webContents.capturePage()).toPNG())
+      const errors = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 600)')
+      // If a video is open: prove it streams, plays and seeks (range requests), not just that it renders.
+      const playback = await w.webContents.executeJavaScript(`(async () => { const v = document.querySelector('video'); if (!v) return null; const wait = (ms) => new Promise((r) => setTimeout(r, ms)); v.muted = true; try { await v.play() } catch (e) { return { error: String(e) } } await wait(1500); const t1 = v.currentTime; v.currentTime = 45; await wait(1500); return { playedTo: t1, afterSeek: v.currentTime, width: v.videoWidth, height: v.videoHeight, error: v.error && v.error.message } })()`)
+      jarvis?.writeResult('archive-preview.json', { ok: true, text: errors, playback })
+      checkWindows.delete(w.webContents)
+      w.destroy()
+    })()
+    return
+  }
   const snapArg = argv.find((a) => a === '--snap' || a.startsWith('--snap='))
   if (snapArg) {
     void (async () => {
@@ -375,12 +411,13 @@ app.whenReady().then(async () => {
   const tApp = Date.now()
   trace(`ready at ${process.uptime().toFixed(1)} s`)
   jarvis = new JarvisApp(resolvePaths())
+  protocol.handle('jarvis-media', (req) => (jarvis ? jarvis.archive.serve(req) : new Response('Not ready', { status: 503 })))
   trace(`core constructed in ${Date.now() - tApp} ms`)
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
   const allowed = new Set<string>(RPC_METHODS)
   ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {
     const fromCompanion = companion?.windows.some((w) => w.webContents === event.sender) ?? false
-    if (!fromCompanion && (!win || event.sender !== win.webContents)) throw new Error('Unauthorized sender')
+    if (!fromCompanion && !checkWindows.has(event.sender) && (!win || event.sender !== win.webContents)) throw new Error('Unauthorized sender')
     if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
     const a = Array.isArray(args) ? args : []
     // Signed out: only signing in works (enforced here, not just hidden behind the login screen).

@@ -809,3 +809,256 @@ select.hud-input option {
 .holo-emblem.is-error {
   filter: drop-shadow(0 0 10px var(--color-crimson)) hue-rotate(160deg);
 }
+
+/* ---------------------------------------------------------------- ARCHIVE CENTRE */
+.arc-nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  border-radius: 3px;
+  padding: 6px 9px;
+  font-size: 13px;
+  color: rgba(213, 245, 255, 0.78);
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+.arc-nav-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--color-ink);
+}
+.arc-nav-item[data-active='true'] {
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-rgb), 0.04));
+  color: var(--color-accent);
+  box-shadow: inset 2px 0 0 rgba(var(--accent-rgb), 0.9);
+}
+.arc-stat {
+  border: 1px solid rgba(var(--accent-rgb), 0.12);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.05), rgba(0, 0, 0, 0.15));
+  border-radius: 3px;
+  padding: 7px 10px;
+}
+.arc-masonry {
+  column-width: 210px;
+  column-gap: 10px;
+}
+.arc-masonry > .arc-tile {
+  break-inside: avoid;
+  margin-bottom: 10px;
+  width: 100%;
+}
+.arc-tile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(8, 16, 24, 0.8);
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s, box-shadow 0.2s;
+  outline: none;
+}
+.arc-tile.compact {
+  aspect-ratio: 1;
+}
+.arc-tile:hover,
+.arc-tile:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(var(--accent-rgb), 0.15), 0 0 22px -8px rgba(var(--accent-rgb), 0.55);
+}
+.arc-tile[data-selected='true'] {
+  border-color: rgba(var(--accent-rgb), 0.95);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.5), 0 0 20px -6px rgba(var(--accent-rgb), 0.8);
+}
+.arc-tile-shade {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, transparent 28%, transparent 62%, rgba(0, 0, 0, 0.7) 100%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.arc-tile:hover .arc-tile-shade,
+.arc-tile[data-selected='true'] .arc-tile-shade {
+  opacity: 1;
+}
+.arc-tile-name {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  font-size: 11.5px;
+  color: #eaf8ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.2s, transform 0.2s;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.arc-tile:hover .arc-tile-name {
+  opacity: 1;
+  transform: none;
+}
+.arc-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 2px;
+  padding: 1px 5px;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  color: rgba(234, 248, 255, 0.9);
+  background: rgba(2, 8, 14, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.arc-tile:hover .arc-badge {
+  opacity: 1;
+}
+.arc-duration {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 2px;
+  padding: 1px 5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+}
+.arc-tile:hover .arc-duration {
+  opacity: 0;
+}
+.arc-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  height: 18px;
+  width: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.arc-tile:hover .arc-check,
+.arc-tile[data-selected='true'] .arc-check {
+  opacity: 1;
+}
+.arc-tile[data-selected='true'] .arc-check {
+  border-color: var(--accent);
+  background: rgba(0, 0, 0, 0.6);
+}
+.arc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.06);
+  padding: 2px 9px;
+  font-size: 11.5px;
+  color: rgba(213, 245, 255, 0.88);
+  transition: all 0.15s;
+}
+.arc-chip.on {
+  border-color: rgba(var(--accent-rgb), 0.85);
+  background: rgba(var(--accent-rgb), 0.2);
+  color: #eaf8ff;
+}
+.arc-chip:hover {
+  border-color: rgba(var(--accent-rgb), 0.55);
+}
+.arc-chip.suggest {
+  border-style: dashed;
+  background: transparent;
+  color: var(--color-muted);
+}
+.arc-skeleton {
+  border-radius: 3px;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.03) 30%, rgba(var(--accent-rgb), 0.08) 50%, rgba(255, 255, 255, 0.03) 70%);
+  background-size: 300% 100%;
+  animation: arc-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes arc-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.arc-row > td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.arc-row:hover > td {
+  background: rgba(var(--accent-rgb), 0.05);
+}
+.arc-row[data-selected='true'] > td {
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.arc-collection {
+  overflow: hidden;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(6, 13, 20, 0.7);
+  min-height: 170px;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+.arc-collection:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  box-shadow: 0 0 24px -10px rgba(var(--accent-rgb), 0.7);
+}
+.arc-nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  height: 44px;
+  width: 44px;
+  transform: translateY(-50%);
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(234, 248, 255, 0.8);
+  backdrop-filter: blur(6px);
+  opacity: 0.55;
+  transition: opacity 0.2s, border-color 0.2s, color 0.2s;
+}
+.arc-nav:hover {
+  opacity: 1;
+  border-color: rgba(var(--accent-rgb), 0.6);
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arc-tile,
+  .arc-collection,
+  .arc-tile-name {
+    transition: none;
+  }
+  .arc-tile:hover,
+  .arc-collection:hover {
+    transform: none;
+  }
+  .arc-skeleton {
+    animation: none;
+  }
+}

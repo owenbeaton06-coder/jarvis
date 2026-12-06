@@ -1,3 +1,6 @@
+import { useEffect } from 'react'
+import { ArchiveCentre } from './archive/ArchiveCentre'
+import { load, useStore } from './state/store'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
@@ -12,6 +15,20 @@ import { HoloCore } from './hud/HoloCore'
 const surface = location.hash.slice(1)
 // Before the first paint, so the transparent orb window never flashes an opaque background.
 if (surface === 'orb' || surface === 'command') document.documentElement.dataset.surface = surface
+function ArchivePreview({ arg }: { arg: string }) {
+  useEffect(() => {
+    void load.settings()
+    if (arg) setTimeout(() => useStore.setState({ archiveFocus: /^\d+$/.test(arg) ? { id: Number(arg), at: Date.now() } : { query: arg.replace(/^q:/, ''), at: Date.now() } }), 600)
+  }, [])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ArchiveCentre />
+      </section>
+    </div>
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {surface.startsWith('core-preview') ? (
@@ -19,6 +36,10 @@ createRoot(document.getElementById('root')!).render(
       <div style={{ position: 'fixed', inset: 0, background: '#03070c' }}>
         <HoloCore state={(surface.split('/')[1] || 'idle') as never} mode="standby" reduceMotion={false} onActivate={() => undefined} />
       </div>
+    ) : surface.startsWith('archive-preview') ? (
+      // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
+      // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
+      <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
     ) : surface === 'orb' ? (
       <OrbRoot />
     ) : surface === 'command' ? (

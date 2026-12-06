@@ -41,6 +41,14 @@ export class NativeBridge {
     })
   }
 
+  /** Archive: metadata + thumbnails (+ previews for HEIC/TIFF) for a batch of stored files. */
+  mediaIngest(items: { path: string; kind: 'photo' | 'video'; thumb: string; preview?: string }[], max: number): Promise<{ items: import('../archive/service').Probe[] }> {
+    return this.call('media-ingest', { items, max }, 60000 + items.length * 30000)
+  }
+  /** Archive: on-device Vision labels, face count and text (OCR) for a batch of stored files. */
+  mediaAnalyze(items: { path: string; kind: 'photo' | 'video'; ocr: boolean }[]): Promise<{ items: import('../archive/service').Analysis[] }> {
+    return this.call('media-analyze', { items }, 90000 + items.length * 30000)
+  }
   access(): Promise<{ calendar: Access; reminders: Access }> {
     return this.call('access')
   }

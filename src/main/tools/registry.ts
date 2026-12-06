@@ -38,6 +38,8 @@ export interface ToolServices {
   /** macOS system control and the permission manager (Mac only). */
   mac?: import('../system/controller').MacSystemController
   permissions?: import('../system/permissions').PermissionManager
+  /** ARCHIVE CENTRE: the shared media library (with its per-branch access rules). */
+  archive?: import('../archive/service').ArchiveService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService
   /** Plugins & Integrations (Notion, Canva clients). */
@@ -93,7 +95,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva' | 'archive'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */

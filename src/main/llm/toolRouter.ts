@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -23,6 +23,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   files: 'find, read, create, move and trash files',
   vision: 'the Mac camera: open it, look at what it shows, close it',
   notion: 'the user’s Notion workspace: search, read pages and databases, create pages and database entries, append to pages',
+  archive: 'ARCHIVE CENTRE, the user’s media library: find, show, describe and organise their photos, videos, screenshots and screen recordings; collections; save media; remember media',
   canva: 'Canva: list/search the user’s designs, create presentations, docs, whiteboards or custom-size designs',
   browser: 'operate Safari: open pages, read and act on the current page (click, type, select, scroll), tabs, downloads, screenshots'
 }
@@ -40,6 +41,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['vision', /\b(my screen|the screen|on screen|this window|this code|this email|this spreadsheet|this document|look at|camera|webcam|vision|look at|see this|you see|showing you|holding|in front of me|what am i|read this|this document|this diagram|this label|where is the|what changed)\b/i],
   ['browser', /\b(safari|browser|tab|tabs|web ?page|this page|the page|this site|website|webpage|click|fill (?:in|out)|form|log ?in to|sign ?in to|dashboard|download|navigate)\b/i],
   ['notion', /\b(notion|wiki|workspace page|my (?:notes|docs) in notion|business plan|database entry)\b/i],
+  ['archive', /\b(photos?|pictures?|pics|images?|videos?|clips?|screen ?shots?|screen recordings?|recordings?|archive|media|gallery|albums?|collections?|uploaded|footage|selfies?)\b/i],
   ['canva', /\b(canva|presentation|slides?|slide deck|deck|poster|flyer|whiteboard|design (?:a|an|me)|make (?:a|an) (?:design|graphic|banner|thumbnail|logo))\b/i],
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]

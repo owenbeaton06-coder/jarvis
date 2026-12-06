@@ -33,8 +33,8 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches'
-export type SettingsSection = 'account' | 'providers' | 'voice' | 'personality' | 'plugins' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches' | 'archive'
+export type SettingsSection = 'account' | 'providers' | 'voice' | 'personality' | 'plugins' | 'archive' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
 export type DeckTab = 'financial' | 'automations' | 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
   id: number
@@ -119,7 +119,9 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | null
+  /** Something to show in the Archive when it opens (from chat: an item, items or a search). */
+  archiveFocus: { id?: number; ids?: number[]; query?: string; at: number } | null
   financeOverlay: boolean
   /** The 3D Memory Universe (full-screen). */
   memoryUniverse: boolean
@@ -201,6 +203,7 @@ export const useStore = create<State>(() => ({
   workspaceBranch: 'brain',
   financeTab: null,
   centerView: null,
+  archiveFocus: null,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,

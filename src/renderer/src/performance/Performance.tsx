@@ -3,19 +3,21 @@
 // and AI hypotheses are labelled.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { AlertTriangle, BrainCircuit, CalendarClock, Check, ChevronDown, ChevronRight, CircleDot, Copy, Flag, Gauge, GitBranch, Goal as GoalIcon, History, ListChecks, Loader2, Pause, Play, Plus, Repeat, Square, Timer, Trash2, TrendingUp, X } from 'lucide-react'
+import { AlertTriangle, BrainCircuit, CalendarClock, Check, ChevronDown, ChevronRight, CircleDot, Copy, Flag, Gauge, GitBranch, Goal as GoalIcon, History, ListChecks, Loader2, Pause, Play, Plus, Repeat, Square, Telescope, Timer, Trash2, TrendingUp, X } from 'lucide-react'
 import { MODE_LABEL, PRIORITIES, STATUS_LABEL, type Category, type GoalStatus, type GoalView, type Habit, type PerformanceReport, type Priority, type ProgressMode, type Recommendation, type TimeEntry } from '@shared/performance'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
+import { ForecastTab, GoalForecastBlock, StatusChip } from './Forecast'
+import type { ServedForecast } from '@shared/forecasting'
 
-type Tab = 'overview' | 'goals' | 'work' | 'coach' | 'reports' | 'timeline'
+type Tab = 'overview' | 'goals' | 'work' | 'forecast' | 'coach' | 'reports' | 'timeline'
 type Overview = Awaited<ReturnType<typeof window.jarvis.call<'performance.overview'>>>
-const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${Math.round(x * 100)}%`)
-const hrs = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`)
-const fmtD = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.slice(0, 4) !== String(new Date().getFullYear()) ? 'numeric' : undefined }) : '—')
+export const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${Math.round(x * 100)}%`)
+export const hrs = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`)
+export const fmtD = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.slice(0, 4) !== String(new Date().getFullYear()) ? 'numeric' : undefined }) : '—')
 const RISK_TONE = { none: 'text-ok', watch: 'text-amber', at_risk: 'text-crimson', overdue: 'text-crimson' } as const
 
-async function act<T>(p: Promise<T>, ok?: string | ((v: T) => string | null)): Promise<T | null> {
+export async function act<T>(p: Promise<T>, ok?: string | ((v: T) => string | null)): Promise<T | null> {
   try {
     const v = await p
     const m = typeof ok === 'function' ? ok(v) : ok
@@ -27,7 +29,7 @@ async function act<T>(p: Promise<T>, ok?: string | ((v: T) => string | null)): P
   }
 }
 
-function usePerf() {
+export function usePerf() {
   const [tick, setTick] = useState(0)
   useEffect(() => window.jarvis.on((e) => e.type === 'data-changed' && (e.entity === 'performance' || e.entity === 'tasks') && setTick((t) => t + 1)), [])
   return tick
@@ -38,11 +40,13 @@ export function Performance() {
   const [tab, setTab] = useState<Tab>('overview')
   const [openGoal, setOpenGoal] = useState<number | null>(null)
   const [reportId, setReportId] = useState<number | null>(null)
+  const [fcGoal, setFcGoal] = useState<number | null>(null)
   useEffect(() => {
     if (!focus) return
     if (focus.startsWith('goal:')) (setTab('goals'), setOpenGoal(Number(focus.slice(5))))
+    else if (focus.startsWith('forecast:')) (setTab('forecast'), setFcGoal(Number(focus.slice(9))))
     else if (focus.startsWith('report:')) (setTab('reports'), setReportId(Number(focus.slice(7))))
-    else if (['overview', 'goals', 'work', 'coach', 'reports', 'timeline'].includes(focus)) setTab(focus as Tab)
+    else if (['overview', 'goals', 'work', 'forecast', 'coach', 'reports', 'timeline'].includes(focus)) setTab(focus as Tab)
     useStore.setState({ performanceFocus: null })
   }, [focus])
   const nav = (id: Tab, label: string, icon: ReactNode) => (
@@ -61,6 +65,7 @@ export function Performance() {
         {nav('overview', 'Overview', <Gauge size={15} />)}
         {nav('goals', 'Goals', <GoalIcon size={15} />)}
         {nav('work', 'Milestones & Tasks', <ListChecks size={15} />)}
+        {nav('forecast', 'Forecasts', <Telescope size={15} />)}
         {nav('coach', 'AI Performance Coach', <BrainCircuit size={15} />)}
         {nav('reports', 'Reports', <TrendingUp size={15} />)}
         {nav('timeline', 'Timeline', <CalendarClock size={15} />)}
@@ -70,6 +75,7 @@ export function Performance() {
         {tab === 'overview' && <OverviewTab onGoal={(id) => (setTab('goals'), setOpenGoal(id))} />}
         {tab === 'goals' && <GoalsTab open={openGoal} setOpen={setOpenGoal} />}
         {tab === 'work' && <WorkTab />}
+        {tab === 'forecast' && <ForecastTab focus={fcGoal} onOpenGoal={(id) => (setTab('goals'), setOpenGoal(id))} />}
         {tab === 'coach' && <CoachTab />}
         {tab === 'reports' && <ReportsTab openId={reportId} />}
         {tab === 'timeline' && <TimelineTab />}
@@ -78,7 +84,7 @@ export function Performance() {
   )
 }
 
-function Panel({ title, right, children, className = '' }: { title: string; right?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, right, children, className = '' }: { title: string; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`mb-3 rounded-[3px] border border-white/[0.07] bg-[rgba(6,12,19,0.72)] ${className}`}>
       <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2">
@@ -89,8 +95,8 @@ function Panel({ title, right, children, className = '' }: { title: string; righ
     </section>
   )
 }
-const inp = 'hud-input w-full !py-1.5 !text-[13px]'
-function F({ label, children }: { label: string; children: ReactNode }) {
+export const inp = 'hud-input w-full !py-1.5 !text-[13px]'
+export function F({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block">
       <span className="mb-1 block text-[10.5px] tracking-[0.12em] text-faint uppercase">{label}</span>
@@ -98,7 +104,7 @@ function F({ label, children }: { label: string; children: ReactNode }) {
     </label>
   )
 }
-function Stat({ label, value, sub, tone = 'text-ink' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
+export function Stat({ label, value, sub, tone = 'text-ink' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
   return (
     <div className="arc-stat">
       <div className="hud-label !text-[9.5px]">{label}</div>
@@ -253,12 +259,13 @@ function OverviewTab({ onGoal }: { onGoal: (id: number) => void }) {
         <>
           <div className="mb-3 grid grid-cols-3 gap-2 xl:grid-cols-6">
             <Stat label="Active goals" value={o.counts.active} sub={`${o.counts.completed} completed`} />
-            <Stat label="At risk" value={o.counts.atRisk} tone={o.counts.atRisk ? 'text-crimson' : 'text-ink'} sub={`${o.overdue.length} overdue milestone(s)`} />
+            <Stat label="At risk" value={o.counts.atRisk} tone={o.counts.atRisk ? 'text-crimson' : 'text-ink'} sub={`incl. forecast late · ${o.overdue.length} overdue milestone(s)`} />
             <Stat label="Overall progress" value={o.overallProgress === null ? '—' : `${o.overallProgress}%`} sub="priority-weighted" />
             <Stat label="On-time this week" value={pct(o.weeklyCompletion)} sub={`30 days: ${pct(o.monthlyCompletion)}`} />
             <Stat label="Habit consistency" value={pct(o.habitConsistency)} sub="this week" />
             <Stat label="Time invested" value={hrs(o.minutes.total)} sub="selected range" />
           </div>
+          <ForecastSummary fc={o.forecast} />
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <div>
               <Panel title="Performance trend · average goal progress">
@@ -356,6 +363,7 @@ function Habits() {
   const [name, setName] = useState('')
   const [freq, setFreq] = useState<Habit['frequency']>('daily')
   const [target, setTarget] = useState(3)
+  const [minutes, setMinutes] = useState('')
   useEffect(() => void call('performance.habits').then(setRows, () => undefined), [tick])
   const today = new Date()
   const days = Array.from({ length: 7 }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6 + i))
@@ -370,7 +378,8 @@ function Habits() {
             <option value="weekly">Times per week</option>
           </select>
           {freq === 'weekly' && <input className="hud-input !w-14 !py-1 !text-[12px]" type="number" min={1} max={7} value={target} onChange={(e) => setTarget(Number(e.target.value))} />}
-          <button className="hud-btn !text-[11px]" disabled={!name.trim()} onClick={() => void act(call('performance.addHabit', { name, frequency: freq, target }), 'Habit added.').then(() => (setName(''), setAdding(false)))}>Add</button>
+          <input className="hud-input !w-20 !py-1 !text-[12px]" type="number" min={0} placeholder="min" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-label="Minutes each time" title="Minutes each time (optional): reserved from your weekly capacity in forecasts" />
+          <button className="hud-btn !text-[11px]" disabled={!name.trim()} onClick={() => void act(call('performance.addHabit', { name, frequency: freq, target, minutes: Number(minutes) > 0 ? Number(minutes) : null }), 'Habit added.').then(() => (setName(''), setMinutes(''), setAdding(false)))}>Add</button>
         </div>
       )}
       {!rows.length && !adding && <div className="text-[12px] text-faint">No habits yet. Consistency is measured as completions ÷ scheduled days, not just streaks.</div>}
@@ -451,9 +460,9 @@ function TimeLog() {
 // ---------------------------------------------------------------- goals
 
 function GoalForm({ cats, onClose, parentId }: { cats: Category[]; onClose: () => void; parentId?: number }) {
-  const [g, setG] = useState({ name: '', description: '', category: '', kind: '' as '' | 'long' | 'short', startDate: '', targetDate: '', priority: 'medium' as Priority, progressMode: 'tasks' as ProgressMode, metricTarget: '', metricStart: '0', metricUnit: '', newCat: '' })
+  const [g, setG] = useState({ name: '', description: '', category: '', kind: '' as '' | 'long' | 'short', startDate: '', targetDate: '', priority: 'medium' as Priority, progressMode: 'tasks' as ProgressMode, metricTarget: '', metricStart: '0', metricUnit: '', newCat: '', estimateH: '' })
   const save = async () => {
-    const r = await act(call('performance.createGoal', { name: g.name, description: g.description, category: g.newCat.trim() || (g.category ? Number(g.category) : null), kind: g.kind || undefined, startDate: g.startDate || null, targetDate: g.targetDate || null, priority: g.priority, progressMode: g.progressMode, parentId: parentId ?? null, metric: g.progressMode === 'metric' && g.metricTarget ? { target: Number(g.metricTarget), start: Number(g.metricStart) || 0, unit: g.metricUnit } : null }), 'Goal created.')
+    const r = await act(call('performance.createGoal', { name: g.name, description: g.description, category: g.newCat.trim() || (g.category ? Number(g.category) : null), kind: g.kind || undefined, startDate: g.startDate || null, targetDate: g.targetDate || null, priority: g.priority, progressMode: g.progressMode, parentId: parentId ?? null, metric: g.progressMode === 'metric' && g.metricTarget ? { target: Number(g.metricTarget), start: Number(g.metricStart) || 0, unit: g.metricUnit } : null, estimateMin: Number(g.estimateH) > 0 ? Math.round(Number(g.estimateH) * 60) : null }), 'Goal created.')
     if (r) onClose()
   }
   return (
@@ -485,6 +494,7 @@ function GoalForm({ cats, onClose, parentId }: { cats: Category[]; onClose: () =
           <F label="Progress from">
             <select className={inp} value={g.progressMode} onChange={(e) => setG({ ...g, progressMode: e.target.value as ProgressMode })}>{Object.entries(MODE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           </F>
+          <F label="Estimated total effort (hours, optional)"><input className={inp} type="number" min={0} step={0.5} value={g.estimateH} placeholder="used for forecasts until tasks have estimates" onChange={(e) => setG({ ...g, estimateH: e.target.value })} /></F>
           {g.progressMode === 'metric' && (
             <div className="grid grid-cols-3 gap-2">
               <F label="Start value"><input className={inp} type="number" value={g.metricStart} onChange={(e) => setG({ ...g, metricStart: e.target.value })} /></F>
@@ -508,13 +518,15 @@ function GoalsTab({ open, setOpen }: { open: number | null; setOpen: (id: number
   const [cats, setCats] = useState<Category[]>([])
   const [showArchived, setShowArchived] = useState(false)
   const [creating, setCreating] = useState<number | 'top' | null>(null)
+  const [fc, setFc] = useState<ServedForecast | null>(null)
   useEffect(() => void call('performance.views', { includeArchived: showArchived }).then(setList, (e) => toast(errText(e), 'error')), [tick, showArchived])
+  useEffect(() => void call('performance.forecast').then(setFc, () => undefined), [tick])
   useEffect(() => void call('performance.categories').then(setCats, () => undefined), [tick])
   if (!list) return <Loader2 className="m-auto mt-20 animate-spin text-accent" />
   const top = list.filter((g) => !g.parentId || !list.some((p) => p.id === g.parentId))
   const render = (g: GoalView, depth: number): ReactNode => (
     <div key={g.id} style={{ marginLeft: depth * 18 }}>
-      <GoalCard g={g} cats={cats} all={list} open={open === g.id} toggle={() => setOpen(open === g.id ? null : g.id)} onSub={() => setCreating(g.id)} />
+      <GoalCard g={g} cats={cats} all={list} open={open === g.id} toggle={() => setOpen(open === g.id ? null : g.id)} onSub={() => setCreating(g.id)} fc={fc?.goals.find((x) => x.goalId === g.id)} />
       {list.filter((c) => c.parentId === g.id).map((c) => render(c, depth + 1))}
     </div>
   )
@@ -532,11 +544,11 @@ function GoalsTab({ open, setOpen }: { open: number | null; setOpen: (id: number
   )
 }
 
-function GoalCard({ g, cats, all, open, toggle, onSub }: { g: GoalView; cats: Category[]; all: GoalView[]; open: boolean; toggle: () => void; onSub: () => void }) {
+function GoalCard({ g, cats, all, open, toggle, onSub, fc }: { g: GoalView; cats: Category[]; all: GoalView[]; open: boolean; toggle: () => void; onSub: () => void; fc?: ServedForecast['goals'][number] }) {
   const [edit, setEdit] = useState(false)
-  const [d, setD] = useState({ name: g.name, description: g.description, category: g.categoryId ?? '', startDate: g.startDate ?? '', targetDate: g.targetDate ?? '', priority: g.priority, progressMode: g.progressMode, manual: g.manualProgress, metricCurrent: g.metric?.current ?? 0, metricTarget: g.metric?.target ?? 0, metricStart: g.metric?.start ?? 0, metricUnit: g.metric?.unit ?? '', notes: g.notes, tags: g.tags.join(', ') })
-  useEffect(() => setD({ name: g.name, description: g.description, category: g.categoryId ?? '', startDate: g.startDate ?? '', targetDate: g.targetDate ?? '', priority: g.priority, progressMode: g.progressMode, manual: g.manualProgress, metricCurrent: g.metric?.current ?? 0, metricTarget: g.metric?.target ?? 0, metricStart: g.metric?.start ?? 0, metricUnit: g.metric?.unit ?? '', notes: g.notes, tags: g.tags.join(', ') }), [g.updatedAt])
-  const save = () => void act(call('performance.updateGoal', g.id, { name: d.name, description: d.description, category: d.category === '' ? null : Number(d.category), startDate: d.startDate || null, targetDate: d.targetDate || null, priority: d.priority, progressMode: d.progressMode, ...(d.progressMode === 'manual' ? { manualProgress: Number(d.manual) } : {}), ...(d.progressMode === 'metric' ? { metric: { start: Number(d.metricStart), target: Number(d.metricTarget), current: Number(d.metricCurrent), unit: d.metricUnit } } : {}), notes: d.notes, tags: d.tags.split(',').map((t) => t.trim()).filter(Boolean) }), 'Saved.').then((r) => r && setEdit(false))
+  const [d, setD] = useState({ name: g.name, description: g.description, category: g.categoryId ?? '', startDate: g.startDate ?? '', targetDate: g.targetDate ?? '', priority: g.priority, progressMode: g.progressMode, manual: g.manualProgress, metricCurrent: g.metric?.current ?? 0, metricTarget: g.metric?.target ?? 0, metricStart: g.metric?.start ?? 0, metricUnit: g.metric?.unit ?? '', notes: g.notes, tags: g.tags.join(', '), estimateH: g.estimateMin ? String(Math.round((g.estimateMin / 60) * 10) / 10) : '' })
+  useEffect(() => setD({ name: g.name, description: g.description, category: g.categoryId ?? '', startDate: g.startDate ?? '', targetDate: g.targetDate ?? '', priority: g.priority, progressMode: g.progressMode, manual: g.manualProgress, metricCurrent: g.metric?.current ?? 0, metricTarget: g.metric?.target ?? 0, metricStart: g.metric?.start ?? 0, metricUnit: g.metric?.unit ?? '', notes: g.notes, tags: g.tags.join(', '), estimateH: g.estimateMin ? String(Math.round((g.estimateMin / 60) * 10) / 10) : '' }), [g.updatedAt])
+  const save = () => void act(call('performance.updateGoal', g.id, { name: d.name, description: d.description, category: d.category === '' ? null : Number(d.category), startDate: d.startDate || null, targetDate: d.targetDate || null, priority: d.priority, progressMode: d.progressMode, ...(d.progressMode === 'manual' ? { manualProgress: Number(d.manual) } : {}), ...(d.progressMode === 'metric' ? { metric: { start: Number(d.metricStart), target: Number(d.metricTarget), current: Number(d.metricCurrent), unit: d.metricUnit } } : {}), notes: d.notes, tags: d.tags.split(',').map((t) => t.trim()).filter(Boolean), estimateMin: Number(d.estimateH) > 0 ? Math.round(Number(d.estimateH) * 60) : null }), 'Saved.').then((r) => r && setEdit(false))
   const tone = g.risk.level === 'at_risk' || g.risk.level === 'overdue' ? 'var(--color-crimson)' : g.risk.level === 'watch' ? 'var(--color-amber)' : undefined
   return (
     <div className={`rounded-[3px] border bg-[rgba(6,12,19,0.72)] ${open ? 'border-[rgba(var(--accent-rgb),0.35)]' : 'border-white/[0.07]'}`}>
@@ -579,6 +591,7 @@ function GoalCard({ g, cats, all, open, toggle, onSub }: { g: GoalView; cats: Ca
               <F label="Target"><input type="date" className={inp} value={d.targetDate} onChange={(e) => setD({ ...d, targetDate: e.target.value })} /></F>
               <F label="Priority"><select className={inp} value={d.priority} onChange={(e) => setD({ ...d, priority: e.target.value as Priority })}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></F>
               <F label="Progress from"><select className={inp} value={d.progressMode} onChange={(e) => setD({ ...d, progressMode: e.target.value as ProgressMode })}>{Object.entries(MODE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></F>
+              <F label="Total effort estimate (h)"><input className={inp} type="number" min={0} step={0.5} value={d.estimateH} onChange={(e) => setD({ ...d, estimateH: e.target.value })} title="Revisions are recorded; the original estimate is kept" /></F>
               {d.progressMode === 'manual' && <F label={`Progress: ${d.manual}%`}><input type="range" min={0} max={100} value={d.manual} onChange={(e) => setD({ ...d, manual: Number(e.target.value) })} className="w-full accent-[var(--accent)]" /></F>}
               {d.progressMode === 'metric' && (
                 <div className="grid grid-cols-4 gap-1.5 md:col-span-3">
@@ -600,7 +613,8 @@ function GoalCard({ g, cats, all, open, toggle, onSub }: { g: GoalView; cats: Ca
               <div className="mt-1 text-[11.5px] text-muted"><span className="text-faint">Estimate:</span> {g.forecast.note}{g.forecast.projected ? ` Projected finish ${fmtD(g.forecast.projected)}.` : ''}</div>
               {g.risk.reasons.length > 0 && <div className="mt-1 text-[11.5px] text-amber">{g.risk.reasons.join(' ')}</div>}
               {g.blockedBy.length > 0 && <div className="mt-1 text-[11.5px] text-crimson">Blocked: {g.blockedBy.map((b) => `${b.name} — ${b.reason}`).join('; ')}</div>}
-              <div className="mt-1 text-[11.5px] text-faint">Time invested: {hrs(g.minutes)}{g.children.length ? ` · ${g.children.length} sub-goal(s)` : ''}</div>
+              <div className="mt-1 text-[11.5px] text-faint">Time invested: {hrs(g.minutes)}{g.children.length ? ` · ${g.children.length} sub-goal(s)` : ''}{g.estimateMin ? ` · estimate ${hrs(g.estimateMin)}` : ''}</div>
+              <GoalForecastBlock f={fc} onDetails={() => useStore.setState({ performanceFocus: `forecast:${g.id}` })} />
               {g.description && <p className="mt-2 text-[12.5px] text-muted">{g.description}</p>}
             </div>
             <GoalWork g={g} all={all} />
@@ -615,6 +629,7 @@ function GoalCard({ g, cats, all, open, toggle, onSub }: { g: GoalView; cats: Ca
 function GoalWork({ g, all }: { g: GoalView; all: GoalView[] }) {
   const [ms, setMs] = useState('')
   const [msDate, setMsDate] = useState('')
+  const [msEst, setMsEst] = useState('')
   const [task, setTask] = useState({ title: '', milestoneId: '', due: '', estimate: '', weight: '1', parent: '' })
   const [dep, setDep] = useState('')
   const [deps, setDeps] = useState<Awaited<ReturnType<typeof window.jarvis.call<'performance.dependencies'>>>>([])
@@ -632,6 +647,7 @@ function GoalWork({ g, all }: { g: GoalView; all: GoalView[] }) {
             <span className={`flex-1 truncate ${m.status === 'completed' ? 'text-faint line-through' : 'text-ink/90'}`}>{m.name}</span>
             <span className="data text-[11px] text-muted">{m.progress}%</span>
             <span className={`text-[11px] ${m.deadline && m.status !== 'completed' && m.deadline < new Date().toISOString().slice(0, 10) ? 'text-crimson' : 'text-faint'}`}>{m.deadline ? fmtD(m.deadline) : ''}</span>
+            {!m.taskCount && <EstEdit value={m.estimateMin} onSave={(v) => call('performance.updateMilestone', m.id, { estimateMin: v })} />}
             <span className="text-[10.5px] text-faint" title="Weight in the goal's progress">×{m.weight}</span>
             <button className="text-faint hover:text-crimson" aria-label="Remove milestone" onClick={() => window.confirm(`Remove the milestone “${m.name}”? Its tasks stay with the goal.`) && void act(call('performance.deleteMilestone', m.id))}><Trash2 size={11} /></button>
           </div>
@@ -642,7 +658,8 @@ function GoalWork({ g, all }: { g: GoalView; all: GoalView[] }) {
       <div className="mb-3 flex gap-1.5">
         <input className="hud-input !py-1 !text-[12px]" value={ms} placeholder="New milestone" onChange={(e) => setMs(e.target.value)} />
         <input type="date" className="hud-input !w-36 !py-1 !text-[12px]" value={msDate} onChange={(e) => setMsDate(e.target.value)} aria-label="Milestone deadline" />
-        <button className="hud-btn !text-[11px]" disabled={!ms.trim()} onClick={() => void act(call('performance.addMilestone', g.id, { name: ms, deadline: msDate || null })).then(() => (setMs(''), setMsDate('')))}>Add</button>
+        <input type="number" min={0} className="hud-input !w-20 !py-1 !text-[12px]" placeholder="min" value={msEst} onChange={(e) => setMsEst(e.target.value)} aria-label="Milestone estimate (minutes)" title="Estimated effort, used when the milestone has no tasks" />
+        <button className="hud-btn !text-[11px]" disabled={!ms.trim()} onClick={() => void act(call('performance.addMilestone', g.id, { name: ms, deadline: msDate || null, estimateMin: Number(msEst) > 0 ? Number(msEst) : null })).then(() => (setMs(''), setMsDate(''), setMsEst('')))}>Add</button>
       </div>
       <div className="mb-1 text-[10.5px] tracking-[0.12em] text-faint uppercase">Tasks (shared with JARVIS Tasks)</div>
       {top.map((t) => (
@@ -688,7 +705,8 @@ function TaskLine({ t, g }: { t: GoalView['tasks'][number]; g: GoalView }) {
       <button className={t.completedAt ? 'text-ok' : 'text-faint hover:text-ok'} aria-label={t.completedAt ? 'Reopen task' : 'Complete task'} onClick={() => void act(call('performance.updateTask', t.id, { completed: !t.completedAt }))}>{t.completedAt ? <Check size={13} /> : <Square size={12} />}</button>
       <span className={`flex-1 truncate ${t.completedAt ? 'text-faint line-through' : 'text-ink/90'}`}>{t.title}</span>
       {t.milestoneId && <span className="truncate text-[10.5px] text-faint">{g.milestones.find((m) => m.id === t.milestoneId)?.name}</span>}
-      {t.estimateMin ? <span className="text-[10.5px] text-faint" title="Estimated vs logged">{t.actualMin}/{t.estimateMin}m</span> : null}
+      {t.actualMin > 0 && <span className="text-[10.5px] text-faint" title="Time logged on this task">{t.actualMin}m logged</span>}
+      {!t.completedAt && !g.tasks.some((x) => x.parentTaskId === t.id) ? <EstEdit value={t.estimateMin} original={t.originalEstimateMin} onSave={(v) => call('performance.updateTask', t.id, { estimateMin: v })} /> : t.estimateMin ? <span className="text-[10.5px] text-faint">est {t.estimateMin}m</span> : null}
       {t.weight !== 1 && <span className="text-[10.5px] text-faint">×{t.weight}</span>}
       <span className={`text-[11px] ${overdue ? 'text-crimson' : 'text-faint'}`}>{t.dueAt ? fmtD(t.dueAt) : ''}</span>
       <button className="text-faint opacity-0 group-hover:opacity-100 hover:text-crimson" title="Unlink from goal (the task stays in Tasks)" aria-label="Unlink task" onClick={() => void act(call('performance.unlinkTask', t.id), 'Unlinked; the task is still in JARVIS Tasks.')}><X size={11} /></button>
@@ -1004,5 +1022,56 @@ function TimelineTab() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Inline effort estimate (minutes). Changing it records a revision; the original is kept. */
+function EstEdit({ value, original, onSave }: { value: number | null; original?: number | null; onSave: (v: number | null) => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false)
+  const [v, setV] = useState(value ? String(value) : '')
+  useEffect(() => setV(value ? String(value) : ''), [value])
+  if (!editing)
+    return (
+      <button className={`text-[10.5px] ${value ? 'text-faint hover:text-accent' : 'text-faint/60 hover:text-accent'}`} title={original && original !== value ? `Original estimate ${original} min (kept in history)` : 'Effort estimate — used for forecasts'} onClick={(e) => (e.stopPropagation(), setEditing(true))}>
+        {value ? `est ${value}m${original && original !== value ? '*' : ''}` : '+ est'}
+      </button>
+    )
+  const save = () => {
+    setEditing(false)
+    const n = v.trim() ? Math.round(Number(v)) : null
+    if (n === value || (n !== null && !(n > 0))) return
+    void act(onSave(n), 'Estimate saved (the original is kept).')
+  }
+  return <input autoFocus type="number" min={1} className="hud-input !w-16 !px-1 !py-0 !text-[11px]" value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => (e.key === 'Enter' ? save() : e.key === 'Escape' && setEditing(false))} aria-label="Estimate in minutes" />
+}
+
+/** The forecast area on the main dashboard: on time vs late, the next deadlines at risk, workload. */
+function ForecastSummary({ fc }: { fc: ServedForecast }) {
+  const live = fc.goals.filter((g) => g.method !== 'done' && g.method !== 'paused')
+  if (!live.length) return null
+  const late = live.filter((g) => g.status === 'behind')
+  const onTime = live.filter((g) => g.status === 'ahead' || g.status === 'on_track')
+  const open = (focus: string) => useStore.setState({ performanceFocus: focus })
+  return (
+    <Panel title="Forecast · calculated estimates" right={<button className="text-[11px] text-accent hover:underline" onClick={() => open('forecast')}>Forecasts & what-if →</button>}>
+      <div className="grid gap-3 lg:grid-cols-[auto_1fr_auto]">
+        <div className="flex gap-4">
+          <div><div className="data text-[20px] text-ok">{onTime.length}</div><div className="text-[10px] tracking-[0.1em] text-faint uppercase">on time</div></div>
+          <div><div className={`data text-[20px] ${late.length ? 'text-crimson' : 'text-ink'}`}>{late.length}</div><div className="text-[10px] tracking-[0.1em] text-faint uppercase">predicted late</div></div>
+          <div><div className={`data text-[20px] ${fc.workload.overloaded ? 'text-crimson' : 'text-ink'}`}>{fc.workload.requiredH}/{fc.workload.capacityH}h</div><div className="text-[10px] tracking-[0.1em] text-faint uppercase">needed / available this week</div></div>
+        </div>
+        <div className="min-w-0 space-y-0.5 text-[12px]">
+          {live.slice(0, 5).map((g) => (
+            <button key={g.goalId} className="flex w-full items-center gap-2 text-left hover:text-accent" onClick={() => open(`forecast:${g.goalId}`)}>
+              <span className="flex-1 truncate text-ink/90">{g.name}</span>
+              <span className="text-faint">{g.predicted ? `→ ${fmtD(g.predicted)}` : 'no forecast'}</span>
+              {g.probability !== null && <span className="data text-muted">{Math.round(g.probability * 100)}%</span>}
+              <StatusChip s={g.status} />
+            </button>
+          ))}
+        </div>
+        {fc.dataQuality.length > 0 && <div className="max-w-[260px] text-[11px] text-amber/90" title={fc.dataQuality.join(' ')}>{fc.dataQuality.length} data limit(s) — see Forecasts.</div>}
+      </div>
+    </Panel>
   )
 }

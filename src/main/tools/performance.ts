@@ -74,7 +74,8 @@ export const performanceTools: Tool[] = [
       priority: z.enum(PRIORITIES).optional(),
       metric: z.object({ target: z.number(), start: z.number().optional(), current: z.number().optional(), unit: z.string().max(30).optional() }).optional(),
       parentGoalId: z.number().int().positive().optional(),
-      milestones: z.array(z.object({ name: z.string().max(200), deadline: z.string().max(10).optional() })).max(30).optional(),
+      estimateHours: z.number().min(0.25).max(10000).optional().describe('Total effort the user expects, if they said so (used when tasks have no estimates).'),
+      milestones: z.array(z.object({ name: z.string().max(200), deadline: z.string().max(10).optional(), estimateMin: z.number().int().min(1).max(100000).optional() })).max(30).optional(),
       tasks: z.array(z.object({ title: z.string().max(300), dueAt: z.string().max(25).optional(), estimateMin: z.number().int().min(1).max(10000).optional() })).max(50).optional()
     }),
     risk: 'confirm',
@@ -82,8 +83,8 @@ export const performanceTools: Tool[] = [
     describe: (i) => ({ title: `Create goal “${i.name}”`, detail: [i.targetDate && `target ${i.targetDate}`, i.priority, i.milestones?.length && `${i.milestones.length} milestone(s)`, i.tasks?.length && `${i.tasks.length} task(s)`].filter(Boolean).join(' · '), reversible: 'Yes: archive it in Performance Intelligence.' }),
     run: async (i, ctx) => {
       const p = pf(ctx)
-      const g = p.createGoal({ name: i.name, description: i.description, category: i.category, kind: i.kind, targetDate: i.targetDate ?? null, priority: i.priority, metric: i.metric ?? null, parentId: i.parentGoalId ?? null, progressMode: i.metric ? 'metric' : i.milestones?.length ? 'milestones' : 'tasks' })
-      for (const m of i.milestones ?? []) p.addMilestone(g.id, { name: m.name, deadline: m.deadline ?? null })
+      const g = p.createGoal({ name: i.name, description: i.description, category: i.category, kind: i.kind, targetDate: i.targetDate ?? null, priority: i.priority, metric: i.metric ?? null, parentId: i.parentGoalId ?? null, progressMode: i.metric ? 'metric' : i.milestones?.length ? 'milestones' : 'tasks', estimateMin: i.estimateHours ? Math.round(i.estimateHours * 60) : null })
+      for (const m of i.milestones ?? []) p.addMilestone(g.id, { name: m.name, deadline: m.deadline ?? null, estimateMin: m.estimateMin ?? null })
       const skipped: string[] = []
       for (const t of i.tasks ?? []) {
         try {
@@ -98,9 +99,10 @@ export const performanceTools: Tool[] = [
   }),
   defineTool({
     name: 'performance_update',
-    description: 'Record progress the user reports, or a change they explicitly asked for: complete/uncomplete a task, check off a habit, log a measured value, set manual progress, add a task or milestone to a goal, complete or pause a goal. Changing a deadline or priority, or restructuring a goal, on JARVIS’s own initiative must instead go through performance_propose.',
+    description: 'Record progress the user reports, or a change they explicitly asked for: complete/uncomplete a task, check off a habit, log a measured value, set manual progress, add a task or milestone to a goal, set an effort estimate the user gave (value = minutes; the original estimate is kept in history), complete or pause a goal. Changing a deadline or priority, or restructuring a goal, on JARVIS’s own initiative must instead go through performance_propose.',
     schema: z.object({
-      action: z.enum(['complete_task', 'reopen_task', 'add_task', 'add_milestone', 'complete_milestone', 'log_value', 'set_progress', 'check_habit', 'complete_goal', 'pause_goal', 'resume_goal']),
+      action: z.enum(['complete_task', 'reopen_task', 'add_task', 'add_milestone', 'complete_milestone', 'log_value', 'set_progress', 'set_estimate', 'check_habit', 'complete_goal', 'pause_goal', 'resume_goal']),
+      estimateMin: z.number().int().min(1).max(100000).optional().describe('For add_task / add_milestone: the user’s estimate in minutes.'),
       goalId: z.number().int().positive().optional(),
       taskId: z.number().int().positive().optional(),
       milestoneId: z.number().int().positive().optional(),
@@ -126,10 +128,10 @@ export const performanceTools: Tool[] = [
           p.updateTask(need(i.taskId, 'taskId'), { completed: i.action === 'complete_task' })
           break
         case 'add_task':
-          p.createTask({ goalId: need(i.goalId, 'goalId'), milestoneId: i.milestoneId ?? null, title: need(i.title, 'a title'), dueAt: i.dueAt ?? null })
+          p.createTask({ goalId: need(i.goalId, 'goalId'), milestoneId: i.milestoneId ?? null, title: need(i.title, 'a title'), dueAt: i.dueAt ?? null, estimateMin: i.estimateMin ?? null })
           break
         case 'add_milestone':
-          p.addMilestone(need(i.goalId, 'goalId'), { name: need(i.title, 'a name'), deadline: i.dueAt ?? null })
+          p.addMilestone(need(i.goalId, 'goalId'), { name: need(i.title, 'a name'), deadline: i.dueAt ?? null, estimateMin: i.estimateMin ?? null })
           break
         case 'complete_milestone':
           p.updateMilestone(need(i.milestoneId, 'milestoneId'), { status: 'completed' })
@@ -138,6 +140,13 @@ export const performanceTools: Tool[] = [
           const g = p.goal(need(i.goalId, 'goalId'))
           if (!g.metric) return 'That goal has no measurable target. Ask the user what to measure.'
           p.updateGoal(g.id, { metric: { ...g.metric, current: need(i.value, 'a value') } })
+          break
+        }
+        case 'set_estimate': {
+          const v = Math.round(need(i.value, 'the estimate in minutes'))
+          if (i.taskId) p.updateTask(i.taskId, { estimateMin: v })
+          else if (i.milestoneId) p.updateMilestone(i.milestoneId, { estimateMin: v })
+          else p.updateGoal(need(i.goalId, 'goalId, milestoneId or taskId'), { estimateMin: v })
           break
         }
         case 'set_progress':
@@ -203,14 +212,14 @@ export const performanceTools: Tool[] = [
   defineTool({
     name: 'performance_habit',
     description: 'Create a habit (optionally tied to a goal) or check one off for a day.',
-    schema: z.object({ action: z.enum(['create', 'check', 'uncheck']), name: z.string().max(120).optional(), frequency: z.enum(['daily', 'weekly', 'weekdays']).optional(), target: z.number().int().min(1).max(7).optional(), days: z.array(z.number().int().min(0).max(6)).optional(), goalId: z.number().int().positive().optional(), reminder: z.string().max(5).optional(), habitId: z.number().int().positive().optional(), date: z.string().max(10).optional() }),
+    schema: z.object({ action: z.enum(['create', 'check', 'uncheck']), name: z.string().max(120).optional(), frequency: z.enum(['daily', 'weekly', 'weekdays']).optional(), target: z.number().int().min(1).max(7).optional(), days: z.array(z.number().int().min(0).max(6)).optional(), goalId: z.number().int().positive().optional(), reminder: z.string().max(5).optional(), minutes: z.number().int().min(1).max(600).optional().describe('Minutes each time, if the user said (reserved from weekly capacity in forecasts).'), habitId: z.number().int().positive().optional(), date: z.string().max(10).optional() }),
     risk: 'safe',
     category: 'performance',
     describe: (i) => ({ title: `Habit: ${i.action}`, detail: i.name ?? '' }),
     run: async (i, ctx) => {
       const p = pf(ctx)
       if (i.action === 'create') {
-        const h = p.addHabit({ name: i.name ?? '', frequency: i.frequency, target: i.target, days: i.days, goalId: i.goalId ?? null, reminder: i.reminder ?? null })
+        const h = p.addHabit({ name: i.name ?? '', frequency: i.frequency, target: i.target, days: i.days, goalId: i.goalId ?? null, reminder: i.reminder ?? null, minutes: i.minutes ?? null })
         return `Habit #${h.id} “${h.name}” created (${h.frequency}${h.frequency === 'weekly' ? `, ${h.target}×/week` : ''}).`
       }
       const id = i.habitId ?? p.habits().find((h) => h.name.toLowerCase() === (i.name ?? '').toLowerCase())?.id
@@ -231,6 +240,74 @@ export const performanceTools: Tool[] = [
       const d = r.data
       ctx.emit({ type: 'navigate', target: 'view:performance' as never, tab: `report:${r.id}` })
       return `${r.kind} report ${r.periodStart} – ${r.periodEnd}:\n${r.summary}\nTasks completed ${d.tasksCompleted}; time ${hrs(d.minutes)}; habits ${pct(d.habitConsistency)}; goals progressed ${d.goalsProgressed.length}, stalled ${d.goalsStalled.length}, at risk ${d.goalsAtRisk.length}.`
+    }
+  }),
+  defineTool({
+    name: 'performance_forecast',
+    description: 'Predictive forecasts from the deterministic engine: expected completion dates, ahead / on track / behind, remaining effort (working hours) vs calendar days, required hours per week, deadline probability (only when enough history exists, with confidence), weekly workload vs available capacity, estimation accuracy, and the factors behind each prediction. Use for "when will I finish X?", "will I make the deadline?", "how many hours a week do I need?", "am I overloaded?", "how accurate are my estimates?". Quote the numbers; never compute your own dates or percentages.',
+    schema: z.object({ goalId: z.number().int().positive().optional(), include: z.enum(['forecast', 'workload', 'accuracy']).default('forecast') }),
+    risk: 'safe',
+    category: 'performance',
+    describe: () => ({ title: 'Performance forecast', detail: '' }),
+    run: async (i, ctx) => {
+      const p = pf(ctx)
+      if (i.include === 'accuracy') {
+        const a = p.accuracy()
+        return `${a.note} Median actual ÷ original estimate: ${a.tasks.medianRatio ?? 'n/a'}; within ±25%: ${pct(a.tasks.within25)}. Estimate revisions recorded: ${a.revisions}. Completed goals with forecasts: ${a.goals.filter((g) => g.errorDays !== null).map((g) => `${g.name}: forecast ${g.lastPredicted}, actual ${g.completed} (${g.errorDays! > 0 ? '+' : ''}${g.errorDays} days)`).join('; ') || 'none yet'}.`
+      }
+      const fc = await p.forecasts()
+      ctx.emit({ type: 'navigate', target: 'view:performance' as never, tab: 'forecast' })
+      const w = fc.workload
+      const wl = `Workload (next 7 days): planned ${w.plannedH} h, calendar ${w.calendarH} h, habits ${w.habitH} h → ${w.capacityH} h available; deadlines need ${w.requiredH} h.${w.overloaded ? ' OVERLOADED.' : ''} ${w.note}${w.competing.length ? ` Competing high-priority goals behind schedule: ${w.competing.map((c) => c.name).join(', ')}.` : ''}`
+      if (i.include === 'workload') return `${wl}\nData limits: ${fc.dataQuality.join(' ') || 'none'}`
+      const goals = fc.goals.filter((g) => (i.goalId ? g.goalId === i.goalId : g.method !== 'done'))
+      if (!goals.length) return i.goalId ? `No forecast for goal #${i.goalId}.` : 'No active goals to forecast.'
+      const fmt = (g: (typeof goals)[number]) =>
+        [
+          `#${g.goalId} “${g.name}”: ${g.method === 'paused' ? 'paused' : `predicted ${g.predicted ?? 'no date'} vs target ${g.target ?? 'none'} → ${g.status.replace('_', ' ')}${g.diffDays !== null ? ` (${g.diffDays > 0 ? `${g.diffDays} days late` : `${-g.diffDays} days early`})` : ''}`}.`,
+          g.effort.remainingMin !== null ? `Remaining ${hrs(g.effort.remainingMin)} of work (estimated ${hrs(g.effort.rawRemainingMin ?? 0)}, corrected for your history); ${g.calendarDaysRemaining ?? '?'} calendar days; logged ${hrs(g.effort.actualMin)}${g.effort.originalMin ? ` of an original ${hrs(g.effort.originalMin)} estimate` : ''}.` : '',
+          g.requiredWeeklyH !== null ? `Needs ${g.requiredWeeklyH} h/week; gets about ${g.allocatedWeeklyH} h/week.` : '',
+          g.probability !== null ? `Chance of meeting the deadline: ${Math.round(g.probability * 100)}% (${g.confidence} confidence — an estimate, not a guarantee).` : g.probabilityNote,
+          `Method: ${g.methodNote}`,
+          i.goalId ? `Factors: ${g.factors.map((f) => `[${f.kind}] ${f.text}`).join(' ')}` : '',
+          g.latest ? `(Latest calculation ${g.latest.predicted ?? 'none'}: change too small to update the published forecast.)` : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
+      return `${goals.map(fmt).join('\n')}\n${wl}${fc.dataQuality.length ? `\nData limits: ${fc.dataQuality.join(' ')}` : ''}`
+    }
+  }),
+  defineTool({
+    name: 'performance_simulate',
+    description: 'What-if simulation on a copy of the data (nothing is changed): more or fewer weekly hours, a different deadline, pausing a goal, a different priority, completing tasks, or a new task estimate. Returns how completion dates, deadline probability, weekly workload and dependent goals would change. Use for "what if I worked 5 more hours a week?", "what if I paused the guitar goal?", "what if the exam moved to the 20th?".',
+    schema: z.object({
+      changes: z
+        .array(
+          z.discriminatedUnion('type', [
+            z.object({ type: z.literal('weeklyHours'), deltaH: z.number().min(-168).max(168) }),
+            z.object({ type: z.literal('deadline'), goalId: z.number().int().positive(), date: z.string().max(10).nullable() }),
+            z.object({ type: z.literal('pause'), goalId: z.number().int().positive() }),
+            z.object({ type: z.literal('priority'), goalId: z.number().int().positive(), priority: z.enum(PRIORITIES) }),
+            z.object({ type: z.literal('complete'), taskIds: z.array(z.number().int().positive()).min(1).max(100) }),
+            z.object({ type: z.literal('estimate'), taskId: z.number().int().positive(), minutes: z.number().int().min(0).max(100000) })
+          ])
+        )
+        .min(1)
+        .max(10)
+    }),
+    risk: 'safe',
+    category: 'performance',
+    describe: () => ({ title: 'What-if simulation', detail: '' }),
+    run: async (i, ctx) => {
+      const r = pf(ctx).simulate(i.changes)
+      const moved = r.goals.filter((g) => g.before.predicted !== g.after.predicted || g.before.probability !== g.after.probability || g.before.status !== g.after.status)
+      const p = (x: number | null) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`)
+      return [
+        'Simulation only — no goals, tasks or calendar events were changed.',
+        moved.length ? moved.map((g) => `“${g.name}”${g.dependent ? ' (depends on a changed goal)' : ''}: ${g.before.predicted ?? 'no date'} → ${g.after.predicted ?? 'no date'}${g.shiftDays ? ` (${g.shiftDays > 0 ? '+' : ''}${g.shiftDays} days)` : ''}, ${g.before.status} → ${g.after.status}, probability ${p(g.before.probability)} → ${p(g.after.probability)}, gets ${g.before.allocatedWeeklyH ?? '?'} → ${g.after.allocatedWeeklyH ?? '?'} h/week.`).join('\n') : 'No forecast changes.',
+        `Weekly workload: deadlines need ${r.workload.before.requiredH} → ${r.workload.after.requiredH} h; available ${r.workload.before.capacityH} → ${r.workload.after.capacityH} h${r.workload.after.overloaded ? ' (still overloaded)' : r.workload.before.overloaded ? ' (no longer overloaded)' : ''}.`,
+        'If the user wants to make a change for real, deadline/priority/status changes go through performance_propose for approval.'
+      ].join('\n')
     }
   })
 ]

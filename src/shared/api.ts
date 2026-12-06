@@ -253,8 +253,8 @@ export interface Rpc {
   'performance.updateGoal': (id: number, p: import('./performance').GoalPatch) => import('./performance').Goal
   'performance.setStatus': (id: number, s: import('./performance').GoalStatus) => import('./performance').Goal
   'performance.duplicateGoal': (id: number) => import('./performance').Goal
-  'performance.addMilestone': (goalId: number, m: { name: string; description?: string; deadline?: string | null; priority?: import('./performance').Priority; weight?: number }) => import('./performance').Milestone
-  'performance.updateMilestone': (id: number, p: Partial<{ name: string; description: string; deadline: string | null; priority: import('./performance').Priority; status: import('./performance').MilestoneStatus; weight: number; manualProgress: number; notes: string; sort: number }>) => import('./performance').Milestone
+  'performance.addMilestone': (goalId: number, m: { name: string; description?: string; deadline?: string | null; priority?: import('./performance').Priority; weight?: number; estimateMin?: number | null }) => import('./performance').Milestone
+  'performance.updateMilestone': (id: number, p: Partial<{ estimateMin: number | null; name: string; description: string; deadline: string | null; priority: import('./performance').Priority; status: import('./performance').MilestoneStatus; weight: number; manualProgress: number; notes: string; sort: number }>) => import('./performance').Milestone
   'performance.deleteMilestone': (id: number) => void
   'performance.createTask': (t: { goalId: number; milestoneId?: number | null; parentTaskId?: number | null; title: string; notes?: string; dueAt?: string | null; priority?: import('./performance').Priority; weight?: number; estimateMin?: number | null; recurrence?: string | null }) => import('./performance').GoalTask
   'performance.linkTask': (taskId: number, goalId: number, o?: { milestoneId?: number | null; weight?: number; estimateMin?: number | null; parentTaskId?: number | null }) => import('./performance').GoalTask
@@ -264,7 +264,7 @@ export interface Rpc {
   'performance.addDependency': (from: { type: import('./performance').NodeType; id: number }, to: { type: import('./performance').NodeType; id: number }) => import('./performance').Dependency[]
   'performance.removeDependency': (id: number) => void
   'performance.habits': () => { habit: import('./performance').Habit; week: { rate: number | null; streak: number; days: string[] }; month: { rate: number | null } }[]
-  'performance.addHabit': (h: { name: string; description?: string; frequency?: import('./performance').Habit['frequency']; target?: number; days?: number[]; startDate?: string | null; endDate?: string | null; goalId?: number | null; reminder?: string | null }) => import('./performance').Habit
+  'performance.addHabit': (h: { name: string; description?: string; frequency?: import('./performance').Habit['frequency']; target?: number; days?: number[]; startDate?: string | null; endDate?: string | null; goalId?: number | null; reminder?: string | null; minutes?: number | null }) => import('./performance').Habit
   'performance.setHabitState': (id: number, s: 'pause' | 'resume' | 'archive') => void
   'performance.checkHabit': (id: number, date: string, done: boolean) => void
   'performance.timer': () => import('./performance').TimeEntry | null
@@ -282,6 +282,14 @@ export interface Rpc {
   'performance.exportReport': (id: number, page: string) => string
   'performance.freeSlots': (days?: number) => { start: string; end: string; minutes: number }[]
   'performance.proposeBlock': (goalId: number, start: string, minutes: number) => import('./performance').Recommendation
+  'performance.forecast': (o?: { refreshCalendar?: boolean }) => import('./forecasting').ServedForecast
+  'performance.forecastInput': () => import('./forecasting').ForecastInput
+  'performance.forecastLog': (goalId: number) => { at: string; predicted: string | null; probability: number | null; status: string; confidence: string | null; remainingMin: number | null }[]
+  'performance.simulate': (changes: import('./forecasting').ScenarioChange[]) => import('./forecasting').Simulation
+  'performance.accuracy': () => { tasks: { n: number; medianRatio: number | null; within25: number | null; recent: { id: number; title: string; originalMin: number; latestMin: number | null; actualMin: number; ratio: number }[] }; revisions: number; goals: { goalId: number; name: string; target: string | null; completed: string; firstPredicted: string | null; lastPredicted: string | null; errorDays: number | null }[]; note: string }
+  'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
+  'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
+  'performance.setAvailability': (weeklyHours: number[]) => number[]
   'documents.folders': () => import('./documents').DocFolder[]
   'documents.addFolder': () => import('./documents').DocFolder[] | null
   'documents.removeFolder': (path: string) => void
@@ -494,7 +502,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.overview', 'performance.views', 'performance.view', 'performance.categories', 'performance.addCategory', 'performance.createGoal', 'performance.updateGoal', 'performance.setStatus', 'performance.duplicateGoal',
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
-  'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock',
+  'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
   'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',
   'studio.list', 'studio.get', 'studio.create', 'studio.save', 'studio.versions', 'studio.snapshot', 'studio.restoreVersion', 'studio.duplicate', 'studio.setArchived', 'studio.trash', 'studio.restore', 'studio.purge',

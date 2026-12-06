@@ -13,9 +13,9 @@ import { PerformanceService } from '../../src/main/performance/service'
 import { performanceTools } from '../../src/main/tools/performance'
 import type { CalendarEvent } from '../../src/shared/types'
 
-const G = (p: Partial<Goal> = {}): Goal => ({ id: 1, kind: 'short', name: 'g', description: '', categoryId: null, category: null, startDate: '2026-11-01', targetDate: '2026-12-31', priority: 'medium', status: 'active', progressMode: 'tasks', manualProgress: 0, metric: null, parentId: null, notes: '', tags: [], createdAt: '2026-11-01T00:00:00Z', updatedAt: '', completedAt: null, archivedAt: null, ...p })
-const T = (p: Partial<GoalTask>): GoalTask => ({ id: 1, title: 't', notes: null, priority: 'medium', dueAt: null, completedAt: null, createdAt: '', goalId: 1, milestoneId: null, parentTaskId: null, weight: 1, estimateMin: null, actualMin: 0, recurrence: null, slips: 0, ...p })
-const M = (p: Partial<Milestone>): Milestone => ({ id: 1, goalId: 1, name: 'm', description: '', deadline: null, priority: 'medium', status: 'active', weight: 1, manualProgress: 0, notes: '', sort: 0, createdAt: '', completedAt: null, ...p })
+const G = (p: Partial<Goal> = {}): Goal => ({ id: 1, kind: 'short', name: 'g', description: '', categoryId: null, category: null, startDate: '2026-11-01', targetDate: '2026-12-31', priority: 'medium', status: 'active', progressMode: 'tasks', manualProgress: 0, metric: null, parentId: null, notes: '', tags: [], estimateMin: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '', completedAt: null, archivedAt: null, ...p })
+const T = (p: Partial<GoalTask>): GoalTask => ({ id: 1, title: 't', notes: null, priority: 'medium', dueAt: null, completedAt: null, createdAt: '', goalId: 1, milestoneId: null, parentTaskId: null, weight: 1, estimateMin: null, originalEstimateMin: null, actualMin: 0, recurrence: null, slips: 0, ...p })
+const M = (p: Partial<Milestone>): Milestone => ({ id: 1, goalId: 1, name: 'm', description: '', deadline: null, priority: 'medium', status: 'active', weight: 1, manualProgress: 0, estimateMin: null, notes: '', sort: 0, createdAt: '', completedAt: null, ...p })
 
 describe('engine', () => {
   it('calculates progress by mode, with weights and subtasks, clamped to 0–100', () => {
@@ -42,7 +42,7 @@ describe('engine', () => {
   })
 
   it('measures habit consistency (not just streaks) and counts overlapping time once', () => {
-    const h: Habit = { id: 1, name: 'Run', description: '', frequency: 'daily', target: 1, days: [], startDate: '2026-11-28', endDate: null, goalId: null, reminder: null, pausedAt: null, archivedAt: null, createdAt: '' }
+    const h: Habit = { id: 1, name: 'Run', description: '', frequency: 'daily', target: 1, days: [], startDate: '2026-11-28', endDate: null, goalId: null, reminder: null, minutes: null, pausedAt: null, archivedAt: null, createdAt: '' }
     const done = (d: string) => ({ habitId: 1, date: d, done: true })
     const st = habitStats(h, ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05'].map(done), new Date(2026, 10, 29), new Date(2026, 11, 5))
     expect(st).toMatchObject({ done: 5, expected: 7, streak: 2, bestStreak: 3 })

@@ -36,6 +36,8 @@ export interface Goal {
   parentId: number | null
   notes: string
   tags: string[]
+  /** Estimated total effort (minutes), used when tasks/milestones have no estimates. */
+  estimateMin: number | null
   createdAt: string
   updatedAt: string
   completedAt: string | null
@@ -54,6 +56,8 @@ export interface Milestone {
   weight: number
   /** Manual percentage, used when the milestone has no tasks. */
   manualProgress: number
+  /** Estimated effort (minutes), used when the milestone has no tasks. */
+  estimateMin: number | null
   notes: string
   sort: number
   createdAt: string
@@ -74,6 +78,8 @@ export interface GoalTask {
   parentTaskId: number | null
   weight: number
   estimateMin: number | null
+  /** The first estimate ever given (revisions never overwrite it). */
+  originalEstimateMin: number | null
   /** Logged time on this task (minutes, from time entries). */
   actualMin: number
   recurrence: string | null
@@ -103,6 +109,8 @@ export interface Habit {
   endDate: string | null
   goalId: number | null
   reminder: string | null
+  /** Minutes each check-in takes (reserved from weekly capacity in forecasts). */
+  minutes: number | null
   pausedAt: string | null
   archivedAt: string | null
   createdAt: string
@@ -386,7 +394,7 @@ export function createsCycle(deps: Pick<Dependency, 'fromType' | 'fromId' | 'toT
 
 // ---------------------------------------------------------------- findings (what the coach interprets)
 
-export type FindingKind = 'stalled' | 'at_risk' | 'overdue' | 'progressing' | 'repeated_slips' | 'overload' | 'blocked' | 'habit_drop' | 'schedule_conflict' | 'no_plan' | 'estimate_gap'
+export type FindingKind = 'stalled' | 'at_risk' | 'overdue' | 'progressing' | 'repeated_slips' | 'overload' | 'blocked' | 'habit_drop' | 'schedule_conflict' | 'no_plan' | 'estimate_gap' | 'predicted_late'
 export interface Finding {
   kind: FindingKind
   goalId: number | null
@@ -445,6 +453,8 @@ export interface ReportData {
   achievements: string[]
   previous: { minutes: number; tasksCompleted: number; goalsCompleted: number; habitConsistency: number | null } | null
   priorities: string[]
+  /** Forecasts as of when the report was generated (calculated, not measured). */
+  forecast?: { asOf: string; onTrack: number; behind: number; unknown: number; requiredH: number; capacityH: number; goals: { name: string; target: string | null; predicted: string | null; status: string; probability: number | null }[] }
 }
 
 export interface PerformanceReport {
@@ -468,13 +478,16 @@ export interface PerformanceSettings {
   workHours: { start: number; end: number }
   /** Days with no progress before a goal counts as stalled. */
   stalledDays: number
+  /** Hours you plan to work on goals each weekday (Sunday first): the forecast's capacity. */
+  weeklyHours: number[]
 }
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   notify: { deadlines: true, overdue: true, stalled: true, atRisk: true, habits: true, reports: true, recommendations: false },
   deadlineDays: 3,
   maxPerDay: 3,
   workHours: { start: 9, end: 21 },
-  stalledDays: 10
+  stalledDays: 10,
+  weeklyHours: [3, 2, 2, 2, 2, 2, 3]
 }
 
 /** The dashboard (all calculated in the main process). */
@@ -493,6 +506,7 @@ export interface PerformanceOverview {
   priorities: { taskId: number | null; title: string; goal: string; goalId: number; why: string; score: number }[]
   goals: GoalView[]
   timer: TimeEntry | null
+  forecast: import('./forecasting').ServedForecast
 }
 export interface GoalInput {
   name: string
@@ -507,5 +521,6 @@ export interface GoalInput {
   parentId?: number | null
   notes?: string
   tags?: string[]
+  estimateMin?: number | null
 }
-export type GoalPatch = Partial<{ name: string; description: string; kind: GoalKind; category: string | number | null; startDate: string | null; targetDate: string | null; priority: Priority; progressMode: ProgressMode; manualProgress: number; metric: { start: number; target: number; current: number; unit: string } | null; parentId: number | null; notes: string; tags: string[] }>
+export type GoalPatch = Partial<{ estimateMin: number | null; name: string; description: string; kind: GoalKind; category: string | number | null; startDate: string | null; targetDate: string | null; priority: Priority; progressMode: ProgressMode; manualProgress: number; metric: { start: number; target: number; current: number; unit: string } | null; parentId: number | null; notes: string; tags: string[] }>

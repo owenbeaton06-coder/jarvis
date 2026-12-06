@@ -44,6 +44,7 @@ import {
   type TimeEntry
 } from '@shared/performance'
 import type { Repos } from '../db'
+import { computeForecast, meaningfulChange, MIN_TRACKED_DAYS, simulate, type EstimationHistory, type FcGoal, type ForecastInput, type ForecastStatus, type ScenarioChange, type ServedForecast, type ServedGoalForecast, type Simulation } from '@shared/forecasting'
 
 export interface PerfDeps {
   repos: Repos
@@ -62,7 +63,7 @@ export interface PerfDeps {
   now?: () => Date
 }
 
-type GRow = { id: number; kind: 'long' | 'short'; name: string; description: string; category_id: number | null; cat: string | null; start_date: string | null; target_date: string | null; priority: Priority; status: GoalStatus; progress_mode: ProgressMode; manual_progress: number; metric_start: number | null; metric_target: number | null; metric_current: number | null; metric_unit: string | null; parent_id: number | null; notes: string; tags: string; created_at: string; updated_at: string; completed_at: string | null; archived_at: string | null }
+type GRow = { id: number; kind: 'long' | 'short'; name: string; description: string; category_id: number | null; cat: string | null; start_date: string | null; target_date: string | null; priority: Priority; status: GoalStatus; progress_mode: ProgressMode; manual_progress: number; metric_start: number | null; metric_target: number | null; metric_current: number | null; metric_unit: string | null; parent_id: number | null; notes: string; tags: string; created_at: string; updated_at: string; completed_at: string | null; archived_at: string | null; estimate_min: number | null }
 
 const MAX_TEXT = 4000
 const s = (v: unknown, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -70,6 +71,13 @@ const date = (v: unknown): string | null => {
   if (v === null || v === undefined || v === '') return null
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(v) || Number.isNaN(Date.parse(v.slice(0, 10)))) throw new Error(`“${String(v)}” is not a date (use YYYY-MM-DD).`)
   return v.slice(0, 10)
+}
+
+const minutesOrNull = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Math.round(Number(v))
+  if (!Number.isFinite(n) || n < 0) throw new Error('An estimate must be a number of minutes.')
+  return n > 0 ? Math.min(n, 1_000_000) : null
 }
 
 export class PerformanceService {
@@ -142,6 +150,7 @@ export class PerformanceService {
       parentId: r.parent_id,
       notes: r.notes,
       tags: JSON.parse(r.tags),
+      estimateMin: r.estimate_min,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       completedAt: r.completed_at,
@@ -157,7 +166,7 @@ export class PerformanceService {
     return (this.db.prepare(`SELECT g.*, c.name AS cat FROM goals g LEFT JOIN perf_categories c ON c.id = g.category_id ${o.includeArchived ? '' : "WHERE g.status != 'archived'"} ORDER BY CASE g.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, g.target_date IS NULL, g.target_date, g.id`).all() as GRow[]).map((r) => this.toGoal(r))
   }
 
-  createGoal(i: { name: string; description?: string; kind?: 'long' | 'short'; category?: string | number | null; startDate?: string | null; targetDate?: string | null; priority?: Priority; progressMode?: ProgressMode; metric?: { start?: number; target: number; current?: number; unit?: string } | null; parentId?: number | null; notes?: string; tags?: string[] }): Goal {
+  createGoal(i: { name: string; description?: string; kind?: 'long' | 'short'; category?: string | number | null; startDate?: string | null; targetDate?: string | null; priority?: Priority; progressMode?: ProgressMode; metric?: { start?: number; target: number; current?: number; unit?: string } | null; parentId?: number | null; notes?: string; tags?: string[]; estimateMin?: number | null }): Goal {
     const name = s(i.name, 200)
     if (!name) throw new Error('A goal needs a name.')
     const start = date(i.startDate) ?? ymd(this.clock())
@@ -172,6 +181,8 @@ export class PerformanceService {
         .prepare('INSERT INTO goals (kind, name, description, category_id, start_date, target_date, priority, status, progress_mode, manual_progress, metric_start, metric_target, metric_current, metric_unit, parent_id, notes, tags, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(i.kind ?? classifyKind(start, target), name, s(i.description, MAX_TEXT), this.categoryId(i.category), start, target, priority, start > ymd(this.clock()) ? 'not_started' : 'active', mode, i.metric ? i.metric.start ?? 0 : null, i.metric?.target ?? null, i.metric ? i.metric.current ?? i.metric.start ?? 0 : null, i.metric?.unit ?? null, i.parentId ?? null, s(i.notes, MAX_TEXT), JSON.stringify((i.tags ?? []).map((x) => s(x, 40)).filter(Boolean)), t, t).lastInsertRowid
     )
+    const est = minutesOrNull(i.estimateMin)
+    if (est) (this.db.prepare('UPDATE goals SET estimate_min = ? WHERE id = ?').run(est, id), this.recordEstimate('goal', id, est))
     this.audit('created', 'goal', id, { name })
     this.snapshot(id, 'created')
     this.changed()
@@ -179,7 +190,7 @@ export class PerformanceService {
   }
 
   /** Edits from the user. Manual progress is only ever changed here (by the user), never recalculated over. */
-  updateGoal(id: number, p: Partial<{ name: string; description: string; kind: 'long' | 'short'; category: string | number | null; startDate: string | null; targetDate: string | null; priority: Priority; progressMode: ProgressMode; manualProgress: number; metric: { start: number; target: number; current: number; unit: string } | null; parentId: number | null; notes: string; tags: string[] }>, by: 'user' | 'jarvis-approved' = 'user'): Goal {
+  updateGoal(id: number, p: Partial<{ estimateMin: number | null; name: string; description: string; kind: 'long' | 'short'; category: string | number | null; startDate: string | null; targetDate: string | null; priority: Priority; progressMode: ProgressMode; manualProgress: number; metric: { start: number; target: number; current: number; unit: string } | null; parentId: number | null; notes: string; tags: string[] }>, by: 'user' | 'jarvis-approved' = 'user'): Goal {
     const g = this.goal(id)
     const set: Record<string, unknown> = {}
     if (p.name !== undefined) set.name = s(p.name, 200) || g.name
@@ -209,6 +220,10 @@ export class PerformanceService {
     }
     if (p.notes !== undefined) set.notes = s(p.notes, MAX_TEXT)
     if (p.tags) set.tags = JSON.stringify(p.tags.map((x) => s(x, 40)).filter(Boolean))
+    if (p.estimateMin !== undefined) {
+      set.estimate_min = minutesOrNull(p.estimateMin)
+      this.recordEstimate('goal', id, set.estimate_min as number | null, g.estimateMin)
+    }
     const keys = Object.keys(set)
     if (!keys.length) return g
     this.db.prepare(`UPDATE goals SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => set[k]), this.clock().toISOString(), id)
@@ -242,26 +257,28 @@ export class PerformanceService {
   // ---------------------------------------------------------------- milestones
 
   milestones(goalId?: number): Milestone[] {
-    const rows = (goalId ? this.db.prepare('SELECT * FROM goal_milestones WHERE goal_id = ? ORDER BY sort, id').all(goalId) : this.db.prepare('SELECT * FROM goal_milestones ORDER BY goal_id, sort, id').all()) as { id: number; goal_id: number; name: string; description: string; deadline: string | null; priority: Priority; status: Milestone['status']; weight: number; manual_progress: number; notes: string; sort: number; created_at: string; completed_at: string | null }[]
-    return rows.map((r) => ({ id: r.id, goalId: r.goal_id, name: r.name, description: r.description, deadline: r.deadline, priority: r.priority, status: r.status, weight: r.weight, manualProgress: r.manual_progress, notes: r.notes, sort: r.sort, createdAt: r.created_at, completedAt: r.completed_at }))
+    const rows = (goalId ? this.db.prepare('SELECT * FROM goal_milestones WHERE goal_id = ? ORDER BY sort, id').all(goalId) : this.db.prepare('SELECT * FROM goal_milestones ORDER BY goal_id, sort, id').all()) as { id: number; goal_id: number; name: string; description: string; deadline: string | null; priority: Priority; status: Milestone['status']; weight: number; manual_progress: number; notes: string; sort: number; created_at: string; completed_at: string | null; estimate_min: number | null }[]
+    return rows.map((r) => ({ id: r.id, goalId: r.goal_id, name: r.name, description: r.description, deadline: r.deadline, priority: r.priority, status: r.status, weight: r.weight, manualProgress: r.manual_progress, estimateMin: r.estimate_min, notes: r.notes, sort: r.sort, createdAt: r.created_at, completedAt: r.completed_at }))
   }
   milestone(id: number): Milestone {
     const m = this.milestones().find((x) => x.id === id)
     if (!m) throw new Error(`There is no milestone #${id}.`)
     return m
   }
-  addMilestone(goalId: number, i: { name: string; description?: string; deadline?: string | null; priority?: Priority; weight?: number; notes?: string }): Milestone {
+  addMilestone(goalId: number, i: { name: string; description?: string; deadline?: string | null; priority?: Priority; weight?: number; notes?: string; estimateMin?: number | null }): Milestone {
     this.goal(goalId)
     const name = s(i.name, 200)
     if (!name) throw new Error('A milestone needs a name.')
     const sort = ((this.db.prepare('SELECT max(sort) AS m FROM goal_milestones WHERE goal_id = ?').get(goalId) as { m: number | null }).m ?? 0) + 1
     const id = Number(this.db.prepare('INSERT INTO goal_milestones (goal_id, name, description, deadline, priority, status, weight, manual_progress, notes, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)').run(goalId, name, s(i.description, MAX_TEXT), date(i.deadline), i.priority ?? 'medium', 'not_started', Math.max(0.1, Math.min(100, i.weight ?? 1)), s(i.notes, MAX_TEXT), sort, this.clock().toISOString()).lastInsertRowid)
+    const est = minutesOrNull(i.estimateMin)
+    if (est) (this.db.prepare('UPDATE goal_milestones SET estimate_min = ? WHERE id = ?').run(est, id), this.recordEstimate('milestone', id, est))
     this.audit('created', 'milestone', id, { goalId, name })
     this.snapshot(goalId, 'milestone added')
     this.changed()
     return this.milestone(id)
   }
-  updateMilestone(id: number, p: Partial<{ name: string; description: string; deadline: string | null; priority: Priority; status: Milestone['status']; weight: number; manualProgress: number; notes: string; sort: number }>, by: 'user' | 'jarvis-approved' = 'user'): Milestone {
+  updateMilestone(id: number, p: Partial<{ estimateMin: number | null; name: string; description: string; deadline: string | null; priority: Priority; status: Milestone['status']; weight: number; manualProgress: number; notes: string; sort: number }>, by: 'user' | 'jarvis-approved' = 'user'): Milestone {
     const m = this.milestone(id)
     const set: Record<string, unknown> = {}
     if (p.name !== undefined) set.name = s(p.name, 200) || m.name
@@ -276,6 +293,10 @@ export class PerformanceService {
     if (p.manualProgress !== undefined) set.manual_progress = clamp(p.manualProgress)
     if (p.notes !== undefined) set.notes = s(p.notes, MAX_TEXT)
     if (p.sort !== undefined) set.sort = p.sort
+    if (p.estimateMin !== undefined) {
+      set.estimate_min = minutesOrNull(p.estimateMin)
+      this.recordEstimate('milestone', id, set.estimate_min as number | null, m.estimateMin)
+    }
     const keys = Object.keys(set)
     if (!keys.length) return m
     this.db.prepare(`UPDATE goal_milestones SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => set[k]), id)
@@ -301,11 +322,12 @@ export class PerformanceService {
     const rows = this.db
       .prepare(
         `SELECT t.id, t.title, t.notes, t.priority, t.due_at, t.completed_at, t.created_at, l.goal_id, l.milestone_id, l.parent_task_id, l.weight, l.estimate_min, l.recurrence, l.slips,
+           (SELECT minutes FROM perf_estimates pe WHERE pe.entity = 'task' AND pe.entity_id = t.id ORDER BY pe.id LIMIT 1) AS orig_est,
            (SELECT coalesce(sum(minutes), 0) FROM time_entries e WHERE e.task_id = t.id) AS actual
          FROM perf_task_links l JOIN tasks t ON t.id = l.task_id ${goalId ? 'WHERE l.goal_id = ?' : ''} ORDER BY t.completed_at IS NOT NULL, t.due_at IS NULL, t.due_at, t.id`
       )
-      .all(...(goalId ? [goalId] : [])) as { id: number; title: string; notes: string | null; priority: Priority; due_at: string | null; completed_at: string | null; created_at: string; goal_id: number | null; milestone_id: number | null; parent_task_id: number | null; weight: number; estimate_min: number | null; recurrence: string | null; slips: number; actual: number }[]
-    return rows.map((r) => ({ id: r.id, title: r.title, notes: r.notes, priority: r.priority, dueAt: r.due_at, completedAt: r.completed_at, createdAt: r.created_at, goalId: r.goal_id, milestoneId: r.milestone_id, parentTaskId: r.parent_task_id, weight: r.weight, estimateMin: r.estimate_min, actualMin: r.actual, recurrence: r.recurrence, slips: r.slips }))
+      .all(...(goalId ? [goalId] : [])) as { id: number; title: string; notes: string | null; priority: Priority; due_at: string | null; completed_at: string | null; created_at: string; goal_id: number | null; milestone_id: number | null; parent_task_id: number | null; weight: number; estimate_min: number | null; recurrence: string | null; slips: number; actual: number; orig_est: number | null }[]
+    return rows.map((r) => ({ originalEstimateMin: r.orig_est ?? r.estimate_min, id: r.id, title: r.title, notes: r.notes, priority: r.priority, dueAt: r.due_at, completedAt: r.completed_at, createdAt: r.created_at, goalId: r.goal_id, milestoneId: r.milestone_id, parentTaskId: r.parent_task_id, weight: r.weight, estimateMin: r.estimate_min, actualMin: r.actual, recurrence: r.recurrence, slips: r.slips }))
   }
 
   /** Creates a real JARVIS task (it appears in Tasks everywhere) and links it to the goal. */
@@ -318,6 +340,7 @@ export class PerformanceService {
     if (dup) throw new Error(`A very similar open task already exists: “${dup.title}” (#${dup.id}). Link that one instead, or change the title.`)
     const t = this.d.repos.tasks.add({ title, notes: i.notes ?? null, priority: i.priority ?? 'medium', dueAt: i.dueAt ?? null, list: g.name.slice(0, 60) })
     this.db.prepare('INSERT INTO perf_task_links (task_id, goal_id, milestone_id, parent_task_id, weight, estimate_min, recurrence, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(t.id, i.goalId, i.milestoneId ?? null, i.parentTaskId ?? null, Math.max(0.1, Math.min(100, i.weight ?? 1)), i.estimateMin ?? null, i.recurrence ?? null, this.clock().toISOString())
+    this.recordEstimate('task', t.id, minutesOrNull(i.estimateMin))
     this.audit('created', 'task', t.id, { goalId: i.goalId, title })
     this.snapshot(i.goalId, 'task added')
     this.d.emit({ type: 'data-changed', entity: 'tasks' })
@@ -332,6 +355,7 @@ export class PerformanceService {
     this.db
       .prepare('INSERT INTO perf_task_links (task_id, goal_id, milestone_id, parent_task_id, weight, estimate_min, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET goal_id = excluded.goal_id, milestone_id = excluded.milestone_id, parent_task_id = coalesce(excluded.parent_task_id, perf_task_links.parent_task_id), weight = coalesce(?, perf_task_links.weight), estimate_min = coalesce(excluded.estimate_min, perf_task_links.estimate_min)')
       .run(taskId, goalId, o.milestoneId ?? null, o.parentTaskId ?? null, o.weight ?? 1, o.estimateMin ?? null, this.clock().toISOString(), o.weight ?? null)
+    if (o.estimateMin) this.recordEstimate('task', taskId, minutesOrNull(o.estimateMin))
     this.audit(prev ? 'moved' : 'linked', 'task', taskId, { from: prev?.goal_id ?? null, to: goalId })
     if (prev?.goal_id && prev.goal_id !== goalId) this.snapshot(prev.goal_id, 'task moved away')
     this.snapshot(goalId, 'task linked')
@@ -353,7 +377,11 @@ export class PerformanceService {
     if (p.completed !== undefined) this.d.repos.tasks.setCompleted(taskId, p.completed)
     const link: Record<string, unknown> = {}
     if (p.weight !== undefined) link.weight = Math.max(0.1, Math.min(100, p.weight))
-    if (p.estimateMin !== undefined) link.estimate_min = p.estimateMin
+    if (p.estimateMin !== undefined) {
+      link.estimate_min = minutesOrNull(p.estimateMin)
+      const cur = this.db.prepare('SELECT estimate_min FROM perf_task_links WHERE task_id = ?').get(taskId) as { estimate_min: number | null } | undefined
+      this.recordEstimate('task', taskId, link.estimate_min as number | null, cur?.estimate_min ?? null)
+    }
     if (p.milestoneId !== undefined) link.milestone_id = p.milestoneId
     const keys = Object.keys(link)
     if (keys.length) this.db.prepare(`UPDATE perf_task_links SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE task_id = ?`).run(...keys.map((k) => link[k]), taskId)
@@ -373,6 +401,27 @@ export class PerformanceService {
       if (norm(t.title) === n) return { id: t.id, title: t.title }
     }
     return null
+  }
+
+  // ---------------------------------------------------------------- estimates (history is never overwritten)
+
+  /** Records an estimate; the first is the original, later ones are revisions. `current` backfills an
+   *  estimate that existed before history was kept, so it stays the original. */
+  private recordEstimate(entity: 'goal' | 'milestone' | 'task', id: number, minutes: number | null, current: number | null = null): void {
+    const last = this.db.prepare('SELECT minutes FROM perf_estimates WHERE entity = ? AND entity_id = ? ORDER BY id DESC LIMIT 1').get(entity, id) as { minutes: number } | undefined
+    const ins = this.db.prepare('INSERT INTO perf_estimates (entity, entity_id, minutes, kind, at) VALUES (?, ?, ?, ?, ?)')
+    if (!last && current) ins.run(entity, id, current, 'original', this.clock().toISOString())
+    if (!minutes) return
+    const prev = last?.minutes ?? current ?? null
+    if (prev === minutes) return
+    ins.run(entity, id, minutes, prev === null ? 'original' : 'revised', this.clock().toISOString())
+  }
+  estimateHistory(entity: 'goal' | 'milestone' | 'task', id: number): { minutes: number; kind: 'original' | 'revised'; at: string }[] {
+    return this.db.prepare('SELECT minutes, kind, at FROM perf_estimates WHERE entity = ? AND entity_id = ? ORDER BY id').all(entity, id) as { minutes: number; kind: 'original' | 'revised'; at: string }[]
+  }
+  private originals(entity: 'goal' | 'milestone'): Map<number, number> {
+    const rows = this.db.prepare('SELECT entity_id, minutes FROM perf_estimates WHERE id IN (SELECT min(id) FROM perf_estimates WHERE entity = ? GROUP BY entity_id)').all(entity) as { entity_id: number; minutes: number }[]
+    return new Map(rows.map((r) => [r.entity_id, r.minutes]))
   }
 
   // ---------------------------------------------------------------- dependencies
@@ -457,9 +506,9 @@ export class PerformanceService {
   // ---------------------------------------------------------------- habits
 
   habits(o: { includeArchived?: boolean } = {}): Habit[] {
-    return (this.db.prepare(`SELECT * FROM habits ${o.includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY id`).all() as { id: number; name: string; description: string; frequency: Habit['frequency']; target: number; days: string; start_date: string; end_date: string | null; goal_id: number | null; reminder: string | null; paused_at: string | null; archived_at: string | null; created_at: string }[]).map((r) => ({ id: r.id, name: r.name, description: r.description, frequency: r.frequency, target: r.target, days: JSON.parse(r.days), startDate: r.start_date, endDate: r.end_date, goalId: r.goal_id, reminder: r.reminder, pausedAt: r.paused_at, archivedAt: r.archived_at, createdAt: r.created_at }))
+    return (this.db.prepare(`SELECT * FROM habits ${o.includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY id`).all() as { id: number; name: string; description: string; frequency: Habit['frequency']; target: number; days: string; start_date: string; end_date: string | null; goal_id: number | null; reminder: string | null; paused_at: string | null; archived_at: string | null; created_at: string; minutes: number | null }[]).map((r) => ({ minutes: r.minutes, id: r.id, name: r.name, description: r.description, frequency: r.frequency, target: r.target, days: JSON.parse(r.days), startDate: r.start_date, endDate: r.end_date, goalId: r.goal_id, reminder: r.reminder, pausedAt: r.paused_at, archivedAt: r.archived_at, createdAt: r.created_at }))
   }
-  addHabit(i: { name: string; description?: string; frequency?: Habit['frequency']; target?: number; days?: number[]; startDate?: string | null; endDate?: string | null; goalId?: number | null; reminder?: string | null }): Habit {
+  addHabit(i: { name: string; description?: string; frequency?: Habit['frequency']; target?: number; days?: number[]; startDate?: string | null; endDate?: string | null; goalId?: number | null; reminder?: string | null; minutes?: number | null }): Habit {
     const name = s(i.name, 120)
     if (!name) throw new Error('A habit needs a name.')
     if (i.goalId) this.goal(i.goalId)
@@ -468,6 +517,8 @@ export class PerformanceService {
     if (freq === 'weekdays' && !days.length) throw new Error('Choose at least one day of the week.')
     if (i.reminder && !/^\d{2}:\d{2}$/.test(i.reminder)) throw new Error('Reminder time must look like 07:30.')
     const id = Number(this.db.prepare('INSERT INTO habits (name, description, frequency, target, days, start_date, end_date, goal_id, reminder, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(name, s(i.description, 1000), freq, Math.max(1, Math.min(7, i.target ?? (freq === 'weekly' ? 3 : 1))), JSON.stringify(days), date(i.startDate) ?? ymd(this.clock()), date(i.endDate), i.goalId ?? null, i.reminder ?? null, this.clock().toISOString()).lastInsertRowid)
+    const hm = minutesOrNull(i.minutes)
+    if (hm) this.db.prepare('UPDATE habits SET minutes = ? WHERE id = ?').run(hm, id)
     this.changed()
     return this.habits().find((h) => h.id === id)!
   }
@@ -642,8 +693,10 @@ export class PerformanceService {
       ...hr.filter((h) => h.stats.streak >= 7).map((h) => ({ at: this.clock().toISOString(), text: `${h.stats.streak}-day streak: ${h.habit.name}` }))
     ].sort((a, b) => b.at.localeCompare(a.at))
     const priorities = this.todayPriorities()
+    const forecast = this.forecastNow()
+    const late = new Set(forecast.goals.filter((x) => x.status === 'behind').map((x) => x.goalId))
     return {
-      counts: { active: live.length, completed: views.filter((g) => g.status === 'completed').length, atRisk: live.filter((g) => g.risk.level === 'at_risk' || g.risk.level === 'overdue' || g.status === 'at_risk').length, total: views.length },
+      counts: { active: live.length, completed: views.filter((g) => g.status === 'completed').length, atRisk: live.filter((g) => g.risk.level === 'at_risk' || g.risk.level === 'overdue' || g.status === 'at_risk' || late.has(g.id)).length, total: views.length },
       overallProgress: live.length ? Math.round((live.reduce((t, g) => t + g.progress * PRI_W[g.priority], 0) / live.reduce((t, g) => t + PRI_W[g.priority], 0)) * 10) / 10 : null,
       weeklyCompletion: rate(weekAgo, today),
       monthlyCompletion: rate(monthAgo, today),
@@ -656,7 +709,8 @@ export class PerformanceService {
       trend: this.trend(from, to),
       priorities,
       goals: views,
-      timer: this.runningTimer()
+      timer: this.runningTimer(),
+      forecast
     }
   }
   /** Daily average progress across active goals (from history), for the trend chart. */
@@ -756,6 +810,25 @@ export class PerformanceService {
     } catch {
       /* calendar not connected or not permitted: no conflict analysis (stated in the coach) */
     }
+    // Forecasts (calculated by the deterministic engine): predicted late goals and weekly overload.
+    try {
+      const fc = await this.forecasts()
+      for (const f of fc.goals.filter((x) => x.method === 'effort' && x.status === 'behind' && x.target)) {
+        out.push({
+          kind: 'predicted_late',
+          goalId: f.goalId,
+          facts: [
+            `Forecast (calculated): “${f.name}” is predicted to finish ${f.predicted ?? 'beyond the 3-year horizon'}${f.diffDays !== null ? `, ${f.diffDays} day(s) after its target ${f.target}` : ` (target ${f.target})`}.`,
+            `Remaining effort ${Math.round(((f.effort.remainingMin ?? 0) / 60) * 10) / 10} h; needs ${f.requiredWeeklyH} h/week, the schedule gives it ${f.allocatedWeeklyH} h/week.`,
+            ...(f.probability !== null ? [`Deadline probability ${Math.round(f.probability * 100)}% (confidence ${f.confidence}).`] : [])
+          ],
+          severity: 3
+        })
+      }
+      if (fc.workload.overloaded) out.push({ kind: 'overload', goalId: null, facts: [`Forecast workload (calculated): deadlines need ${fc.workload.requiredH} h this week; ${fc.workload.capacityH} h are available after calendar commitments and habits.`, ...fc.workload.perGoal.filter((g) => g.requiredWeeklyH).slice(0, 5).map((g) => `“${g.name}” (${g.priority}): needs ${g.requiredWeeklyH} h/week.`)], severity: 3 })
+    } catch (e) {
+      this.d.log('performance: forecast unavailable for findings', e)
+    }
     for (const h of this.habitReport(new Date(today.getTime() - 27 * DAY), today)) {
       if (h.habit.pausedAt || h.habit.archivedAt) continue
       const recent = this.habitReport(new Date(today.getTime() - 6 * DAY), today).find((x) => x.habit.id === h.habit.id)!
@@ -785,7 +858,7 @@ export class PerformanceService {
         const past = this.recommendations('all').slice(0, 10).map((r) => `${r.title} → ${r.status}`)
         const txt = await this.d.complete({
           system: 'You are the Performance Coach inside J.A.R.V.I.S. You interpret measured findings about the user’s goals and suggest concrete improvements. Use ONLY the facts given; never invent numbers, dates or reasons. When a reason is a guess, set basis "hypothesis" and say so in "why". Be direct and specific. Reply with JSON only.',
-          prompt: `Today: ${ymd(this.clock())}.\nGoals:\n${views.map((g) => `#${g.id} ${g.name} [${g.kind}, ${g.category ?? 'no category'}, ${g.priority}, ${g.status}] ${g.progress}% (${g.progressSource}); target ${g.targetDate ?? 'none'}; ${g.forecast.note}`).join('\n')}\n\nMeasured findings:\n${findings.map((f, i) => `F${i} [${f.kind}${f.goalId ? ` goal #${f.goalId}` : ''}] ${f.facts.join(' ')}`).join('\n')}\n\nPrevious recommendations and what the user decided: ${past.join('; ') || 'none'}.\n\nReturn up to 6 recommendations, most important first: [{"title": short, "goalId": number|null, "observed": what the data shows (cite F-numbers), "why": why it matters, "data": ["exact facts from the findings"], "action": the suggested action, "benefit": expected benefit, "confidence": "high"|"medium"|"low", "basis": "measured"|"estimate"|"hypothesis", "change": null or one of {"type":"deadline","goalId":n,"after":"YYYY-MM-DD"} | {"type":"priority","goalId":n,"after":"low|medium|high|critical"} | {"type":"status","goalId":n,"after":"paused|active"} | {"type":"split","goalId":n,"children":[{"name":"...","targetDate":"YYYY-MM-DD"|null}]}}]. Only propose a change when the findings clearly support it.`,
+          prompt: `Today: ${ymd(this.clock())}.\nGoals:\n${views.map((g) => `#${g.id} ${g.name} [${g.kind}, ${g.category ?? 'no category'}, ${g.priority}, ${g.status}] ${g.progress}% (${g.progressSource}); target ${g.targetDate ?? 'none'}; ${g.forecast.note}`).join('\n')}\n\nForecasts (calculated deterministically; quote, do not recompute):\n${this.forecastNow().goals.filter((f) => f.method !== 'done').map((f) => `#${f.goalId}: predicted ${f.predicted ?? 'none'} (${f.status}); needs ${f.requiredWeeklyH ?? '?'} h/week, gets ${f.allocatedWeeklyH ?? '?'} h/week; probability ${f.probability === null ? `not shown (${f.probabilityNote})` : `${Math.round(f.probability * 100)}% (${f.confidence} confidence)`}`).join('\n')}\n\nMeasured findings:\n${findings.map((f, i) => `F${i} [${f.kind}${f.goalId ? ` goal #${f.goalId}` : ''}] ${f.facts.join(' ')}`).join('\n')}\n\nPrevious recommendations and what the user decided: ${past.join('; ') || 'none'}.\n\nReturn up to 6 recommendations, most important first: [{"title": short, "goalId": number|null, "observed": what the data shows (cite F-numbers), "why": why it matters, "data": ["exact facts from the findings"], "action": the suggested action, "benefit": expected benefit, "confidence": "high"|"medium"|"low", "basis": "measured"|"estimate"|"hypothesis", "change": null or one of {"type":"deadline","goalId":n,"after":"YYYY-MM-DD"} | {"type":"priority","goalId":n,"after":"low|medium|high|critical"} | {"type":"status","goalId":n,"after":"paused|active"} | {"type":"split","goalId":n,"children":[{"name":"...","targetDate":"YYYY-MM-DD"|null}]}}]. Only propose a change when the findings clearly support it.`,
           maxTokens: 2500
         })
         const m = txt.match(/\[[\s\S]*\]/)
@@ -849,6 +922,10 @@ export class PerformanceService {
         switch (f.kind) {
           case 'overdue':
             return { ...base, title: `Reset the target for “${name(f.goalId)}”`, why: 'A passed deadline no longer guides the work.', action: 'Choose a new realistic target date, or mark the goal complete/paused.', benefit: 'An honest plan you can track against.', change: g ? { type: 'deadline' as const, goalId: g.id, before: g.targetDate, after: g.forecast.projected ?? ymd(new Date(this.clock().getTime() + 14 * DAY)) } : null }
+          case 'predicted_late': {
+            const fc = this.forecastNow().goals.find((x) => x.goalId === f.goalId)
+            return { ...base, basis: 'estimate' as const, title: `“${name(f.goalId)}” is forecast to finish late`, why: 'The remaining estimated work does not fit the hours available before the target.', action: fc?.predicted ? `Move the target to the forecast date (${fc.predicted}), or give it about ${fc.requiredWeeklyH} h/week (now ${fc.allocatedWeeklyH} h/week) by adding hours or pausing something less important.` : 'Add hours, reduce scope, or move the target.', benefit: 'A deadline the plan can actually meet.', change: g && fc?.predicted && g.targetDate && fc.predicted > g.targetDate ? { type: 'deadline' as const, goalId: g.id, before: g.targetDate, after: fc.predicted } : null }
+          }
           case 'at_risk':
             return { ...base, title: `Protect “${name(f.goalId)}”`, why: 'At the current pace it may miss its target.', action: 'Schedule focused time for its next task this week, or move the target date.', benefit: 'Keeps the deadline achievable.', change: null }
           case 'stalled':
@@ -1054,7 +1131,16 @@ export class PerformanceService {
     const atRisk = all.filter((g) => g.risk.level === 'at_risk' || g.risk.level === 'overdue').map((g) => ({ id: g.id, name: g.name, reasons: g.risk.reasons }))
     const slipped = tasks.filter((t) => !t.completedAt && t.dueAt && new Date(t.dueAt) <= end)
     const bottleneck = atRisk[0] ? `“${atRisk[0].name}”: ${atRisk[0].reasons[0] ?? 'at risk'}` : slipped.length ? `${slipped.length} task(s) still open past their due date` : stalled[0] ? `No progress on “${stalled[0].name}” this period` : null
+    let forecastSummary: ReportData['forecast']
+    try {
+      const fc = this.forecastNow()
+      const live = fc.goals.filter((x) => x.method !== 'done' && x.method !== 'paused')
+      forecastSummary = { asOf: fc.today, onTrack: live.filter((x) => x.status === 'on_track' || x.status === 'ahead').length, behind: live.filter((x) => x.status === 'behind').length, unknown: live.filter((x) => x.status === 'unknown' || x.status === 'no_deadline').length, requiredH: fc.workload.requiredH, capacityH: fc.workload.capacityH, goals: live.map((x) => ({ name: x.name, target: x.target, predicted: x.predicted, status: x.status, probability: x.probability })) }
+    } catch {
+      forecastSummary = undefined
+    }
     return {
+      forecast: forecastSummary,
       kind,
       periodStart: ymd(from),
       periodEnd: ymd(to),
@@ -1094,6 +1180,230 @@ export class PerformanceService {
     return page.url
   }
 
+  // ---------------------------------------------------------------- predictive forecasting
+  // All numbers come from the deterministic engine in shared/forecasting.ts. This section only gathers
+  // its inputs from records (estimates, logged time, history, calendar, availability), publishes
+  // forecasts when they change meaningfully, and asks the AI to *explain* (never to calculate).
+
+  private calCache: { busy: Record<string, number>; until: string | null; at: number } = { busy: {}, until: null, at: 0 }
+
+  /** Calendar commitments inside the work window for the next 14 days (overlaps merged). */
+  async refreshCalendar(): Promise<void> {
+    const st = this.settings()
+    if (!this.d.calendar) {
+      this.calCache = { busy: {}, until: null, at: Date.now() }
+      return
+    }
+    try {
+      const t0 = parseYmd(ymd(this.clock()))
+      const end = new Date(t0.getTime() + 14 * DAY)
+      const evs = (await this.d.calendar().events(t0, end)).filter((e) => !e.allDay)
+      const busy: Record<string, number> = {}
+      for (let d = t0; d < end; d = new Date(d.getTime() + DAY)) {
+        const ws = new Date(d)
+        ws.setHours(st.workHours.start, 0, 0, 0)
+        const we = new Date(d)
+        we.setHours(st.workHours.end, 0, 0, 0)
+        const spans = evs
+          .map((e) => [Math.max(ws.getTime(), new Date(e.start).getTime()), Math.min(we.getTime(), new Date(e.end).getTime())] as const)
+          .filter(([a, b]) => b > a)
+          .sort((x, y) => x[0] - y[0])
+        let total = 0
+        let cur: [number, number] | null = null
+        for (const [a, b] of spans) {
+          if (cur && a <= cur[1]) cur[1] = Math.max(cur[1], b)
+          else {
+            if (cur) total += cur[1] - cur[0]
+            cur = [a, b]
+          }
+        }
+        if (cur) total += cur[1] - cur[0]
+        if (total > 0) busy[ymd(d)] = Math.round((total / 3600e3) * 100) / 100
+      }
+      this.calCache = { busy, until: ymd(new Date(end.getTime() - DAY)), at: Date.now() }
+    } catch (e) {
+      this.d.log('performance: calendar unavailable for forecasting', e)
+      this.calCache = { busy: {}, until: null, at: Date.now() }
+    }
+  }
+
+  /** Everything the forecast is calculated from (also shown in the UI, so each prediction is reproducible). */
+  forecastInput(): ForecastInput {
+    const st = this.settings()
+    const now = this.clock()
+    const today = ymd(now)
+    const goals = this.goals()
+    const deps = this.dependencies()
+    const tasks = this.tasksOf()
+    const ms = this.milestones()
+    const gOrig = this.originals('goal')
+    const mOrig = this.originals('milestone')
+    const hist = this.db.prepare('SELECT goal_id, at, progress, source FROM goal_progress_history ORDER BY id').all() as { goal_id: number; at: string; progress: number; source: string }[]
+    const goalOf = (t: NodeType, id: number): number | null => (t === 'goal' ? id : t === 'milestone' ? ms.find((m) => m.id === id)?.goalId ?? null : tasks.find((x) => x.id === id)?.goalId ?? null)
+    const fcGoals: FcGoal[] = goals.map((g) => {
+      const gm = ms.filter((m) => m.goalId === g.id)
+      const gt = tasks.filter((t) => t.goalId === g.id)
+      const own = (t: NodeType, id: number) => goalOf(t, id) === g.id
+      const waitsFor = deps
+        .filter((d) => own(d.fromType, d.fromId) && !own(d.toType, d.toId))
+        .map((d) => ({ n: this.node(d.toType, d.toId), goalId: goalOf(d.toType, d.toId) }))
+        .filter((x) => x.n && !x.n.done)
+        .map((x) => ({ goalId: x.goalId, name: x.n!.name }))
+      return {
+        id: g.id,
+        name: g.name,
+        priority: g.priority,
+        status: g.status,
+        startDate: g.startDate,
+        targetDate: g.targetDate,
+        progress: goalProgress(g, gm, gt).progress,
+        estimateMin: g.estimateMin,
+        originalEstimateMin: gOrig.get(g.id) ?? g.estimateMin,
+        actualMin: totalMinutes(this.timeEntries({ goalId: g.id }), now),
+        milestones: gm.map((m) => ({ id: m.id, name: m.name, estimateMin: m.estimateMin, originalEstimateMin: mOrig.get(m.id) ?? m.estimateMin, done: m.status === 'completed', hasTasks: gt.some((t) => t.milestoneId === m.id) })),
+        tasks: gt.map((t) => ({ id: t.id, title: t.title, estimateMin: t.estimateMin, originalEstimateMin: t.originalEstimateMin, actualMin: t.actualMin, done: !!t.completedAt, parentTaskId: t.parentTaskId, milestoneId: t.milestoneId })),
+        waitsFor,
+        history: hist.filter((h) => h.goal_id === g.id).map((h) => ({ at: h.at, progress: h.progress, source: h.source }))
+      }
+    })
+    return { today, goals: fcGoals, history: this.estimationHistory(), weekly: st.weeklyHours, windowH: Math.max(0, st.workHours.end - st.workHours.start), calendarBusy: this.calCache.busy, calendarKnownUntil: this.calCache.until, habitH: this.habitHours() }
+  }
+
+  /** Measured history the forecast learns from: estimate accuracy, task durations, time use, past forecasts. */
+  estimationHistory(): EstimationHistory {
+    const st = this.settings()
+    const now = this.clock()
+    const done = this.tasksOf().filter((t) => t.completedAt)
+    const ratios = done.filter((t) => (t.originalEstimateMin ?? t.estimateMin) && t.actualMin > 0).map((t) => t.actualMin / (t.originalEstimateMin ?? t.estimateMin)!)
+    const taskMinutes = done.filter((t) => t.actualMin > 0).map((t) => t.actualMin)
+    const from = new Date(parseYmd(ymd(now)).getTime() - 27 * DAY)
+    const entries = this.timeEntries({ from, to: now }).filter((e) => e.endedAt)
+    const trackedDays = new Set(entries.map((e) => ymd(new Date(e.startedAt)))).size
+    let planned = 0
+    for (let d = from; d <= now; d = new Date(d.getTime() + DAY)) planned += st.weeklyHours[d.getDay()] ?? 0
+    const logged = totalMinutes(entries, now) / 60
+    const utilization = trackedDays >= MIN_TRACKED_DAYS && planned > 0 ? logged / planned : null
+    // Past forecasts vs reality, for completed goals (the latest forecast made ≥ 7 days before completion).
+    const dateRatios: number[] = []
+    for (const g of this.goals({ includeArchived: true }).filter((x) => x.completedAt)) {
+      const done = new Date(g.completedAt!)
+      const f = this.db.prepare("SELECT at, predicted FROM perf_forecasts WHERE goal_id = ? AND predicted IS NOT NULL AND at <= ? AND method = 'effort' ORDER BY id DESC LIMIT 1").get(g.id, new Date(done.getTime() - 7 * DAY).toISOString()) as { at: string; predicted: string } | undefined
+      if (!f) continue
+      const planned = daysBetween(new Date(f.at), parseYmd(f.predicted))
+      if (planned > 0) dateRatios.push(Math.max(0, daysBetween(new Date(f.at), done)) / planned)
+    }
+    return { ratios, dateRatios, taskMinutes, utilization, trackedDays }
+  }
+
+  /** Hours a weekday that active habits with a duration take. */
+  private habitHours(): number[] {
+    const out = [0, 0, 0, 0, 0, 0, 0]
+    for (const h of this.habits()) {
+      if (!h.minutes || h.pausedAt || h.archivedAt) continue
+      const hrs = h.minutes / 60
+      for (let wd = 0; wd < 7; wd++) {
+        if (h.frequency === 'daily') out[wd] += hrs
+        else if (h.frequency === 'weekdays' && h.days.includes(wd)) out[wd] += hrs
+        else if (h.frequency === 'weekly') out[wd] += (hrs * h.target) / 7
+      }
+    }
+    return out.map((x) => Math.round(x * 100) / 100)
+  }
+
+  /** The forecast as served: published values change only on meaningful new data (each publish is logged). */
+  forecastNow(): ServedForecast {
+    const inp = this.forecastInput()
+    const r = computeForecast(inp)
+    const today = inp.today
+    const last = this.db.prepare('SELECT f.* FROM perf_forecasts f WHERE f.id IN (SELECT max(id) FROM perf_forecasts GROUP BY goal_id)').all() as { goal_id: number; at: string; method: string; predicted: string | null; target: string | null; status: string; probability: number | null }[]
+    const ins = this.db.prepare('INSERT INTO perf_forecasts (goal_id, at, method, predicted, target, status, probability, confidence, remaining_min, inputs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    const goals: ServedGoalForecast[] = r.goals.map((g) => {
+      if (g.method === 'done' || g.method === 'paused') return { ...g, publishedAt: null, latest: null }
+      const prev = last.find((x) => x.goal_id === g.goalId) ?? null
+      if (!prev || prev.method !== g.method || meaningfulChange(prev, g, today)) {
+        const at = this.clock().toISOString()
+        ins.run(g.goalId, at, g.method, g.predicted, g.target, g.status, g.probability, g.confidence, g.effort.remainingMin, JSON.stringify({ remainingMin: g.effort.remainingMin, requiredWeeklyH: g.requiredWeeklyH, allocatedWeeklyH: g.allocatedWeeklyH, coverage: g.effort.coverage, model: r.model, weekly: inp.weekly }))
+        return { ...g, publishedAt: at, latest: null }
+      }
+      // Small fluctuation: keep the published forecast, show the latest calculation alongside.
+      const pub = { predicted: prev.predicted, probability: prev.probability, status: prev.status as ForecastStatus }
+      return {
+        ...g,
+        ...pub,
+        diffDays: pub.predicted && g.target ? daysBetween(parseYmd(g.target), parseYmd(pub.predicted)) : null,
+        calendarDaysRemaining: pub.predicted ? daysBetween(parseYmd(today), parseYmd(pub.predicted)) : null,
+        publishedAt: prev.at,
+        latest: g.predicted !== pub.predicted || g.probability !== pub.probability ? { predicted: g.predicted, probability: g.probability, status: g.status } : null
+      }
+    })
+    return { ...r, goals }
+  }
+  /** Re-reads the calendar (at most every 10 minutes) and returns the served forecast. */
+  async forecasts(o: { refreshCalendar?: boolean } = {}): Promise<ServedForecast> {
+    if (o.refreshCalendar || Date.now() - this.calCache.at > 10 * 60e3) await this.refreshCalendar()
+    return this.forecastNow()
+  }
+  forecastLog(goalId: number): { at: string; predicted: string | null; probability: number | null; status: string; confidence: string | null; remainingMin: number | null }[] {
+    return (this.db.prepare('SELECT at, predicted, probability, status, confidence, remaining_min FROM perf_forecasts WHERE goal_id = ? ORDER BY id').all(goalId) as { at: string; predicted: string | null; probability: number | null; status: string; confidence: string | null; remaining_min: number | null }[]).map((x) => ({ at: x.at, predicted: x.predicted, probability: x.probability, status: x.status, confidence: x.confidence, remainingMin: x.remaining_min }))
+  }
+
+  /** What-if: recalculates on a modified copy of the inputs. Never writes goals, tasks, the calendar or forecasts. */
+  simulate(changes: ScenarioChange[]): Simulation {
+    if (!Array.isArray(changes) || !changes.length) throw new Error('Describe at least one change to simulate.')
+    for (const c of changes) if (c.type === 'deadline' && c.date !== null) date(c.date)
+    return simulate(this.forecastInput(), changes)
+  }
+
+  /** How good estimates and forecasts have been (measured). */
+  accuracy(): {
+    tasks: { n: number; medianRatio: number | null; within25: number | null; recent: { id: number; title: string; originalMin: number; latestMin: number | null; actualMin: number; ratio: number }[] }
+    revisions: number
+    goals: { goalId: number; name: string; target: string | null; completed: string; firstPredicted: string | null; lastPredicted: string | null; errorDays: number | null }[]
+    note: string
+  } {
+    const done = this.tasksOf().filter((t) => t.completedAt && (t.originalEstimateMin ?? t.estimateMin) && t.actualMin > 0)
+    const rows = done.map((t) => ({ id: t.id, title: t.title, originalMin: (t.originalEstimateMin ?? t.estimateMin)!, latestMin: t.estimateMin, actualMin: t.actualMin, ratio: Math.round((t.actualMin / (t.originalEstimateMin ?? t.estimateMin)!) * 100) / 100, at: t.completedAt! }))
+    const sorted = rows.map((r) => r.ratio).sort((a, b) => a - b)
+    const med = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : null
+    const revisions = (this.db.prepare("SELECT count(*) AS n FROM perf_estimates WHERE kind = 'revised'").get() as { n: number }).n
+    const goals = this.goals({ includeArchived: true })
+      .filter((g) => g.completedAt)
+      .map((g) => {
+        const log = this.db.prepare("SELECT at, predicted FROM perf_forecasts WHERE goal_id = ? AND predicted IS NOT NULL AND method = 'effort' ORDER BY id").all(g.id) as { at: string; predicted: string }[]
+        const done = new Date(g.completedAt!)
+        const ref = [...log].reverse().find((f) => new Date(f.at).getTime() <= done.getTime() - 7 * DAY) ?? null
+        return { goalId: g.id, name: g.name, target: g.targetDate, completed: ymd(done), firstPredicted: log[0]?.predicted ?? null, lastPredicted: ref?.predicted ?? null, errorDays: ref ? daysBetween(parseYmd(ref.predicted), done) : null }
+      })
+    return {
+      tasks: { n: rows.length, medianRatio: med, within25: rows.length ? Math.round((rows.filter((r) => r.ratio >= 0.75 && r.ratio <= 1.25).length / rows.length) * 100) / 100 : null, recent: rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12).map(({ at: _at, ...r }) => r) },
+      revisions,
+      goals,
+      note: rows.length ? `Based on ${rows.length} completed task(s) with an original estimate and logged time.` : 'No completed tasks have both an estimate and logged time yet: estimate accuracy will appear as you log time on estimated tasks.'
+    }
+  }
+
+  /** Plain-language explanation of a forecast. The AI explains the numbers it is given; it never computes them. */
+  async explainForecast(goalId: number): Promise<{ text: string; source: 'ai' | 'rules' }> {
+    const f = (await this.forecasts()).goals.find((g) => g.goalId === goalId)
+    if (!f) throw new Error(`There is no forecast for goal #${goalId}.`)
+    const facts = [
+      `Goal: ${f.name} (priority ${f.priority}). Target: ${f.target ?? 'none'}. Predicted: ${f.predicted ?? 'no prediction'} (${f.status}${f.diffDays !== null ? `, ${f.diffDays > 0 ? `${f.diffDays} days late` : `${-f.diffDays} days early`}` : ''}).`,
+      `Method: ${f.methodNote}`,
+      f.effort.remainingMin !== null ? `Remaining effort: ${Math.round((f.effort.remainingMin / 60) * 10) / 10} h (estimated ${Math.round(((f.effort.rawRemainingMin ?? 0) / 60) * 10) / 10} h before correction); logged so far ${Math.round((f.effort.actualMin / 60) * 10) / 10} h.` : '',
+      f.requiredWeeklyH !== null ? `Needs ${f.requiredWeeklyH} h/week; the schedule gives ${f.allocatedWeeklyH} h/week.` : '',
+      f.probability !== null ? `Deadline probability: ${Math.round(f.probability * 100)}% (confidence ${f.confidence}).` : `Probability: ${f.probabilityNote}`,
+      ...f.factors.map((x) => `[${x.kind}, ${x.effect}] ${x.text}`)
+    ].filter(Boolean)
+    const rules = `${facts[0]} ${f.factors.filter((x) => x.effect === 'hurts').map((x) => x.text).slice(0, 3).join(' ')}`.trim()
+    if (!this.d.complete) return { text: rules, source: 'rules' }
+    try {
+      const text = await this.d.complete({ system: 'You explain a deterministic goal forecast to its owner in 3–5 plain sentences. Use ONLY the numbers and facts given; never compute new numbers or dates; never present the forecast as certain. Say what drives the date and what would change it most.', prompt: facts.join('\n'), maxTokens: 400 })
+      return { text: text.trim().slice(0, 1500), source: 'ai' }
+    } catch {
+      return { text: rules, source: 'rules' }
+    }
+  }
+
   // ---------------------------------------------------------------- notifications (daily check)
 
   /** Deadlines, overdue milestones, stalled and at-risk goals, habit reminders. Deduplicated, capped per day. */
@@ -1122,6 +1432,13 @@ export class PerformanceService {
       if (st.notify.atRisk && (g.risk.level === 'at_risk' || g.risk.level === 'overdue')) once(`risk:g${g.id}`, 'Goal at risk', `“${g.name}”: ${g.risk.reasons[0]}`)
     }
     if (st.notify.stalled) for (const f of (await this.findings()).filter((x) => x.kind === 'stalled')) once(`stalled:g${f.goalId}`, 'Goal stalled', f.facts[0])
+    // A goal newly forecast to finish late: once per published prediction, not every day.
+    if (st.notify.atRisk)
+      for (const f of this.forecastNow().goals.filter((x) => x.method === 'effort' && x.status === 'behind' && x.target)) {
+        const key = `late:g${f.goalId}:${f.predicted ?? 'none'}`
+        if (this.db.prepare(`SELECT 1 FROM perf_events WHERE kind = 'notified' AND entity = ?`).get(key)) continue
+        once(key, 'Forecast: goal likely late', `“${f.name}” is predicted to finish ${f.predicted ?? 'well after its target'} (target ${f.target}). Open Performance → Forecasts for what would change it.`)
+      }
     if (st.notify.habits) {
       const nowT = `${String(this.clock().getHours()).padStart(2, '0')}:${String(this.clock().getMinutes()).padStart(2, '0')}`
       const checks = this.checks()
@@ -1144,7 +1461,8 @@ function defaultSummary(d: ReportData): string {
     d.goalsCompleted.length ? `Completed: ${d.goalsCompleted.map((g) => g.name).join(', ')}.` : '',
     d.goalsProgressed.length ? `${d.goalsProgressed.length} goal(s) moved forward.` : 'No goal recorded progress.',
     d.goalsStalled.length ? `${d.goalsStalled.length} goal(s) did not move.` : '',
-    d.bottleneck ? `Biggest bottleneck: ${d.bottleneck.replace(/\.+$/, '')}.` : ''
+    d.bottleneck ? `Biggest bottleneck: ${d.bottleneck.replace(/\.+$/, '')}.` : '',
+    d.forecast && d.forecast.onTrack + d.forecast.behind ? `Forecast as of ${d.forecast.asOf} (estimate): ${d.forecast.onTrack} goal(s) on track, ${d.forecast.behind} predicted late; deadlines need ${d.forecast.requiredH} h/week of ${d.forecast.capacityH} h available.` : ''
   ]
     .filter(Boolean)
     .join(' ')

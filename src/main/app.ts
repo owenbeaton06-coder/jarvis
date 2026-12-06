@@ -280,6 +280,7 @@ export class JarvisApp {
           if (job.payload.task === 'performance.daily') {
             if (this.locked) return { result: 'Signed out; skipped.', verified: true }
             this.performance.refresh()
+            await this.performance.forecasts({ refreshCalendar: true })
             const sent = await this.performance.dailyCheck()
             const st = this.settings.performance
             const made: string[] = []
@@ -649,7 +650,21 @@ export class JarvisApp {
       'performance.generateReport': (kind: 'weekly' | 'monthly') => P.generateReport(kind === 'monthly' ? 'monthly' : 'weekly'),
       'performance.exportReport': (id: number, page: string) => P.exportReport(id, String(page).match(/[0-9a-f]{32}/i)?.[0] ?? String(page)),
       'performance.freeSlots': (days?: number) => P.freeSlots(Math.min(14, days ?? 7)),
-      'performance.proposeBlock': (goalId: number, start: string, minutes: number) => P.proposeBlock(goalId, start, minutes)
+      'performance.proposeBlock': (goalId: number, start: string, minutes: number) => P.proposeBlock(goalId, start, minutes),
+      'performance.forecast': (o?: { refreshCalendar?: boolean }) => P.forecasts(o ?? {}),
+      'performance.forecastInput': () => P.forecastInput(),
+      'performance.forecastLog': (goalId: number) => P.forecastLog(goalId),
+      'performance.simulate': (changes: import('@shared/forecasting').ScenarioChange[]) => P.simulate(changes),
+      'performance.accuracy': () => P.accuracy(),
+      'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => P.estimateHistory(entity, id),
+      'performance.explainForecast': (goalId: number) => P.explainForecast(goalId),
+      'performance.setAvailability': (weeklyHours: number[]) => {
+        if (!Array.isArray(weeklyHours) || weeklyHours.length !== 7 || weeklyHours.some((h) => typeof h !== 'number' || !(h >= 0 && h <= 24))) throw new Error('Availability needs 7 values between 0 and 24 hours.')
+        const hours = weeklyHours.map((h) => Math.round(h * 4) / 4)
+        this.repos.settings.update({ performance: { ...this.settings.performance, weeklyHours: hours } })
+        this.emit({ type: 'data-changed', entity: 'performance' })
+        return hours
+      }
     }
   }
 

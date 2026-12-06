@@ -1,7 +1,8 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, Clapperboard, FolderTree, Target, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
+import { ArrowLeft, Clapperboard, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
 import { Performance } from '../performance/Performance'
@@ -12,6 +13,10 @@ import { Finance } from '../finance/Finance'
 import { SystemIntelligence } from '../system/SystemIntelligence'
 import { useStore } from '../state/store'
 
+const ScientificIntelligence = lazy(() => import('../science/ScientificIntelligence').then((m) => ({ default: m.ScientificIntelligence })))
+/** The Intelligence family: Financial, Performance and Scientific Intelligence. */
+const INTEL = ['finance', 'performance', 'science'] as const
+
 const VIEWS = {
   system: { title: 'System Intelligence', icon: <Cpu size={14} /> },
   finance: { title: 'Financial Intelligence', icon: <Wallet size={14} /> },
@@ -19,10 +24,11 @@ const VIEWS = {
   archive: { title: 'Archive Centre', icon: <Images size={14} /> },
   studio: { title: 'Video Creation Centre', icon: <Clapperboard size={14} /> },
   documents: { title: 'Document Centre', icon: <FolderTree size={14} /> },
-  performance: { title: 'Performance Intelligence', icon: <Target size={14} /> }
+  performance: { title: 'Performance Intelligence', icon: <Target size={14} /> },
+  science: { title: 'Scientific Intelligence', icon: <Telescope size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -30,14 +36,33 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <button className="hud-btn flex items-center gap-1.5" onClick={() => useStore.setState({ centerView: null })} title="Back to the home screen (Esc)">
           <ArrowLeft size={13} /> Home
         </button>
-        <span className="flex items-center gap-2 font-display text-[11px] tracking-[0.2em] text-accent uppercase">
-          {VIEWS[view].icon} {VIEWS[view].title}
-        </span>
-        <button className="ml-auto flex items-center gap-1.5 text-[11.5px] text-muted hover:text-accent" onClick={() => useStore.setState({ centerView: other })}>
-          {VIEWS[other].icon} {VIEWS[other].title}
-        </button>
+        {(INTEL as readonly string[]).includes(view) ? (
+          <nav className="flex items-center gap-1" aria-label="Intelligence">
+            <span className="mr-1 font-display text-[10px] tracking-[0.2em] text-faint uppercase">Intelligence</span>
+            {INTEL.map((v) => (
+              <button key={v} onClick={() => useStore.setState({ centerView: v })} aria-current={view === v ? 'page' : undefined} className={`flex items-center gap-1.5 rounded-sm px-2 py-1 font-display text-[10.5px] tracking-[0.12em] uppercase ${view === v ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
+                {VIEWS[v].icon} {VIEWS[v].title.replace(' Intelligence', '')}
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <span className="flex items-center gap-2 font-display text-[11px] tracking-[0.2em] text-accent uppercase">
+            {VIEWS[view].icon} {VIEWS[view].title}
+          </span>
+        )}
+        {!(INTEL as readonly string[]).includes(view) && (
+          <button className="ml-auto flex items-center gap-1.5 text-[11.5px] text-muted hover:text-accent" onClick={() => useStore.setState({ centerView: other })}>
+            {VIEWS[other].icon} {VIEWS[other].title}
+          </button>
+        )}
       </div>
-      {view === 'performance' ? (
+      {view === 'science' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Scientific Intelligence…</div>}>
+            <ScientificIntelligence />
+          </Suspense>
+        </div>
+      ) : view === 'performance' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Performance />
         </div>

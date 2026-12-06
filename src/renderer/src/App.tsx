@@ -105,6 +105,7 @@ export function App() {
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
         else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null, financeOverlay: false, ...(e.tab?.startsWith('chess') ? { learnActivity: 'chess' as const, chessFocus: e.tab.slice(6) || 'overview' } : {}) })
+        else if (e.target === 'view:science') useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false, scienceFocus: e.tab ?? null })
         else if (e.target === 'view:performance') useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false, performanceFocus: e.tab ?? null })
         else if (e.target === 'view:documents') useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false, documentsFocus: e.tab ? Number(e.tab) : null })
         else if (e.target === 'view:archive') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })
@@ -239,8 +240,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance'} /> : layouts[mode]}
-          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science'} /> : layouts[mode]}
+          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && (
             <aside className="min-h-0">
               <Comms />
             </aside>

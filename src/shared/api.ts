@@ -290,6 +290,23 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'science.overview': () => import('./science/types').ScienceOverview & { current: { kind: string; key: string; seconds: number } | null; calibration: { attempted: number; recovered: number } }
+  'science.settings': () => import('./science/types').ScienceSettings
+  'science.setSettings': (p: Partial<import('./science/types').ScienceSettings>) => import('./science/types').ScienceSettings
+  'science.runNow': () => { ran: number }
+  'science.candidates': (f?: { status?: import('./science/types').CandidateStatus | 'own' | 'all'; q?: string; sort?: 'priority' | 'recent' | 'snr' | 'period' }) => import('./science/types').CandidateView[]
+  'science.candidate': (id: number) => import('./science/types').CandidateView & { events: { at: string; from: string | null; to: string; reason: string }[]; evidence: { at: string; kind: string; stance: string; summary: string; refType: string; refId: string }[]; runs: { id: number; summary: string; at: string; sectors: string }[] }
+  'science.report': (id: number, ai?: boolean) => { markdown: string; aiSummary: string | null; svg: string | null }
+  'science.run': (id: number) => import('./science/types').AnalysisRunView
+  'science.runs': (limit?: number) => { id: number; tic: number; sector: number | null; status: string; summary: string; at: string; detected: number }[]
+  'science.datasets': (tic: number) => { id: number; sector: number; obsId: string; url: string; status: string; sha256: string | null; bytes: number | null; retrievedAt: string | null }[]
+  'science.search': (q?: { text?: string; entity?: string; source?: string; from?: string; to?: string; semantic?: boolean; limit?: number }) => import('./science/types').DocumentView[]
+  'science.document': (id: number) => import('./science/types').DocumentView & { body: string; related: import('./science/types').DocumentView[]; doi: string | null }
+  'science.tasks': (status?: 'queued' | 'running' | 'done' | 'failed' | 'skipped') => import('./science/types').TaskView[]
+  'science.retryTask': (id: number) => void
+  'science.events': (limit?: number) => import('./science/types').ScienceOverview['recent']
+  'science.investigate': (tic: number) => { queued: number; text: string }
+  'science.reset': () => void
   'chess.overview': () => import('./chess/types').ChessOverview
   'chess.summary': () => { active: boolean; week: import('./chess/types').ChessOverview['week']; streak: number; overall: number | null; nextItem: string | null; weakness: string | null; engine: string }
   'chess.profile': () => import('./chess/types').ChessProfile
@@ -569,6 +586,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',
   'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
   'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',

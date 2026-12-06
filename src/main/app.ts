@@ -40,6 +40,8 @@ import { AccountService } from './account/service'
 import { DocumentService } from './documents/service'
 import { PerformanceService } from './performance/service'
 import { ChessService } from './chess/service'
+import { ScienceService } from './science/service'
+import { cpus as osCpus, loadavg } from 'node:os'
 import { readDocument } from './tools/desktop'
 import { StudioService } from './studio/service'
 import { CreativeDirector } from './studio/director'
@@ -131,6 +133,7 @@ export class JarvisApp {
   readonly documents: DocumentService
   readonly performance: PerformanceService
   readonly chess: ChessService
+  readonly science: ScienceService
   readonly browser: BrowserService
   readonly vision: VisionService
   readonly mac: MacSystemController
@@ -404,6 +407,38 @@ export class JarvisApp {
       notify: (title, body) => this.notifier?.notify(title, body, 'performance')
     })
     this.chess.start()
+    // SCIENTIFIC INTELLIGENCE (Planet Discovery): public NASA/arXiv data only; shared memory, notifier,
+    // on-device embeddings and PDF text; resource-aware (load and battery) background research.
+    this.science = new ScienceService({
+      db: this.repos.db.$raw,
+      dataDir: paths.dataDir,
+      emit,
+      log: this.log,
+      notify: (title, body, level) => this.notifier?.notify(title, body, 'science', level),
+      memory: {
+        get: (id) => {
+          const m = this.repos.memories.get(id)
+          return m ? { id: m.id, content: m.content, status: m.status } : null
+        },
+        add: async (text) => {
+          const m = this.repos.memories.add(text, { category: 'project', source: 'extracted', importance: 2 })
+          void this.memory.index()
+          emit({ type: 'data-changed', entity: 'memories' })
+          return m.id
+        },
+        update: (id, text) => {
+          this.memory.update(id, { content: text, reason: 'Scientific Intelligence updated this candidate' }, 'jarvis')
+          emit({ type: 'data-changed', entity: 'memories' })
+        }
+      },
+      embedder: () => this.memory.embeddingModel(),
+      pdfText: async (p) => (await this.native.pdfText(p)).text,
+      adsToken: () => this.vault.get('nasa_ads'),
+      load: () => loadavg()[0] / Math.max(1, osCpus().length),
+      onBattery: () => this.monitor?.latestSnapshot()?.power?.source === 'battery',
+      complete: (p) => this.provider().complete(p)
+    })
+    this.science.start()
     const approvals = new ApprovalBroker(emit)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const app = this
@@ -435,6 +470,7 @@ export class JarvisApp {
         documents: this.documents,
         performance: this.performance,
         chess: this.chess,
+        science: this.science,
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -636,6 +672,14 @@ export class JarvisApp {
   }
 
   /** Briefing lines from Performance Intelligence: the top priorities and any goal at risk. */
+  private scienceBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
+    try {
+      return this.science.briefingItems()
+    } catch {
+      return []
+    }
+  }
+
   private goalBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
     const o = this.performance.overview()
     if (!o.counts.active) return []
@@ -706,6 +750,30 @@ export class JarvisApp {
   }
 
   /** DOCUMENT CENTRE RPCs. Folders are added only through the macOS folder picker. */
+  private scienceHandlers() {
+    const S = this.science
+    const id = (v: unknown) => z.number().int().positive().parse(v)
+    return {
+      'science.overview': () => ({ ...S.overview(), current: S.current_(), calibration: S.calibration() }),
+      'science.settings': () => S.settings(),
+      'science.setSettings': (p: Parameters<ScienceService['setSettings']>[0]) => S.setSettings(p ?? {}),
+      'science.runNow': async () => ({ ran: await S.tick(5) }),
+      'science.candidates': (f?: Parameters<ScienceService['candidates']>[0]) => S.candidates(f ?? {}),
+      'science.candidate': (cid: number) => S.candidate(id(cid)),
+      'science.report': (cid: number, ai?: boolean) => S.report(id(cid), !!ai),
+      'science.run': (rid: number) => S.run(id(rid)),
+      'science.runs': (limit?: number) => S.runs(Math.min(500, limit ?? 100)),
+      'science.datasets': (tic: number) => S.datasets(id(tic)),
+      'science.search': (q?: Parameters<ScienceService['searchLibrary']>[0]) => S.searchLibrary(q ?? {}),
+      'science.document': (did: number) => S.document(id(did)),
+      'science.tasks': (status?: 'queued' | 'running' | 'done' | 'failed' | 'skipped') => S.tasks(status),
+      'science.retryTask': (tid: number) => S.retryTask(id(tid)),
+      'science.events': (limit?: number) => S.events(Math.min(500, limit ?? 100)),
+      'science.investigate': (tic: number) => S.investigateTic(id(tic)),
+      'science.reset': () => S.reset()
+    }
+  }
+
   private chessHandlers() {
     const C = this.chess
     const num = (v: unknown) => z.number().int().nonnegative().parse(v)
@@ -1127,7 +1195,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => this.goalBriefing() })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing()] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -1526,6 +1594,7 @@ export class JarvisApp {
     this.notifier.stop()
     this.awareness.stop()
     await this.chess.stop().catch(() => undefined)
+    this.science.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -2051,7 +2120,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => this.goalBriefing() })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing()] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -2308,6 +2377,7 @@ export class JarvisApp {
       ...this.documentHandlers(),
       ...this.performanceHandlers(),
       ...this.chessHandlers(),
+      ...this.scienceHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

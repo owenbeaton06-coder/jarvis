@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio', 'documents'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -132,6 +132,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     groups: ['studio'],
     dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine'],
     settings: [{ label: 'Provider keys', section: 'plugins' }]
+  },
+  documents: {
+    id: 'documents',
+    name: 'Document Centre',
+    description: 'Organizes the folders you authorize: judgment when you delegate, exact obedience when you instruct, suggestions when it notices clutter. Verified, logged and undoable; nothing is deleted without you.',
+    responsibilities: ['Delegated organization', 'Explicit file instructions', 'Duplicate and version detection', 'Clutter monitoring and suggestions', 'Descriptive renaming', 'Learned organization preferences', 'Undo and activity log'],
+    groups: ['documents'],
+    dependencies: ['Folders you authorized for organizing', 'Document readers (PDF, Word, Pages, text)', 'AI provider (judgment for unclear files)', 'Monitoring job and folder watchers', 'macOS Trash'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
   },
   integrations: {
     id: 'integrations',

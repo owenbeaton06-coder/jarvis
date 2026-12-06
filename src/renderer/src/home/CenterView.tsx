@@ -1,8 +1,10 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, Clapperboard, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
+import { ArrowLeft, Clapperboard, FolderTree, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
 import { Studio } from '../studio/Studio'
+import { DocumentCentre } from '../documents/DocumentCentre'
+import { useStore as useDocStore } from '../state/store'
 import { ArchiveCentre } from '../archive/ArchiveCentre'
 import { LearnMode } from '../learn/LearnMode'
 import { Finance } from '../finance/Finance'
@@ -14,10 +16,11 @@ const VIEWS = {
   finance: { title: 'Financial Intelligence', icon: <Wallet size={14} /> },
   learn: { title: 'Learn Mode', icon: <GraduationCap size={14} /> },
   archive: { title: 'Archive Centre', icon: <Images size={14} /> },
-  studio: { title: 'Video Creation Centre', icon: <Clapperboard size={14} /> }
+  studio: { title: 'Video Creation Centre', icon: <Clapperboard size={14} /> },
+  documents: { title: 'Document Centre', icon: <FolderTree size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -32,7 +35,11 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
           {VIEWS[other].icon} {VIEWS[other].title}
         </button>
       </div>
-      {view === 'studio' ? (
+      {view === 'documents' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <DocsView />
+        </div>
+      ) : view === 'studio' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Studio />
         </div>
@@ -45,4 +52,9 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
       )}
     </section>
   )
+}
+
+function DocsView() {
+  const focus = useDocStore((s) => s.documentsFocus)
+  return <DocumentCentre focusBatch={focus} />
 }

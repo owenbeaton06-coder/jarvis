@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -25,6 +25,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   notion: 'the user’s Notion workspace: search, read pages and databases, create pages and database entries, append to pages',
   archive: 'ARCHIVE CENTRE, the user’s media library: find, show, describe and organise their photos, videos, screenshots and screen recordings; collections; save media; remember media',
   canva: 'Canva: list/search the user’s designs, create presentations, docs, whiteboards or custom-size designs',
+  documents: 'DOCUMENT CENTRE: organize authorized folders (with judgment when delegated), move/rename files exactly as instructed, find files, duplicates, old versions, clutter suggestions, undo, organization preferences',
   studio: 'VIDEO CREATION CENTRE: start video productions, draft concept/script/storyboard/audio plans, check project state and jobs, generate footage (paid, with approval), render, open the studio, remember creative preferences',
   browser: 'operate Safari: open pages, read and act on the current page (click, type, select, scroll), tabs, downloads, screenshots'
 }
@@ -43,6 +44,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['browser', /\b(safari|browser|tab|tabs|web ?page|this page|the page|this site|website|webpage|click|fill (?:in|out)|form|log ?in to|sign ?in to|dashboard|download|navigate)\b/i],
   ['notion', /\b(notion|wiki|workspace page|my (?:notes|docs) in notion|business plan|database entry)\b/i],
   ['archive', /\b(photos?|pictures?|pics|images?|videos?|clips?|screen ?shots?|screen recordings?|recordings?|archive|media|gallery|albums?|collections?|uploaded|footage|selfies?)\b/i],
+  ['documents', /\b(organi[sz]e|tidy|clean (?:up|out)|declutter|sort (?:out|through)|file (?:these|this|them|my)|rename|duplicates?|clutter|messy|downloads?|desktop|document centre|my (?:files|documents|folders)|move (?:the|my|these|this|all)\b|old versions?|empty folders?|undo (?:that|the|my) (?:organi\w*|moves?|clean ?up))\b/i],
   ['studio', /\b(?:make|create|produce|edit|film|shoot|generate|render|export|cut|direct)\b(?:\s+[\w'-]+){0,5}?\s+(?:video|film|movie|trailer|reel|tiktok|youtube video|documentary|promo|commercial|ad|clip|music video|short film|final cut|rough cut|cut)s?\b|\b(?:video (?:project|production|editor|creation|studio)|storyboard|screenplay|voice ?over|b-roll|rough cut|final cut|shot list|reels|tiktoks)\b/i],
   ['canva', /\b(canva|presentation|slides?|slide deck|deck|poster|flyer|whiteboard|design (?:a|an|me)|make (?:a|an) (?:design|graphic|banner|thumbnail|logo))\b/i],
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]

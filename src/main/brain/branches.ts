@@ -32,6 +32,7 @@ export interface BranchDeps {
   /** Archive Centre: library stats and whether the macOS media reader is present. */
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
   /** Video Creation Centre: projects, jobs, providers and the renderer. */
+  documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
   studio?: () => { projects: number; active: number; failed: number; providers: import('@shared/studio').ProviderInfo[]; renderer: boolean; spend: number; limit: number }
 }
 
@@ -382,6 +383,29 @@ export class BranchService {
             { label: 'Videos', value: String(s.videos) },
             { label: 'Screenshots', value: String(s.screenshots) },
             { label: 'Storage', value: formatBytes(s.bytes) }
+          ]
+        }
+      }
+      case 'documents': {
+        const d = this.d.documents?.()
+        if (!d) return { ok: false, why: 'Document Centre runs in the JARVIS Mac app.', connections: [] }
+        const job = this.d.repos.jobs.byKey('system:documents-monitor')
+        const missing = d.folders.filter((f) => !f.exists)
+        return {
+          ok: true,
+          attention: d.open > 0,
+          degraded: missing.length > 0,
+          verified: d.batches.some((b) => b.status === 'done'),
+          why: !d.folders.length ? 'No folders authorized yet' : d.open ? `${d.open} organization suggestion(s) to review` : `${d.folders.length} folder(s) authorized`,
+          connections: [
+            { name: 'Authorized folders', state: d.folders.length ? (missing.length ? 'error' : 'connected') : 'not-configured', detail: d.folders.length ? d.folders.map((f) => `${f.path.replace(/^\/Users\/[^/]+/, '~')}${f.watch ? ' (watched)' : ''}${f.exists ? '' : ' — missing'}`).join(', ') : 'add folders in Document Centre' },
+            aiConn,
+            { name: 'Monitoring job', state: job && job.status !== 'failed' ? 'connected' : job ? 'error' : 'off', detail: job ? `${job.status}${job.lastError ? ` · ${job.lastError}` : ''}` : 'not scheduled' }
+          ],
+          facts: [
+            { label: 'Folders', value: String(d.folders.length) },
+            { label: 'Open suggestions', value: String(d.open) },
+            { label: 'Batches', value: String(d.batches.length) }
           ]
         }
       }

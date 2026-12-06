@@ -33,7 +33,7 @@ import type { ToolInfo } from '@shared/api'
 import { call, errText } from '../lib/rpc'
 import { enqueueClip, markFinal, stopPlayback } from '../audio/player'
 
-export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches' | 'archive' | 'studio'
+export type WorkspaceId = 'timeline' | 'projects' | 'profile' | 'graph' | 'library' | 'browser' | 'system' | 'visual' | 'intelligence' | 'finance' | 'branches' | 'archive' | 'studio' | 'documents'
 export type SettingsSection = 'account' | 'providers' | 'voice' | 'personality' | 'plugins' | 'archive' | 'system' | 'memory' | 'appearance' | 'companion' | 'diagnostics' | 'about'
 export type DeckTab = 'financial' | 'automations' | 'tasks' | 'notes' | 'projects' | 'memory' | 'intel' | 'alerts' | 'activity'
 export interface Toast {
@@ -119,7 +119,9 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | null
+  /** Document Centre: a batch to open (from chat). */
+  documentsFocus: number | null
   /** Video Creation Centre: which project and section to show (from chat or other views). */
   studioFocus: { projectId?: number; section?: string; at: number } | null
   /** Show the JARVIS chat beside the Video Creation Centre (otherwise it uses the full width). */
@@ -210,6 +212,7 @@ export const useStore = create<State>(() => ({
   archiveFocus: null,
   studioFocus: null,
   studioChat: false,
+  documentsFocus: null,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,

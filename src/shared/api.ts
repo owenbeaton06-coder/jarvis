@@ -244,6 +244,26 @@ export interface Rpc {
   'system.monitorFocus': (on: boolean) => void
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'documents.folders': () => import('./documents').DocFolder[]
+  'documents.addFolder': () => import('./documents').DocFolder[] | null
+  'documents.removeFolder': (path: string) => void
+  'documents.setWatch': (path: string, watch: boolean) => void
+  'documents.plan': (root: string, instruction?: string) => import('./documents').DocBatch
+  'documents.organize': (root: string, words: string) => import('./documents').DocBatch
+  'documents.execute': (id: number, o: { delegated: boolean; approve?: string[]; approveAll?: boolean }) => import('./documents').DocBatch
+  'documents.editOp': (id: number, op: string, patch: { to?: string; skip?: boolean }) => import('./documents').DocBatch
+  'documents.discard': (id: number) => void
+  'documents.undo': (id: number) => { restored: number; problems: string[] }
+  'documents.batches': () => import('./documents').DocBatch[]
+  'documents.batch': (id: number) => import('./documents').DocBatch
+  'documents.findings': () => import('./documents').DocFinding[]
+  'documents.monitor': () => import('./documents').DocFinding[]
+  'documents.resolve': (id: number, decision: 'approve' | 'reject' | 'delegate') => import('./documents').DocBatch | null
+  'documents.prefs': () => import('./documents').DocPreference[]
+  'documents.setPref': (p: { kind: import('./documents').DocPreference['kind']; match: string; value: string; note?: string }) => import('./documents').DocPreference[]
+  'documents.deletePref': (id: number) => void
+  'documents.resetPrefs': () => void
+  'documents.reveal': (path: string) => void
   'studio.list': (o?: { archived?: boolean; trash?: boolean }) => import('./studio').ProjectSummary[]
   'studio.get': (id: number) => import('./studio').Project
   'studio.create': (p: { name: string; description?: string; category?: import('./studio').VideoCategory; aspect?: import('./studio').Aspect; resolution?: import('./studio').Resolution; fps?: number; idea?: string }) => import('./studio').Project
@@ -433,6 +453,8 @@ export interface Rpc {
 export type RpcMethod = keyof Rpc
 
 export const RPC_METHODS: RpcMethod[] = [
+  'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
+  'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',
   'studio.list', 'studio.get', 'studio.create', 'studio.save', 'studio.versions', 'studio.snapshot', 'studio.restoreVersion', 'studio.duplicate', 'studio.setArchived', 'studio.trash', 'studio.restore', 'studio.purge',
   'studio.approvals', 'studio.decide', 'studio.develop', 'studio.writeScript', 'studio.buildStoryboard', 'studio.enhance', 'studio.audioPlan', 'studio.rememberPreference',
   'studio.assets', 'studio.link', 'studio.unlink', 'studio.importFiles', 'studio.importPaths', 'studio.saveRecording', 'studio.providers', 'studio.voices', 'studio.spend',

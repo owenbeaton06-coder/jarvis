@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -93,6 +93,7 @@ export function TopBar() {
           <BatIcon size={14} /> {b ? `${b.percent}%` : 'AC'}
         </button>
         <span className="data mx-1.5 shrink-0 text-[16px] text-ink/90">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <IconChip icon={<FolderTree size={15} />} tone="off" title="Document Centre: organize your files" onClick={() => useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false })} />
         <IconChip icon={<Clapperboard size={15} />} tone="off" title="Video Creation Centre" onClick={() => useStore.setState({ centerView: 'studio', workspace: null, financeOverlay: false })} />
         <IconChip icon={<Images size={15} />} tone="off" title="Archive Centre: your photos, videos and screenshots" onClick={() => useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })} />
         <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />

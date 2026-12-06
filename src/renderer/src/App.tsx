@@ -105,6 +105,7 @@ export function App() {
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
         else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null })
+        else if (e.target === 'view:documents') useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false, documentsFocus: e.tab ? Number(e.tab) : null })
         else if (e.target === 'view:archive') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })
         else if (e.target === 'memory-universe') useStore.setState({ memoryUniverse: true, workspace: null, universeQuery: e.tab ?? null })
         else if (e.target === 'workspace:branches') useStore.setState({ workspace: 'branches', ...(e.tab && (BRANCH_IDS as readonly string[]).includes(e.tab) ? { workspaceBranch: e.tab as BranchId } : {}) })

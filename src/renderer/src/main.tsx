@@ -1,3 +1,4 @@
+import { DocumentCentre } from './documents/DocumentCentre'
 import { Studio } from './studio/Studio'
 import { useEffect } from 'react'
 import { ArchiveCentre } from './archive/ArchiveCentre'
@@ -16,6 +17,17 @@ import { HoloCore } from './hud/HoloCore'
 const surface = location.hash.slice(1)
 // Before the first paint, so the transparent orb window never flashes an opaque background.
 if (surface === 'orb' || surface === 'command') document.documentElement.dataset.surface = surface
+function DocsPreview({ tab }: { tab?: string }) {
+  useEffect(() => void load.settings(), [])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <DocumentCentre focusBatch={tab ? Number(tab) : null} />
+      </section>
+    </div>
+  )
+}
+
 function StudioPreview({ arg }: { arg: string[] }) {
   useEffect(() => {
     void load.settings()
@@ -56,6 +68,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('documents-preview') ? (
+      <DocsPreview tab={surface.split('/')[1]} />
     ) : surface.startsWith('studio-preview') ? (
       <StudioPreview arg={surface.split('/').slice(1)} />
     ) : surface === 'orb' ? (

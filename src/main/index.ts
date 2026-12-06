@@ -332,7 +332,8 @@ app.on('second-instance', (_e, argv) => {
     return
   }
   // `--studio-preview=<section>[/<projectId>]`: the Video Creation Centre in a hidden window → checks/studio.png.
-  const stArg = argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
+  const docArg = argv.find((a) => a === '--documents-preview' || a.startsWith('--documents-preview='))
+  const stArg = docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
   if (stArg) {
     void (async () => {
       const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -344,7 +345,7 @@ app.on('second-instance', (_e, argv) => {
       w.webContents.on('console-message', (e) => {
         if (e.level === 'error') consoleErrors.push(e.message.slice(0, 400))
       })
-      loadRenderer(w, `studio-preview/${stArg}`)
+      loadRenderer(w, stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
       await new Promise((r) => setTimeout(r, 6000))
       writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
       const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')

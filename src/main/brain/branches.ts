@@ -31,6 +31,8 @@ export interface BranchDeps {
   visual?: () => { session: string | null; lessons: number }
   /** Archive Centre: library stats and whether the macOS media reader is present. */
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
+  /** Video Creation Centre: projects, jobs, providers and the renderer. */
+  studio?: () => { projects: number; active: number; failed: number; providers: import('@shared/studio').ProviderInfo[]; renderer: boolean; spend: number; limit: number }
 }
 
 interface Health {
@@ -129,6 +131,7 @@ export class BranchService {
       const s = this.d.archive?.().stats
       return !!s && s.pending + s.analysing > 0
     }
+    if (id === 'studio') return (this.d.studio?.().active ?? 0) > 0
     return false
   }
 
@@ -145,6 +148,7 @@ export class BranchService {
       const s = this.d.archive?.().stats
       return s ? `Indexing: ${s.pending} to read, ${s.analysing} to analyse` : 'Indexing'
     }
+    if (id === 'studio') return `${this.d.studio?.().active ?? 0} generation/render job(s) running`
     return 'Working on the current request'
   }
 
@@ -378,6 +382,30 @@ export class BranchService {
             { label: 'Videos', value: String(s.videos) },
             { label: 'Screenshots', value: String(s.screenshots) },
             { label: 'Storage', value: formatBytes(s.bytes) }
+          ]
+        }
+      }
+      case 'studio': {
+        const s = this.d.studio?.()
+        if (!s) return { ok: false, why: 'The Video Creation Centre runs in the JARVIS Mac app.', connections: [] }
+        const paid = s.providers.filter((p) => !p.local)
+        const ready = paid.filter((p) => p.configured && p.enabled)
+        return {
+          ok: s.renderer,
+          degraded: !s.renderer || aiDown,
+          attention: s.failed > 0,
+          verified: s.projects > 0,
+          why: !s.renderer ? 'The native renderer is missing' : s.failed ? `${s.failed} failed job(s) to review` : `${s.projects} project(s) · ${ready.length ? `${ready.map((p) => p.name).join(', ')} ready` : 'no generation provider set up (editing and rendering work)'}`,
+          connections: [
+            aiConn,
+            { name: 'Native renderer (AVFoundation)', state: s.renderer ? 'connected' : 'error', detail: s.renderer ? 'H.264 MP4, multitrack, transitions, text, audio mix' : 'jarvis-native not found' },
+            ...s.providers.map((p) => ({ name: p.name, state: (p.local ? (p.configured ? 'connected' : 'off') : !p.configured ? 'not-configured' : !p.enabled ? 'off' : p.lastTest && !p.lastTest.ok ? 'error' : 'connected') as 'connected', detail: p.status, settings: p.local ? undefined : 'plugins' })),
+            { name: 'Monthly budget', state: s.spend >= s.limit ? 'error' : 'available', detail: `$${s.spend.toFixed(2)} of $${s.limit.toFixed(2)} (estimated)` }
+          ],
+          facts: [
+            { label: 'Projects', value: String(s.projects) },
+            { label: 'Jobs running', value: String(s.active) },
+            { label: 'Spend this month', value: `$${s.spend.toFixed(2)}` }
           ]
         }
       }

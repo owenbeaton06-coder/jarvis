@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autonomy: { level: 2, paused: false, dailyAgentRuns: 20, concurrency: 2 },
   notifications: { taskDue: true, lowBattery: true, replyWhenHidden: true, failedActions: false },
   personality: { humour: 55, sarcasm: 35, formality: 60, initiative: 40, teasing: 25, contextual: true, professional: false },
+  studio: { disabled: [], confirmAboveUsd: 0, monthlyUsd: 25 },
   archive: { analysis: { onDevice: true, ocr: true, cloud: 'off' }, access: { assistant: true, intelligence: true, finance: true, memory: true } },
   plugins: { canva: { clientId: '', redirect: 'http://127.0.0.1:3001/oauth/redirect' }, notion: { clientId: '', redirect: 'http://localhost:3002/notion/callback' }, gmailVia: null },
   monitor: { intervalSec: 3, paused: false, tempUnit: 'C', alerts: { enabled: true, cpu: 90, memory: 90, battery: 15, storageFreeGb: 10, sustainSec: 60, thermal: 'heavy' } },

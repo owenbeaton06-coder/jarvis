@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth' | 'runway' | 'gemini'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -68,6 +68,8 @@ export interface Settings {
   /** Plugins: non-secret configuration (secrets live in the vault). */
   /** ARCHIVE CENTRE: on-device/AI analysis and which branches may read the media library. */
   archive: import('./archive').ArchiveSettings
+  /** VIDEO CREATION CENTRE: switched-off providers and spending limits. */
+  studio: import('./studio').StudioSettings
   plugins: { canva: { clientId: string; redirect: string }; notion: { clientId: string; redirect: string }; gmailVia: 'mac' | null }
   /** System Intelligence: sampling interval, pause, alert thresholds. */
   monitor: import('./system').MonitorSettings
@@ -615,6 +617,9 @@ export type MainEvent =
   | { type: 'archive-changed'; ids: number[] }
   | { type: 'archive-progress'; pending: number; analysing: number }
   | { type: 'archive-open'; id?: number; ids?: number[]; query?: string }
+  | { type: 'studio-changed'; projectId: number; what: string }
+  | { type: 'studio-job'; job: import('./studio').StudioJob }
+  | { type: 'studio-open'; projectId?: number; section?: string }
   | { type: 'browser-changed' }
   | { type: 'vision-open' }
   | { type: 'vision-close'; reason: string | null }

@@ -14,7 +14,7 @@ const local = (iso: string) => new Date(iso).toLocaleString('en-CA', { dateStyle
 
 function line(it: MediaItem): string {
   const bits = [
-    it.kind === 'video' ? `video ${formatDuration(it.durationMs)}` : it.source === 'screenshot' ? 'screenshot' : 'photo',
+    it.kind === 'audio' ? `audio ${formatDuration(it.durationMs)}` : it.kind === 'video' ? `video ${formatDuration(it.durationMs)}` : it.source === 'screenshot' ? 'screenshot' : 'photo',
     it.width && it.height ? `${it.width}×${it.height}` : '',
     formatBytes(it.size),
     `${it.createdFromMetadata ? 'taken' : 'created'} ${local(it.createdAt)}`,

@@ -125,6 +125,7 @@ func mediaCommand(_ cmd: String, _ args: [String: Any]) -> [String: Any]? {
             guard let path = it["path"] as? String else { return ["error": "path is required"] }
             let thumb = it["thumb"] as? String
             if (it["kind"] as? String) == "video" { return probeVideo(path, thumb: thumb, max: max) }
+            if (it["kind"] as? String) == "audio" { return probeAudio(path) }
             return probeImage(path, thumb: thumb, preview: it["preview"] as? String, max: max)
         }]
     case "media-analyze":

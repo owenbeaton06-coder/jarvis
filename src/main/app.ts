@@ -38,6 +38,9 @@ import { FishAudioClient, FishAudioSpeech, isFishSampleUrl } from './voice/fish'
 import { listMacVoices } from './voice/tts'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
+import { StudioService } from './studio/service'
+import { CreativeDirector } from './studio/director'
+import { allProviders } from './studio/providers'
 import { ArchiveService } from './archive/service'
 import { LocalStorage } from './archive/storage'
 import { LibraryService } from './library'
@@ -121,6 +124,7 @@ export class JarvisApp {
   readonly account: AccountService
   readonly library: LibraryService
   readonly archive: ArchiveService
+  readonly studio: StudioService
   readonly browser: BrowserService
   readonly vision: VisionService
   readonly mac: MacSystemController
@@ -251,6 +255,8 @@ export class JarvisApp {
           return { result: 'Morning briefing delivered.', verified: true }
         },
         agent: (job, ctx) => this.runAgentJob(job, ctx),
+        // Video Creation Centre: generation and render jobs (state in studio_jobs; resumable).
+        studio: async (job, ctx) => this.studio.run(Number(job.payload.studioJobId), ctx.signal),
         // Built-in housekeeping, by name (no code from the job itself is ever run).
         system: async (job) => {
           if (job.payload.task === 'finance.snapshot') {
@@ -269,6 +275,33 @@ export class JarvisApp {
           }
           throw new Error(`Unknown system task ${String(job.payload.task)}`)
         }
+      }
+    })
+    // VIDEO CREATION CENTRE: one production service on the shared job engine, Archive and AI provider.
+    this.studio = new StudioService({
+      db: this.repos.db,
+      archive: this.archive,
+      director: new CreativeDirector({
+        complete: (p) => this.provider().complete(p),
+        preferences: async () => {
+          const r = await this.memory.recall('video production preference style format voice editing music colour transitions', { limit: 12, touch: false })
+          return r.memories.map((m) => m.content).filter((c) => /video|film|edit|style|voice|music|transition|colou?r|grade|format|vertical|cinematic|subtitle|caption/i.test(c)).slice(0, 8)
+        }
+      }),
+      providers: () => allProviders((name) => this.vault.get(name as never)),
+      settings: () => this.settings.studio,
+      jobs: { create: (n) => this.jobs.create(n), cancel: (id, reason) => this.jobs.cancel(id, reason) },
+      native: this.native,
+      dataDir: paths.dataDir,
+      emit,
+      log: this.log,
+      lastTest: (id) => {
+        const r = this.repos.db.$raw.prepare('SELECT last_test_at, last_test_ok, last_test_detail FROM plugin_state WHERE id = ?').get(id) as { last_test_at: string | null; last_test_ok: number | null; last_test_detail: string | null } | undefined
+        return r?.last_test_at ? { at: r.last_test_at, ok: !!r.last_test_ok, detail: r.last_test_detail ?? '' } : null
+      },
+      remember: async (text) => {
+        const r = await this.memory.save(text, { category: 'preference', source: 'user', importance: 0.6 })
+        return r.status === 'pending' ? `Waiting for your approval in Memory: ${r.reason}` : r.status === 'duplicate' ? 'Already remembered.' : 'Remembered.'
       }
     })
     const approvals = new ApprovalBroker(emit)
@@ -298,6 +331,7 @@ export class JarvisApp {
         jobs: this.jobs,
         finance: this.finance,
         archive: this.archive,
+        studio: this.studio,
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -396,6 +430,19 @@ export class JarvisApp {
       archive: () => {
         const f = this.archive.folders()
         return { stats: this.archive.stats(), settings: this.settings.archive, reader: this.native.available, folders: f.length, autoFolders: f.filter((x) => x.auto).length }
+      },
+      studio: () => {
+        const db = this.repos.db.$raw
+        const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n
+        return {
+          projects: n('SELECT count(*) AS n FROM studio_projects WHERE trashed_at IS NULL'),
+          active: n(`SELECT count(*) AS n FROM studio_jobs WHERE status IN ('queued','submitting','running','downloading')`),
+          failed: n(`SELECT count(*) AS n FROM studio_jobs WHERE status = 'failed' AND updated_at > datetime('now', '-1 day')`),
+          providers: this.studio.providerInfo(),
+          renderer: this.native.available,
+          spend: this.studio.monthSpend(),
+          limit: this.settings.studio?.monthlyUsd ?? 25
+        }
       }
     })
     this.intel = new IntelService({
@@ -455,6 +502,68 @@ export class JarvisApp {
     this.jobs.ensure('system:archive-scan', { kind: 'system', title: 'Archive indexing', objective: 'Imports new media from the folders you set to auto-import, and finishes thumbnails and on-device analysis.', recur: 'every:1h', payload: { task: 'archive.scan' }, priority: 5 }, true)
     this.jobs.ensure('system:finance-snapshot', { kind: 'system', title: 'Net worth snapshot', objective: 'Records today’s net worth for the history chart.', recur: 'daily@23:50', payload: { task: 'finance.snapshot' }, priority: 4 }, true)
     this.jobs.start()
+  }
+
+  /** VIDEO CREATION CENTRE RPCs. Paid generation requires confirm:true from the UI's cost confirmation. */
+  private studioHandlers() {
+    const S = this.studio
+    const media = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'tif', 'tiff', 'mp4', 'mov', 'm4v', 'webm', 'mp3', 'm4a', 'wav', 'aiff', 'aif', 'aac', 'caf', 'flac']
+    const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x > 0).slice(0, 2000) : [])
+    return {
+      'studio.list': (o?: { archived?: boolean; trash?: boolean }) => S.list(o ?? {}),
+      'studio.get': (id: number) => S.get(id),
+      'studio.create': (p: Parameters<StudioService['create']>[0]) => S.create(p),
+      'studio.save': (id: number, patch: Parameters<StudioService['save']>[1]) => S.save(id, patch ?? {}, { fromJob: false }),
+      'studio.versions': (id: number) => S.versions(id),
+      'studio.snapshot': (id: number, label: string) => S.snapshot(id, String(label || 'Saved version')),
+      'studio.restoreVersion': (id: number, v: number) => S.restoreVersion(id, v),
+      'studio.duplicate': (id: number) => S.duplicate(id),
+      'studio.setArchived': (id: number, a: boolean) => S.setArchived(id, !!a),
+      'studio.trash': (id: number) => S.trash(id),
+      'studio.restore': (id: number) => S.restore(id),
+      'studio.purge': async (id: number) => {
+        const p = S.get(id)
+        const w = this.window
+        const opts: Electron.MessageBoxOptions = { type: 'warning', message: `Permanently delete the project “${p.name}”?`, detail: 'Its plan, timeline, versions and approval history are deleted. Its media stays in the Archive (in the collection “Video · …”). This cannot be undone.', buttons: ['Delete project', 'Cancel'], defaultId: 1, cancelId: 1 }
+        const r = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)
+        if (r.response !== 0) return false
+        S.purge(id)
+        return true
+      },
+      'studio.approvals': (id: number) => ({ approvals: S.approvals(id), gates: S.gates(id) }),
+      'studio.decide': (id: number, stage: Parameters<StudioService['decide']>[1], decision: Parameters<StudioService['decide']>[2], note?: string) => S.decide(id, stage, decision, note ?? '', 'user'),
+      'studio.develop': (id: number, idea: string) => S.develop(id, String(idea ?? '').slice(0, 4000)),
+      'studio.writeScript': (id: number) => S.writeScript(id),
+      'studio.buildStoryboard': (id: number) => S.buildStoryboard(id),
+      'studio.enhance': (prompt: string, o: Parameters<StudioService['enhance']>[1]) => S.enhance(String(prompt ?? '').slice(0, 4000), o),
+      'studio.audioPlan': (id: number) => S.audioPlan(id),
+      'studio.rememberPreference': (text: string) => S.rememberPreference(String(text ?? '').slice(0, 500)),
+      'studio.assets': (id: number) => S.assets(id),
+      'studio.link': (id: number, list: number[], role: string) => S.link(id, ids(list), String(role || 'footage')),
+      'studio.unlink': (id: number, list: number[]) => S.unlink(id, ids(list)),
+      'studio.importFiles': async (id: number, role: string) => {
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title: 'Add media to this video project', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Video, images and audio', extensions: media }] }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        return r.canceled || !r.filePaths.length ? null : S.importFiles(id, r.filePaths, String(role || 'footage'))
+      },
+      'studio.importPaths': (id: number, paths: string[], role: string) => S.importFiles(id, (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 500), String(role || 'footage')),
+      'studio.saveRecording': (id: number, wav: string, name: string) => {
+        if (typeof wav !== 'string' || wav.length > 400_000_000) throw new Error('Invalid recording')
+        return S.importBytes(id, Buffer.from(wav, 'base64'), `${String(name || 'Recording').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80)}.wav`, 'dialogue', { generated: false })
+      },
+      'studio.providers': () => S.providerInfo(),
+      'studio.voices': async (pid: string) => (await S.provider(pid).voices?.()) ?? [],
+      'studio.spend': () => ({ month: S.monthSpend(), limit: this.settings.studio?.monthlyUsd ?? 25 }),
+      'studio.generate': (q: Parameters<StudioService['queueGeneration']>[0]) => S.queueGeneration({ ...q, origin: 'user' }),
+      'studio.jobs': (pid?: number) => S.jobs(pid),
+      'studio.cancelJob': (id: number) => S.cancelJob(id),
+      'studio.check': (id: number) => S.check(id),
+      'studio.render': (id: number, q: 'final' | 'preview') => S.queueRender(id, { quality: q === 'final' ? 'final' : 'preview' }),
+      'studio.peaks': (mid: number) => this.archive.peaks(mid, 1200),
+      'studio.append': (id: number, list: number[], at?: number) => S.appendToTimeline(id, ids(list), at),
+      'studio.overview': () => S.overview()
+    }
   }
 
   /** ARCHIVE CENTRE RPCs. Permanent deletion always asks in a macOS dialog, whatever called it. */
@@ -1867,6 +1976,7 @@ export class JarvisApp {
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
       ...this.financeHandlers(),
       ...this.archiveHandlers(),
+      ...this.studioHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

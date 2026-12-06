@@ -123,7 +123,7 @@ export function Viewer({ items, index, onIndex, onClose, collections, allTags }:
           </IconBtn>
         </div>
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          {it.kind === 'photo' ? <PhotoStage it={it} zoom={zoom} setZoom={setZoom} /> : <Player key={it.id} it={it} ref_={video} />}
+          {it.kind === 'photo' ? <PhotoStage it={it} zoom={zoom} setZoom={setZoom} /> : it.kind === 'audio' ? <AudioStage key={it.id} it={it} ref_={video as unknown as React.RefObject<HTMLAudioElement | null>} /> : <Player key={it.id} it={it} ref_={video} />}
           {items.length > 1 && (
             <>
               <button className="arc-nav left-3" onClick={() => go(-1)} aria-label="Previous (←)" title="Previous (←)">
@@ -483,5 +483,25 @@ function Details({ it, detail, collections, allTags, cloud, onClose }: { it: Med
         )}
       </div>
     </aside>
+  )
+}
+
+/** Audio items (voiceovers, music, effects): a waveform-style stage with the native audio controls. */
+function AudioStage({ it, ref_ }: { it: MediaItem; ref_: React.RefObject<HTMLAudioElement | null> }) {
+  const [peaks, setPeaks] = useState<number[] | null>(null)
+  useEffect(() => void call('studio.peaks', it.id).then(setPeaks, () => setPeaks(null)), [it.id])
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 p-10">
+      <div className="flex h-40 w-full max-w-3xl items-center gap-[2px]" aria-hidden>
+        {(peaks ?? Array.from({ length: 120 }, () => 0.08)).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 240)) === 0).map((v, i) => (
+          <span key={i} className="flex-1 rounded-full bg-[var(--accent)] opacity-70" style={{ height: `${Math.max(3, v * 100)}%` }} />
+        ))}
+      </div>
+      <audio ref={ref_} src={originalSrc(it)} controls preload="metadata" className="w-full max-w-3xl" />
+      <div className="text-[12px] text-muted">
+        {it.ext.toUpperCase()} · {formatDuration(it.durationMs)}
+        {it.provenance?.prompt ? ` · “${it.provenance.prompt.slice(0, 120)}”` : ''}
+      </div>
+    </div>
   )
 }

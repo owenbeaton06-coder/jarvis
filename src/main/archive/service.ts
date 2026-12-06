@@ -82,6 +82,8 @@ interface Row {
   status: MediaItem['status']
   analysis: MediaItem['analysis']
   error: string | null
+  provenance: string | null
+  peaks: string | null
   collections?: string | null
 }
 
@@ -114,6 +116,7 @@ export interface ArchiveDeps {
     available: boolean
     mediaIngest(items: { path: string; kind: MediaKind; thumb: string; preview?: string }[], max: number): Promise<{ items: Probe[] }>
     mediaAnalyze(items: { path: string; kind: MediaKind; ocr: boolean }[]): Promise<{ items: Analysis[] }>
+    mediaPeaks?(path: string, buckets: number): Promise<{ peaks: number[]; durationMs: number }>
   }
   settings: () => ArchiveSettings
   emit: (e: MainEvent) => void
@@ -215,7 +218,8 @@ export class ArchiveService {
       faces: r.faces,
       hasThumb: !!r.thumb,
       hasPreview: !!r.preview,
-      collections: r.collections ? r.collections.split(',').map(Number) : []
+      collections: r.collections ? r.collections.split(',').map(Number) : [],
+      provenance: r.provenance ? JSON.parse(r.provenance) : null
     }
   }
 
@@ -339,7 +343,7 @@ export class ArchiveService {
   stats(): ArchiveStats {
     const one = <T>(sql: string, ...a: unknown[]) => this.db.prepare(sql).get(...a) as T
     const c = one<Record<string, number>>(
-      `SELECT count(*) AS total, sum(kind='photo') AS photos, sum(kind='video') AS videos, sum(source='screenshot') AS screenshots, sum(source='recording') AS recordings, sum(favourite) AS favourites, coalesce(sum(size),0) AS bytes, sum(added_at >= ?) AS recent, sum(status='pending') AS pending, sum(analysis='queued') AS analysing FROM media_items WHERE trashed_at IS NULL`,
+      `SELECT count(*) AS total, sum(kind='photo') AS photos, sum(kind='video') AS videos, sum(kind='audio') AS audio, sum(source='screenshot') AS screenshots, sum(source='recording') AS recordings, sum(favourite) AS favourites, coalesce(sum(size),0) AS bytes, sum(added_at >= ?) AS recent, sum(status='pending') AS pending, sum(analysis='queued') AS analysing FROM media_items WHERE trashed_at IS NULL`,
       new Date(Date.now() - 7 * 86400_000).toISOString()
     )
     const trash = one<{ n: number; b: number }>('SELECT count(*) AS n, coalesce(sum(size),0) AS b FROM media_items WHERE trashed_at IS NOT NULL')
@@ -350,6 +354,7 @@ export class ArchiveService {
       total: c.total ?? 0,
       photos: c.photos ?? 0,
       videos: c.videos ?? 0,
+      audio: c.audio ?? 0,
       screenshots: c.screenshots ?? 0,
       recordings: c.recordings ?? 0,
       favourites: c.favourites ?? 0,
@@ -413,12 +418,13 @@ export class ArchiveService {
   }
 
   /** Import bytes JARVIS produced (a camera snapshot, a browser screenshot, a generated image). */
-  async importBytes(bytes: Buffer, name: string, source: MediaSource): Promise<{ id: number; duplicate: boolean }> {
+  async importBytes(bytes: Buffer, name: string, source: MediaSource, provenance?: import('@shared/archive').Provenance): Promise<{ id: number; duplicate: boolean }> {
     const ext = extname(name).slice(1).toLowerCase()
     const kind = kindOfExt(ext)
     if (!kind) throw new Error(`Unsupported file type .${ext}. ${SUPPORTED_HINT}`)
     const hash = createHash('sha256').update(bytes).digest('hex')
     const r = await this.addFile({ hash, kind, ext, name, size: bytes.length, created: now(), source, sourcePath: null, put: (key) => this.d.storage.putBytes(bytes, key) })
+    if (provenance && !r.duplicate) this.setProvenance(r.id, provenance)
     if (!r.duplicate) {
       this.lastImport = now()
       this.kick()
@@ -434,7 +440,7 @@ export class ArchiveService {
     if (!(await this.d.storage.exists(key))) await f.put(key)
     const t = now()
     const source = detectSource(f.name, null, f.kind, f.source)
-    const analysis = this.settings().analysis.onDevice ? 'queued' : 'off'
+    const analysis = this.settings().analysis.onDevice && f.kind !== 'audio' ? 'queued' : 'off'
     const r = this.db
       .prepare(`INSERT INTO media_items (hash, kind, name, original_name, ext, mime, size, storage, rel_path, file_created_at, added_at, modified_at, source, source_path, status, analysis) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
       .run(f.hash, f.kind, f.name.replace(/\.[^.]+$/, ''), f.name, f.ext, MIME[f.ext] ?? 'application/octet-stream', f.size, this.d.storage.id, key, f.created, t, t, source, f.sourcePath, analysis)
@@ -519,7 +525,7 @@ export class ArchiveService {
       const category = categorize({ kind: r.kind, name: r.original_name, source, labels: [], text: '', embedded: p.embedded, software: p.software, camera: p.camera, faces: null })
       const failed = !!p.error
       upd.run(
-        p.width ?? null,
+        r.kind === 'audio' ? null : p.width ?? null,
         p.height ?? null,
         p.durationMs ?? null,
         p.hasAudio === undefined ? null : p.hasAudio ? 1 : 0,
@@ -534,7 +540,7 @@ export class ArchiveService {
         category,
         failed ? 'error' : 'ready',
         p.error ?? null,
-        failed ? 1 : 0,
+        failed || r.kind === 'audio' ? 1 : 0,
         r.id
       )
       this.reindex(r.id)
@@ -564,6 +570,27 @@ export class ArchiveService {
       this.reindex(r.id)
     })
     this.touch(rows.map((r) => r.id))
+  }
+
+  /** Where an item came from (generated by which provider/model, for which project). */
+  setProvenance(id: number, p: import('@shared/archive').Provenance): void {
+    this.db.prepare('UPDATE media_items SET provenance = ? WHERE id = ?').run(JSON.stringify(p), id)
+    this.touch([id])
+  }
+
+  /** Waveform peaks (0..1, `buckets` values) for audio and video items, computed once on this Mac and cached. */
+  async peaks(id: number, buckets = 600): Promise<number[] | null> {
+    const r = this.row(id)
+    if (!r || r.kind === 'photo') return null
+    if (r.peaks) {
+      const p = JSON.parse(r.peaks) as number[]
+      if (p.length === buckets) return p
+    }
+    if (!this.d.native.available || !this.d.native.mediaPeaks) return null
+    const out = await this.d.native.mediaPeaks(this.d.storage.path(r.rel_path), buckets).catch(() => null)
+    if (!out) return null
+    this.db.prepare('UPDATE media_items SET peaks = ? WHERE id = ?').run(JSON.stringify(out.peaks), id)
+    return out.peaks
   }
 
   /** Re-run on-device analysis (e.g. after turning it on, or for selected items). */
@@ -870,6 +897,12 @@ export class ArchiveService {
   }
 
   // ---------------------------------------------------------------- files
+
+  /** Absolute path of the JPEG thumbnail, if there is one. */
+  thumbPath(id: number): string | null {
+    const r = this.row(id)
+    return r?.thumb ? this.d.storage.path(r.thumb) : null
+  }
 
   /** Absolute path of the stored original (for Reveal/Open/Export). */
   originalPath(id: number): string {

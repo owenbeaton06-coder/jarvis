@@ -679,6 +679,9 @@ function FilterPanel({ f, set, stats, onClear }: { f: Filters; set: (f: Filters)
           <Chip on={f.kinds.includes('video')} onClick={() => set({ ...f, kinds: toggle(f.kinds, 'video') })}>
             Videos
           </Chip>
+          <Chip on={f.kinds.includes('audio')} onClick={() => set({ ...f, kinds: toggle(f.kinds, 'audio') })}>
+            Audio
+          </Chip>
           <Chip on={f.favourite} onClick={() => set({ ...f, favourite: !f.favourite })}>
             <Heart size={10} /> Favourites
           </Chip>

@@ -244,6 +244,43 @@ export interface Rpc {
   'system.monitorFocus': (on: boolean) => void
   'system.snapshot': () => SystemSnapshot
   'companion.state': () => CompanionState
+  'studio.list': (o?: { archived?: boolean; trash?: boolean }) => import('./studio').ProjectSummary[]
+  'studio.get': (id: number) => import('./studio').Project
+  'studio.create': (p: { name: string; description?: string; category?: import('./studio').VideoCategory; aspect?: import('./studio').Aspect; resolution?: import('./studio').Resolution; fps?: number; idea?: string }) => import('./studio').Project
+  'studio.save': (id: number, patch: Partial<Pick<import('./studio').Project, 'name' | 'description' | 'status' | 'category' | 'aspect' | 'resolution' | 'fps' | 'concept' | 'script' | 'storyboard' | 'continuity' | 'settings' | 'timeline'>>) => { revision: number; updatedAt: string }
+  'studio.versions': (id: number) => import('./studio').ProjectVersion[]
+  'studio.snapshot': (id: number, label: string) => import('./studio').ProjectVersion
+  'studio.restoreVersion': (id: number, versionId: number) => import('./studio').Project
+  'studio.duplicate': (id: number) => import('./studio').Project
+  'studio.setArchived': (id: number, archived: boolean) => void
+  'studio.trash': (id: number) => void
+  'studio.restore': (id: number) => void
+  'studio.purge': (id: number) => boolean
+  'studio.approvals': (id: number) => { approvals: import('./studio').Approval[]; gates: Record<import('./studio').StageId, import('./studio').Decision | null> }
+  'studio.decide': (id: number, stage: import('./studio').StageId, decision: import('./studio').Decision, note?: string) => import('./studio').Approval[]
+  'studio.develop': (id: number, idea: string) => import('./studio').Project
+  'studio.writeScript': (id: number) => import('./studio').Project
+  'studio.buildStoryboard': (id: number) => import('./studio').Project
+  'studio.enhance': (prompt: string, o: { projectId?: number; kind: 'video' | 'image'; shotId?: string }) => { prompt: string; negative: string; changes: string[]; missing: string[] }
+  'studio.audioPlan': (id: number) => { type: 'voice' | 'music' | 'sfx'; sceneId: string; startSec: number; durationSec: number; text: string }[]
+  'studio.rememberPreference': (text: string) => string
+  'studio.assets': (id: number) => (import('./archive').MediaItem & { role: string; sceneId: string | null; shotId: string | null })[]
+  'studio.link': (id: number, mediaIds: number[], role: string) => number
+  'studio.unlink': (id: number, mediaIds: number[]) => void
+  'studio.importFiles': (id: number, role: string) => { ids: number[]; skipped: { name: string; reason: string }[] } | null
+  'studio.importPaths': (id: number, paths: string[], role: string) => { ids: number[]; skipped: { name: string; reason: string }[] }
+  'studio.saveRecording': (id: number, wavBase64: string, name: string) => number
+  'studio.providers': () => import('./studio').ProviderInfo[]
+  'studio.voices': (providerId: string) => { id: string; name: string; detail?: string }[]
+  'studio.spend': () => { month: number; limit: number }
+  'studio.generate': (q: { projectId: number; kind: 'video' | 'image' | 'voice' | 'sfx' | 'music'; provider: string; model: string; prompt: string; negativePrompt?: string; seconds?: number; aspect?: import('./studio').Aspect; referenceIds?: number[]; sceneId?: string; shotId?: string; voice?: string; audio?: boolean; confirm?: boolean; consent?: boolean; originalPrompt?: string; placeAt?: number | null }) => import('./studio').StudioJob
+  'studio.jobs': (projectId?: number) => import('./studio').StudioJob[]
+  'studio.cancelJob': (id: number) => import('./studio').StudioJob
+  'studio.check': (id: number) => { issues: import('./studio').TimelineIssue[]; durationMs: number }
+  'studio.render': (id: number, quality: 'final' | 'preview') => import('./studio').StudioJob
+  'studio.peaks': (mediaId: number) => number[] | null
+  'studio.append': (id: number, mediaIds: number[], at?: number) => import('./studio').Timeline
+  'studio.overview': () => { bytes: number; assets: number; generated: import('./archive').MediaItem[]; activity: { at: string; text: string; projectId: number }[] }
   'archive.query': (q: import('./archive').MediaQuery) => import('./archive').MediaPage
   'archive.get': (id: number) => (import('./archive').MediaItem & { suggestedCollections: import('./archive').MediaCollection[] }) | null
   'archive.stats': () => import('./archive').ArchiveStats
@@ -396,6 +433,10 @@ export interface Rpc {
 export type RpcMethod = keyof Rpc
 
 export const RPC_METHODS: RpcMethod[] = [
+  'studio.list', 'studio.get', 'studio.create', 'studio.save', 'studio.versions', 'studio.snapshot', 'studio.restoreVersion', 'studio.duplicate', 'studio.setArchived', 'studio.trash', 'studio.restore', 'studio.purge',
+  'studio.approvals', 'studio.decide', 'studio.develop', 'studio.writeScript', 'studio.buildStoryboard', 'studio.enhance', 'studio.audioPlan', 'studio.rememberPreference',
+  'studio.assets', 'studio.link', 'studio.unlink', 'studio.importFiles', 'studio.importPaths', 'studio.saveRecording', 'studio.providers', 'studio.voices', 'studio.spend',
+  'studio.generate', 'studio.jobs', 'studio.cancelJob', 'studio.check', 'studio.render', 'studio.peaks', 'studio.append', 'studio.overview',
   'archive.query', 'archive.get', 'archive.stats', 'archive.recent', 'archive.pickFiles', 'archive.import', 'archive.update', 'archive.bulk', 'archive.trash', 'archive.restore', 'archive.purge', 'archive.emptyTrash',
   'archive.collections', 'archive.saveCollection', 'archive.deleteCollection', 'archive.addToCollection', 'archive.removeFromCollection', 'archive.folders', 'archive.addFolder', 'archive.setFolderAuto', 'archive.removeFolder', 'archive.scanFolder',
   'archive.reanalyse', 'archive.describe', 'archive.reveal', 'archive.openOriginal', 'archive.export', 'archive.remember', 'archive.saveSnapshot',

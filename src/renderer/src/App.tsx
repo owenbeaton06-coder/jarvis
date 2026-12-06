@@ -37,6 +37,7 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const mode = settings?.mode ?? 'standby'
   const centerView = useStore((s) => s.centerView)
+  const studioChat = useStore((s) => s.studioChat)
   const memoryUniverse = useStore((s) => s.memoryUniverse)
   const deckExpanded = useStore((s) => s.deckExpanded)
   const chatView = useStore((s) => s.chatView)
@@ -95,6 +96,7 @@ export function App() {
   useEffect(
     () =>
       window.jarvis.on((e) => {
+        if (e.type === 'studio-open') useStore.setState({ centerView: 'studio', workspace: null, financeOverlay: false, studioFocus: { projectId: e.projectId, section: e.section, at: Date.now() } })
         if (e.type === 'archive-open') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false, archiveFocus: { id: e.id, ids: e.ids, query: e.query, at: Date.now() } })
         if (e.type !== 'navigate') return
         if (e.target === 'workspace:system') useStore.setState({ workspace: 'system' })
@@ -235,8 +237,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} /> : layouts[mode]}
-          {(centerView || mode !== 'standby') && (
+          {centerView ? <CenterView view={centerView} wide={centerView === 'studio' && !studioChat} /> : layouts[mode]}
+          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && (
             <aside className="min-h-0">
               <Comms />
             </aside>

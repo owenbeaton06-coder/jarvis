@@ -1,7 +1,8 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
+import { ArrowLeft, Clapperboard, Cpu, GraduationCap, Images, Wallet } from 'lucide-react'
+import { Studio } from '../studio/Studio'
 import { ArchiveCentre } from '../archive/ArchiveCentre'
 import { LearnMode } from '../learn/LearnMode'
 import { Finance } from '../finance/Finance'
@@ -12,13 +13,14 @@ const VIEWS = {
   system: { title: 'System Intelligence', icon: <Cpu size={14} /> },
   finance: { title: 'Financial Intelligence', icon: <Wallet size={14} /> },
   learn: { title: 'Learn Mode', icon: <GraduationCap size={14} /> },
-  archive: { title: 'Archive Centre', icon: <Images size={14} /> }
+  archive: { title: 'Archive Centre', icon: <Images size={14} /> },
+  studio: { title: 'Video Creation Centre', icon: <Clapperboard size={14} /> }
 } as const
 
-export function CenterView({ view }: { view: 'system' | 'finance' | 'learn' | 'archive' }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
-    <section className="hud-panel col-span-2 flex min-h-0 flex-col overflow-hidden" aria-label={VIEWS[view].title}>
+    <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
       <div className="flex shrink-0 items-center gap-3 border-b border-[rgba(var(--accent-rgb),0.12)] px-3 py-2">
         <button className="hud-btn flex items-center gap-1.5" onClick={() => useStore.setState({ centerView: null })} title="Back to the home screen (Esc)">
           <ArrowLeft size={13} /> Home
@@ -30,7 +32,11 @@ export function CenterView({ view }: { view: 'system' | 'finance' | 'learn' | 'a
           {VIEWS[other].icon} {VIEWS[other].title}
         </button>
       </div>
-      {view === 'archive' ? (
+      {view === 'studio' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Studio />
+        </div>
+      ) : view === 'archive' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <ArchiveCentre />
         </div>

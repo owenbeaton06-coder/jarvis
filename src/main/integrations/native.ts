@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import type { CalendarDetails, CalendarInfo, DeleteResult, DeleteSpan, AppearanceState, AudioDevice, AudioStatus, AxElement, AxTree, BluetoothDevice, BluetoothStatus, CalendarEvent, DisplayInfo, Reminder, WifiStatus } from '@shared/types'
 
@@ -48,6 +48,48 @@ export class NativeBridge {
   /** Archive: on-device Vision labels, face count and text (OCR) for a batch of stored files. */
   mediaAnalyze(items: { path: string; kind: 'photo' | 'video'; ocr: boolean }[]): Promise<{ items: import('../archive/service').Analysis[] }> {
     return this.call('media-analyze', { items }, 90000 + items.length * 30000)
+  }
+  /** Waveform peaks for an audio or video file. */
+  mediaPeaks(path: string, buckets: number): Promise<{ peaks: number[]; durationMs: number }> {
+    return this.call('media-peaks', { path, buckets }, 120000)
+  }
+  /** Run a long native command, streaming its JSON progress lines (e.g. the video renderer). */
+  stream(cmd: string, args: Record<string, unknown>, onLine: (o: Record<string, unknown>) => void, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    if (!this.available) return Promise.reject(new Error(this.unavailable))
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.binPath, [cmd, JSON.stringify(args)], { stdio: ['ignore', 'pipe', 'pipe'] })
+      let buf = ''
+      let last: Record<string, unknown> | null = null
+      let err = ''
+      const abort = () => child.kill('SIGTERM')
+      signal?.addEventListener('abort', abort, { once: true })
+      child.stdout.on('data', (d: Buffer) => {
+        buf += d.toString()
+        let i
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim()
+          buf = buf.slice(i + 1)
+          if (!line) continue
+          try {
+            const o = JSON.parse(line) as Record<string, unknown>
+            last = o
+            onLine(o)
+          } catch {
+            /* not JSON */
+          }
+        }
+      })
+      child.stderr.on('data', (d: Buffer) => (err += d.toString()).length > 4000 && (err = err.slice(-4000)))
+      child.on('error', reject)
+      child.on('close', (code) => {
+        signal?.removeEventListener('abort', abort)
+        if (signal?.aborted) return reject(new Error('Cancelled'))
+        const l = last as Record<string, unknown> | null
+        if (l && typeof l.error === 'string') return reject(new Error(l.error))
+        if (code !== 0) return reject(new Error(`Renderer exited with code ${code}${err ? `: ${err.trim().split('\n').pop()}` : ''}`))
+        resolve(l ?? {})
+      })
+    })
   }
   access(): Promise<{ calendar: Access; reminders: Access }> {
     return this.call('access')

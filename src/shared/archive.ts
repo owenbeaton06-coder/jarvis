@@ -2,7 +2,7 @@
 // detection, the natural-language search parser), used by the Mac app's ArchiveService, its tools and
 // the renderer. Nothing here touches files.
 
-export type MediaKind = 'photo' | 'video'
+export type MediaKind = 'photo' | 'video' | 'audio'
 /** Where an item came from. */
 export type MediaSource = 'upload' | 'folder' | 'screenshot' | 'recording' | 'camera' | 'browser' | 'generated'
 export const MEDIA_SOURCES: { id: MediaSource; label: string }[] = [
@@ -17,6 +17,7 @@ export const MEDIA_SOURCES: { id: MediaSource; label: string }[] = [
 
 export const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'tif', 'tiff', 'bmp', 'avif'] as const
 export const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] as const
+export const AUDIO_EXT = ['mp3', 'm4a', 'wav', 'aiff', 'aif', 'aac', 'caf', 'flac'] as const
 /** Formats Chromium can show directly; others are shown through a converted preview. */
 export const WEB_IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif'])
 /** Video containers JARVIS's player can usually play (codec permitting); others open in their own app. */
@@ -24,6 +25,7 @@ export const PLAYABLE_VIDEO_EXT = new Set(['mp4', 'mov', 'm4v', 'webm'])
 
 export const MIME: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp', avif: 'image/avif',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aiff: 'audio/aiff', aif: 'audio/aiff', aac: 'audio/aac', caf: 'audio/x-caf', flac: 'audio/flac',
   mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo'
 }
 
@@ -31,6 +33,7 @@ export function kindOfExt(ext: string): MediaKind | null {
   const e = ext.toLowerCase().replace(/^\./, '')
   if ((IMAGE_EXT as readonly string[]).includes(e)) return 'photo'
   if ((VIDEO_EXT as readonly string[]).includes(e)) return 'video'
+  if ((AUDIO_EXT as readonly string[]).includes(e)) return 'audio'
   return null
 }
 
@@ -45,6 +48,7 @@ export const SMART_CATEGORIES = [
   { id: 'personal', label: 'Personal photos' },
   { id: 'ai-generated', label: 'AI-generated images' },
   { id: 'videos', label: 'Videos' },
+  { id: 'audio', label: 'Audio' },
   { id: 'unknown', label: 'Unknown' }
 ] as const
 export type SmartCategory = (typeof SMART_CATEGORIES)[number]['id']
@@ -96,6 +100,19 @@ export interface MediaItem {
   /** Shown through a converted preview (HEIC, TIFF). */
   hasPreview: boolean
   collections: number[]
+  /** Who or what made it: user-provided, or generated (provider, model, prompt) and for which project. */
+  provenance: Provenance | null
+}
+
+export interface Provenance {
+  generated: boolean
+  provider?: string
+  model?: string
+  prompt?: string
+  project?: { id: number; name: string }
+  role?: string
+  license?: string
+  at?: string
 }
 
 export type SortKey = 'newest' | 'oldest' | 'modified' | 'name' | 'largest' | 'smallest' | 'longest' | 'shortest'
@@ -162,6 +179,7 @@ export interface ArchiveStats {
   total: number
   photos: number
   videos: number
+  audio: number
   screenshots: number
   recordings: number
   favourites: number
@@ -247,6 +265,7 @@ const FIN_WORDS = /\b(balance|portfolio|account|transaction|invoice|statement|re
  */
 export function categorize(s: CategorySignals): SmartCategory {
   const meta = `${s.name} ${s.embedded ?? ''} ${s.software ?? ''}`
+  if (s.kind === 'audio') return 'audio'
   if (s.source === 'generated' || GENERATED.test(meta)) return 'ai-generated'
   const text = s.text ?? ''
   const money = (text.match(MONEY) ?? []).length
@@ -302,7 +321,7 @@ const SYNONYMS: Record<string, string[]> = {
   food: ['food', 'meal', 'dish']
 }
 
-const FILLER = /\b(find|show|me|my|all|any|the|a|an|of|with|containing|contains|that|which|i|we|you|please|jarvis|hey|get|open|display|pull up|look for|search|for|from|in|on|at|images?|pictures?|pics?|photos?|photographs?|videos?|clips?|movies?|footage|media|files?|items?|stuff|things|everything|ones?|have|has|had|took|taken|saved|added|uploaded|imported|made|recorded|captured|shot|longer|shorter|than|over|under|more|less|minutes?|mins?|seconds?|secs?|hours?|hrs?|earlier|recently|recent|latest|newest|oldest|just|ago|last|this|past|today|yesterday|week|month|year|favou?rites?|favou?rited|starred|liked|screenshots?|screen ?shots?|screen recordings?|recordings?|and|or|to|is|are|was|were|it|its|some|can|could|you|show)\b/gi
+const FILLER = /\b(find|show|me|my|all|any|the|a|an|of|with|containing|contains|that|which|i|we|you|please|jarvis|hey|get|open|display|pull up|look for|search|for|from|in|on|at|images?|pictures?|pics?|photos?|photographs?|videos?|clips?|movies?|footage|media|files?|items?|audio|sounds?|music|songs?|voiceovers?|tracks?|stuff|things|everything|ones?|have|has|had|took|taken|saved|added|uploaded|imported|made|recorded|captured|shot|longer|shorter|than|over|under|more|less|minutes?|mins?|seconds?|secs?|hours?|hrs?|earlier|recently|recent|latest|newest|oldest|just|ago|last|this|past|today|yesterday|week|month|year|favou?rites?|favou?rited|starred|liked|screenshots?|screen ?shots?|screen recordings?|recordings?|and|or|to|is|are|was|were|it|its|some|can|could|you|show)\b/gi
 
 export interface ParsedSearch {
   query: Partial<MediaQuery>
@@ -327,7 +346,10 @@ export function parseSearch(text: string, now = new Date()): ParsedSearch {
     q.sources = ['screenshot']
     understood.push('Screenshots')
   }
-  if (/\b(videos?|clips?|movies?|footage)\b/.test(t) || /\b(longer|shorter) than\b/.test(t)) {
+  if (/\b(audio|sounds?|music|songs?|voiceovers?|voice ?overs?|narrations?|sound effects?|sfx|tracks?)\b/.test(t) && !/\b(videos?|photos?|images?)\b/.test(t)) {
+    q.kinds = ['audio']
+    understood.push('Audio')
+  } else if (/\b(videos?|clips?|movies?|footage)\b/.test(t) || /\b(longer|shorter) than\b/.test(t)) {
     q.kinds = ['video']
     understood.push('Videos')
   } else if (/\b(photos?|pictures?|pics?|images?|photographs?|selfies?)\b/.test(t) || q.sources?.[0] === 'screenshot') {
@@ -345,7 +367,7 @@ export function parseSearch(text: string, now = new Date()): ParsedSearch {
     // "Longer than a minute" excludes a clip of exactly 1:00 (and "shorter than" likewise).
     if (/longer|more|over/.test(dur[1])) q.minDurationMs = ms + 1
     else q.maxDurationMs = ms - 1
-    q.kinds = ['video']
+    if (q.kinds?.[0] !== 'audio') q.kinds = ['video']
     understood.push(`${/longer|more|over/.test(dur[1]) ? 'Longer' : 'Shorter'} than ${dur[2]} ${dur[3]}`)
   }
   // Dates: "saved/added/uploaded/imported" filters by when it entered the archive, otherwise by when it was taken.

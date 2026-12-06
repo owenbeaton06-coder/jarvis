@@ -13,6 +13,7 @@ import type { NativeBridge } from '../integrations/native'
 import { NotionAuth, NotionClient, type NotionPageRef } from '../integrations/notion'
 import { MacMailClient } from '../integrations/macmail'
 import { CANVA_SCOPES, CanvaAuth, CanvaClient } from '../integrations/canva'
+import { mediaPlugins } from './media'
 
 /** What each adapter provides. */
 export interface PluginAdapter {
@@ -68,7 +69,7 @@ export class PluginManager {
     const auth = new CanvaAuth(d.vault, () => d.settings().plugins.canva, d.openExternal)
     this.canva = { auth, client: new CanvaClient(() => auth.accessToken()) }
     this.notionAuth = new NotionAuth(d.vault, () => d.settings().plugins.notion, d.openExternal)
-    this.adapters = [googleCalendar(d), tasks(d), gmail(d, this.macMail), notion(d, this.notion, this.notionAuth), canva(d, this.canva)]
+    this.adapters = [googleCalendar(d), tasks(d), gmail(d, this.macMail), notion(d, this.notion, this.notionAuth), canva(d, this.canva), ...mediaPlugins(d)]
   }
 
   private adapter(id: string): PluginAdapter {

@@ -308,6 +308,52 @@ app.on('second-instance', (_e, argv) => {
     })()
     return
   }
+  // `--rpc-script=<file.json>`: run a list of [method, ...args] RPC calls in the running JARVIS and write
+  // the results to rpc-script.json (dev checks against an isolated profile).
+  const rpcScript = argv.find((a) => a.startsWith('--rpc-script='))?.slice('--rpc-script='.length)
+  if (rpcScript && jarvis) {
+    const j = jarvis
+    void (async () => {
+      const { readFileSync } = await import('node:fs')
+      const steps = JSON.parse(readFileSync(rpcScript, 'utf8')) as [string, ...unknown[]][]
+      const h = j.handlers() as Record<string, (...a: unknown[]) => unknown>
+      const out: unknown[] = []
+      for (const [m, ...args] of steps) {
+        try {
+          // "$n.path" in an argument refers to an earlier result (e.g. "$0.id").
+          const resolved = JSON.parse(JSON.stringify(args).replace(/"\$(\d+)((?:\.\w+)*)"/g, (_s, i, path) => JSON.stringify(path.split('.').filter(Boolean).reduce((o: Record<string, unknown>, k: string) => o?.[k] as Record<string, unknown>, out[Number(i)] as Record<string, unknown>))))
+          out.push(await h[m](...resolved))
+        } catch (e) {
+          out.push({ error: e instanceof Error ? e.message : String(e) })
+        }
+      }
+      j.writeResult('rpc-script.json', { results: out })
+    })()
+    return
+  }
+  // `--studio-preview=<section>[/<projectId>]`: the Video Creation Centre in a hidden window → checks/studio.png.
+  const stArg = argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
+  if (stArg) {
+    void (async () => {
+      const { mkdirSync, writeFileSync } = await import('node:fs')
+      const dir = join(jarvis!.paths.dataDir, 'checks')
+      mkdirSync(dir, { recursive: true })
+      const w = new BrowserWindow({ show: false, width: 1600, height: 960, paintWhenInitiallyHidden: true, backgroundColor: '#03070c', webPreferences: { preload: join(__dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+      checkWindows.add(w.webContents)
+      const consoleErrors: string[] = []
+      w.webContents.on('console-message', (e) => {
+        if (e.level === 'error') consoleErrors.push(e.message.slice(0, 400))
+      })
+      loadRenderer(w, `studio-preview/${stArg}`)
+      await new Promise((r) => setTimeout(r, 6000))
+      writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
+      const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')
+      jarvis?.writeResult('studio-preview.json', { ok: true, text, consoleErrors })
+      checkWindows.delete(w.webContents)
+      w.destroy()
+    })()
+    return
+  }
   // `--archive-import=<path>|<path>…`: import files into the running JARVIS's Archive (dev checks).
   const arcImport = argv.find((a) => a.startsWith('--archive-import='))?.slice('--archive-import='.length)
   if (arcImport && jarvis) {

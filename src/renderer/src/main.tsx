@@ -1,3 +1,4 @@
+import { Studio } from './studio/Studio'
 import { useEffect } from 'react'
 import { ArchiveCentre } from './archive/ArchiveCentre'
 import { load, useStore } from './state/store'
@@ -15,6 +16,21 @@ import { HoloCore } from './hud/HoloCore'
 const surface = location.hash.slice(1)
 // Before the first paint, so the transparent orb window never flashes an opaque background.
 if (surface === 'orb' || surface === 'command') document.documentElement.dataset.surface = surface
+function StudioPreview({ arg }: { arg: string[] }) {
+  useEffect(() => {
+    void load.settings()
+    if (arg[1] && arg[2]) localStorage.setItem(`jarvis.studio.t.${arg[1]}`, arg[2])
+    useStore.setState({ studioFocus: { section: arg[0] || 'overview', projectId: arg[1] ? Number(arg[1]) : undefined, at: Date.now() } })
+  }, [])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Studio />
+      </section>
+    </div>
+  )
+}
+
 function ArchivePreview({ arg }: { arg: string }) {
   useEffect(() => {
     void load.settings()
@@ -40,6 +56,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('studio-preview') ? (
+      <StudioPreview arg={surface.split('/').slice(1)} />
     ) : surface === 'orb' ? (
       <OrbRoot />
     ) : surface === 'command' ? (

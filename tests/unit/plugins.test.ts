@@ -34,9 +34,14 @@ describe('plugin manager', () => {
   it('lists the five integrations with real states: nothing is shown as connected without credentials', async () => {
     const { h, m } = manager()
     const list = await m.list()
-    expect(list.map((p) => p.id)).toEqual(['google-calendar', 'tasks', 'gmail', 'notion', 'canva'])
+    expect(list.map((p) => p.id)).toEqual(['google-calendar', 'tasks', 'gmail', 'notion', 'canva', 'runway', 'gemini', 'openai-images', 'elevenlabs'])
     const by = Object.fromEntries(list.map((p) => [p.id, p]))
     for (const id of ['google-calendar', 'gmail', 'notion', 'canva']) expect(by[id].state, id).toBe('disconnected')
+    // Video Creation Centre providers: no key, not connected; the key form is offered.
+    for (const id of ['runway', 'gemini', 'openai-images', 'elevenlabs']) {
+      expect(by[id].state, id).toBe('unconfigured')
+      expect(by[id].setup?.fields[0]).toMatchObject({ id: 'token', secret: true, stored: false })
+    }
     // Google: the Mac-account route needs no setup; direct sign-in needs the one-time registration.
     expect(by.gmail.methods.map((m) => [m.id, m.available])).toEqual([
       ['mac', true],

@@ -1,6 +1,6 @@
 // ARCHIVE CENTRE: shared pieces for the library, the viewer and Settings (data hooks, tiles, tags).
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Film, Image as ImageIcon, MonitorPlay, Play, ScanLine, Star, X } from 'lucide-react'
+import { AudioLines, Film, Image as ImageIcon, MonitorPlay, Play, ScanLine, Star, X } from 'lucide-react'
 import { formatDuration, mediaUrl, type ArchiveStats, type MediaCollection, type MediaItem } from '@shared/archive'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
@@ -39,7 +39,7 @@ export function useArchiveData() {
 }
 
 export function KindBadge({ it }: { it: MediaItem }) {
-  const icon = it.kind === 'video' ? it.source === 'recording' ? <MonitorPlay size={10} /> : <Film size={10} /> : it.source === 'screenshot' ? <ScanLine size={10} /> : <ImageIcon size={10} />
+  const icon = it.kind === 'audio' ? <AudioLines size={10} /> : it.kind === 'video' ? it.source === 'recording' ? <MonitorPlay size={10} /> : <Film size={10} /> : it.source === 'screenshot' ? <ScanLine size={10} /> : <ImageIcon size={10} />
   return (
     <span className="arc-badge">
       {icon}
@@ -89,14 +89,14 @@ export function Tile({ it, selected, compact, onOpen, onSelect, onContext }: { i
         <img src={thumbSrc(it)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-faint">
-          {it.kind === 'video' ? <Film size={22} /> : <ImageIcon size={22} />}
+          {it.kind === 'audio' ? <AudioLines size={22} className="text-accent" /> : it.kind === 'video' ? <Film size={22} /> : <ImageIcon size={22} />}
           <span className="text-[10.5px]">{it.status === 'pending' ? 'Processing…' : it.status === 'error' ? 'No preview' : ''}</span>
         </div>
       )}
       {hover && previewable && <video src={originalSrc(it)} muted autoPlay loop playsInline className="absolute inset-0 h-full w-full object-cover" />}
       <div className="arc-tile-shade" />
       {!compact && <KindBadge it={it} />}
-      {it.kind === 'video' && (
+      {(it.kind === 'video' || it.kind === 'audio') && (
         <span className="arc-duration">
           <Play size={9} fill="currentColor" /> {formatDuration(it.durationMs)}
         </span>

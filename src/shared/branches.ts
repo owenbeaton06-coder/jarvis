@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -123,6 +123,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     tools: ['finance_documents'],
     dependencies: ['Local media storage', 'macOS media reader and Vision (jarvis-native)', 'Archive indexing job', 'AI vision model (only for optional AI descriptions)'],
     settings: [{ label: 'Archive settings and branch access', section: 'archive' }]
+  },
+  studio: {
+    id: 'studio',
+    name: 'Video Creation',
+    description: 'The Video Creation Centre: concept, script and storyboard with the Creative Director, AI footage, voice and music from your providers, a multitrack editor and native rendering. You approve each stage.',
+    responsibilities: ['Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals'],
+    groups: ['studio'],
+    dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine'],
+    settings: [{ label: 'Provider keys', section: 'plugins' }]
   },
   integrations: {
     id: 'integrations',

@@ -261,7 +261,7 @@ describe.skipIf(!real)('generation and rendering (real files, native renderer)',
 
   it('renders a real MP4 from the timeline (video, still, text, voice), validates it and files it in the Archive', async () => {
     makeClip()
-    execFileSync('/usr/bin/say', ['-o', voice, 'Previously, on JARVIS.'])
+    execFileSync('/usr/bin/say', ['-o', voice, '--', 'Previously, on JARVIS.'], { timeout: 20000 })
     const t = setup()
     const p = t.svc.create({ name: 'Render Test', aspect: '16:9', resolution: '720p' })
     const { ids } = await t.svc.importFiles(p.id, [clip, still, voice], 'footage')

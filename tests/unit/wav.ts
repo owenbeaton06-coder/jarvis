@@ -8,7 +8,13 @@ export function sayPcm(text: string, voice = 'Daniel', rate?: number): Int16Arra
   const f = join(mkdtempSync(join(tmpdir(), 'jarvis-say-')), 'a.wav')
   const args = ['-v', voice, '-o', f, '--file-format=WAVE', '--data-format=LEI16@16000']
   if (rate) args.push('-r', String(rate))
-  execFileSync('say', [...args, text])
+  // `say` occasionally hangs (it depends on the system speech service). A synchronous call with no
+  // timeout froze the whole test worker; time out and retry once instead.
+  try {
+    execFileSync('/usr/bin/say', [...args, '--', text], { timeout: 20000 })
+  } catch {
+    execFileSync('/usr/bin/say', [...args, '--', text], { timeout: 20000 })
+  }
   return parseWav(readFileSync(f))
 }
 

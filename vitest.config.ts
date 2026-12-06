@@ -1,7 +1,25 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
+// Tests that drive real macOS services (the jarvis-native helper, on-device Whisper, real speech)
+// compete for the same system resources and time out or stall when run in parallel with everything
+// else. They run as a second group, one file at a time, after the ordinary tests finish.
+const SYSTEM = ['systemControl', 'groq-fish', 'stt', 'tts', 'voice', 'wakeword', 'archive', 'studio', 'integrations'].map((n) => `tests/unit/${n}.test.ts`)
+
+const shared = { environment: 'node' as const, testTimeout: 60000 }
+
 export default defineConfig({
   resolve: { alias: { '@shared': resolve('src/shared') } },
-  test: { include: ['tests/unit/**/*.test.ts', 'tests/live/**/*.test.ts', 'server/tests/**/*.test.ts'], environment: 'node', testTimeout: 60000 }
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: { ...shared, name: 'unit', include: ['tests/unit/**/*.test.ts', 'tests/live/**/*.test.ts', 'server/tests/**/*.test.ts'], exclude: SYSTEM, sequence: { groupOrder: 0 } }
+      },
+      {
+        extends: true,
+        test: { ...shared, name: 'system', include: SYSTEM, fileParallelism: false, sequence: { groupOrder: 1 } }
+      }
+    ]
+  }
 })

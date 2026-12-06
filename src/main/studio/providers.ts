@@ -337,7 +337,8 @@ export function macVoice(): MediaProvider {
       try {
         const aiff = join(dir, 'vo.aiff')
         const m4a = join(dir, 'vo.m4a')
-        await run('/usr/bin/say', [...(q.voice ? ['-v', q.voice] : []), '-o', aiff, q.prompt.slice(0, 20000)], signal)
+        // Generous for long scripts, but a hung `say` cannot hold the job for long.
+        await run('/usr/bin/say', [...(q.voice ? ['-v', q.voice] : []), '-o', aiff, '--', q.prompt.slice(0, 20000)], signal, 30_000 + q.prompt.length * 100)
         // AAC at the encoder's default bitrate for the voice's own sample rate (a fixed bitrate can be invalid for 22 kHz mono).
         await run('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', aiff, m4a], signal)
         return { id: null, outputs: [{ bytes: readFileSync(m4a), ext: 'm4a' }] }
@@ -362,9 +363,9 @@ export function macVoice(): MediaProvider {
   }
 }
 
-function run(cmd: string, args: string[], signal?: AbortSignal): Promise<void> {
+function run(cmd: string, args: string[], signal?: AbortSignal, timeout = 120_000): Promise<void> {
   return new Promise((resolve, reject) => {
-    const c = execFile(cmd, args, { timeout: 300_000 }, (err) => (err ? reject(err) : resolve()))
+    const c = execFile(cmd, args, { timeout }, (err) => (err ? reject(err) : resolve()))
     signal?.addEventListener('abort', () => c.kill(), { once: true })
   })
 }

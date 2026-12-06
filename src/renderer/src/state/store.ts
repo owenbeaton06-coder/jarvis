@@ -119,7 +119,7 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -127,6 +127,8 @@ interface State {
   chessFocus: string | null
   /** Scientific Intelligence deep link (section[:id]). */
   scienceFocus: string | null
+  /** Tools deep link (tool[:projectId]). */
+  toolsFocus: string | null
   /** Document Centre: a batch to open (from chat). */
   documentsFocus: number | null
   /** Video Creation Centre: which project and section to show (from chat or other views). */
@@ -224,6 +226,7 @@ export const useStore = create<State>(() => ({
   learnActivity: 'visual',
   chessFocus: null,
   scienceFocus: null,
+  toolsFocus: null,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,

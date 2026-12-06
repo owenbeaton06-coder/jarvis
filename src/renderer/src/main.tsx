@@ -15,6 +15,7 @@ import { CommandRoot } from './companion/CommandRoot'
 import { HoloCore } from './hud/HoloCore'
 import { LearningMode } from './learn/LearningMode'
 import { ScientificIntelligence } from './science/ScientificIntelligence'
+import { ToolsView } from './tools/ToolsView'
 
 // One renderer, three surfaces: the main window, the floating orb (#orb) and the command center (#command).
 // The companion windows are only shown while signed in (the main process enforces it).
@@ -61,6 +62,21 @@ function SciencePreview({ focus }: { focus: string }) {
     <div className="backdrop flex h-full p-3" data-mode="standby">
       <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
         <ScientificIntelligence />
+      </section>
+    </div>
+  )
+}
+
+// Development check surface: TOOLS (--tools-preview=[tool:projectId[:selftest]]).
+function ToolsPreview({ focus }: { focus: string }) {
+  useEffect(() => {
+    void load.settings()
+    if (focus) useStore.setState({ toolsFocus: focus.replace(/:selftest$/, '') })
+  }, [focus])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ToolsView />
       </section>
     </div>
   )
@@ -117,6 +133,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('tools-preview') ? (
+      <ToolsPreview focus={decodeURIComponent(surface.split('/').slice(1).join('/'))} />
     ) : surface.startsWith('science-preview') ? (
       <SciencePreview focus={decodeURIComponent(surface.split('/').slice(1).join('/'))} />
     ) : surface.startsWith('chess-preview') ? (

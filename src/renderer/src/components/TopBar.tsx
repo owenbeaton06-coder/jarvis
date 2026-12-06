@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree, Target, Telescope } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree, Target, Telescope, Wrench } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -96,7 +96,7 @@ export function TopBar() {
         <IconChip icon={<Target size={15} />} tone="off" title="Performance Intelligence: goals, habits, time" onClick={() => useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false })} />
         <IconChip icon={<Telescope size={15} />} tone="off" title="Scientific Intelligence: Planet Discovery" onClick={() => useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false })} />
         <IconChip icon={<FolderTree size={15} />} tone="off" title="Document Centre: organize your files" onClick={() => useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<Clapperboard size={15} />} tone="off" title="Video Creation Centre" onClick={() => useStore.setState({ centerView: 'studio', workspace: null, financeOverlay: false })} />
+        <IconChip icon={<Wrench size={15} />} tone="off" title="Tools: 3D Design Studio, Video Creation Studio and more" onClick={() => useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false })} />
         <IconChip icon={<Images size={15} />} tone="off" title="Archive Centre: your photos, videos and screenshots" onClick={() => useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })} />
         <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />

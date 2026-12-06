@@ -161,7 +161,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { kind: 'text', body: 'A fork is one piece attacking two (or more) targets at once. The opponent can only save one. Knights fork best because their attack cannot be blocked; a fork that includes the king (a “royal fork”) is strongest of all.' },
       { kind: 'exercise', fen: 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', prompt: 'White to move. Win the rook.', answer: { moves: ['Nc7+'] }, hint: 'Find a square from which the knight attacks both the king and the rook.', explain: 'Nc7+ forks the king on e8 and the rook on a8. After the king moves, Nxa8.', continuation: ['Nc7+', 'Kd7', 'Nxa8'], difficulty: 750, concept: 'fork' },
-      { kind: 'exercise', fen: '4k3/8/8/2n1n3/8/3P4/8/4K3 w - - 0 1', prompt: 'White to move. Both knights attack your pawn — but you can win a piece.', answer: { moves: ['d4'] }, hint: 'Pawns fork too.', explain: 'd4! attacks both knights at once, and neither knight can capture the pawn on d4. One of them is lost.', difficulty: 850, concept: 'fork' },
+      { kind: 'exercise', fen: '4k3/p4pp1/8/2n1n3/8/3P4/P4PP1/R3K3 w - - 0 1', prompt: 'White to move. Both knights attack your pawn — but you can win a piece.', answer: { moves: ['d4'] }, hint: 'Pawns fork too.', explain: 'd4! attacks both knights at once, and neither knight can capture the pawn on d4. One of them is lost.', difficulty: 850, concept: 'fork' },
       { kind: 'puzzles', themes: ['fork'], count: 5, body: 'Forks from real games.' }
     ]
   },

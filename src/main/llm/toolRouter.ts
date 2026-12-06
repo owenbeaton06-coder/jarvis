@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -30,6 +30,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   studio: 'VIDEO CREATION CENTRE: start video productions, draft concept/script/storyboard/audio plans, check project state and jobs, generate footage (paid, with approval), render, open the studio, remember creative preferences',
   chess: 'CHESS ACADEMY (Learning Mode): chess lessons, puzzles, the user’s chess skill profile and weaknesses, analysing chess positions with the user’s Stockfish, explaining moves and openings, saved chess games and analyses, opening repertoire, daily chess training',
   science: 'SCIENTIFIC INTELLIGENCE / Planet Discovery: the autonomous astronomy research engine, exoplanet candidates found in NASA TESS data, their evidence and status, the indexed astronomy literature (arXiv, NASA reports), NASA Exoplanet Archive catalogues, starting/pausing research, investigating a star by TIC number',
+  design: 'TOOLS / 3D Design Studio: create editable 3D designs of rooms, homes, buildings, gardens and pools from a description; read and change the open design (furniture, materials, rooms, lighting, outdoor features); measurements and rough cost estimates',
   browser: 'operate Safari: open pages, read and act on the current page (click, type, select, scroll), tabs, downloads, screenshots'
 }
 
@@ -53,6 +54,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['canva', /\b(canva|presentation|slides?|slide deck|deck|poster|flyer|whiteboard|design (?:a|an|me)|make (?:a|an) (?:design|graphic|banner|thumbnail|logo))\b/i],
   ['chess', /\b(chess|stockfish|checkmate|stalemate|castl\w*|en passant|openings?|sicilian|ruy lopez|italian game|french defen[cs]e|caro[- ]kann|queen'?s gambit|king'?s indian|london system|scandinavian|endgames?|puzzles?|tactics?|forks?|pins?|skewers?|zwischenzug|fen|pgn|rook|bishop|knight|pawn structure|elo)\b/i],
   ['science', /\b(planets?|exoplanets?|planet candidates?|candidates?|nasa|tess|kepler|transit\w*|light ?curves?|telescope|astronom\w*|habitable|earth[- ]like|stars?|tic \d+|toi[- ]?\d+|scientific intelligence|planet discovery|research engine|arxiv|papers?|publications?)\b/i],
+  ['design', /\b(3d|design (?:a|an|me|my)|floor ?plan|interior|furniture|sofa|couch|bedroom|bathroom|kitchen|living room|house|mansion|apartment|backyard|swimming pool|garden|flooring|wallpaper|lighting warmer|open[- ]concept|walkthrough|architecture|render)\b/i],
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]
 

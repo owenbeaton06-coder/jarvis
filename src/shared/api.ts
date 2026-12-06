@@ -290,6 +290,29 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'tools.dashboard': () => import('./tools/registry').ToolsDashboard
+  'tools.setFavorite': (tool: import('./tools/registry').ToolId, on: boolean) => import('./tools/registry').ToolId[]
+  'tools.projects': (o?: { tool?: import('./tools/registry').ToolId; includeArchived?: boolean; q?: string }) => import('./tools/registry').ToolProjectSummary[]
+  'tools.project': (id: number) => import('./tools/registry').ToolProject
+  'tools.createProject': (p: { tool: import('./tools/registry').ToolId; name: string; description?: string; data?: unknown }) => import('./tools/registry').ToolProject
+  'tools.saveProject': (id: number, p: { data?: unknown; name?: string; description?: string; thumbnail?: string | null; manual?: boolean; label?: string; baseRevision?: number }) => { revision: number; updatedAt: string }
+  'tools.versions': (id: number) => { id: number; revision: number; label: string; createdAt: string }[]
+  'tools.restoreVersion': (id: number, versionId: number) => import('./tools/registry').ToolProject
+  'tools.duplicateProject': (id: number) => import('./tools/registry').ToolProject
+  'tools.archiveProject': (id: number, on: boolean) => void
+  'tools.deleteProject': (id: number) => void
+  'tools.event': (tool: import('./tools/registry').ToolId, kind: string, detail?: string, projectId?: number | null) => void
+  'tools.setContext': (c: { tool: import('./tools/registry').ToolId; projectId: number | null; selection?: string[]; view?: string | null } | null) => void
+  'tools.generate': (text: string, o?: { image?: { base64: string; mediaType: 'image/jpeg' | 'image/png' } | null; projectId?: number | null }) => { project: import('./tools/registry').ToolProject; spec: import('./design/model').DesignSpec; source: 'ai' | 'rules'; note: string | null }
+  'tools.assist': (id: number, message: string, selection?: string[]) => { reply: string; source: 'ai' | 'rules'; ops: import('./design/model').Op[]; needsConfirmation: boolean; preview: string[]; variants: { name: string; ops: import('./design/model').Op[] }[]; suggestions: string[]; rejected: string[] }
+  'tools.assets': (kind?: import('./tools/registry').ToolAsset['kind']) => import('./tools/registry').ToolAsset[]
+  'tools.assetData': (id: number) => { asset: import('./tools/registry').ToolAsset; base64: string }
+  'tools.deleteAsset': (id: number) => void
+  'tools.importAsset': (projectId?: number | null) => import('./tools/registry').ToolAsset[]
+  'tools.addAssetBytes': (name: string, base64: string, projectId?: number | null) => import('./tools/registry').ToolAsset
+  'tools.saveExport': (name: string, format: 'glb' | 'gltf' | 'obj' | 'stl' | 'png' | 'jpg' | 'jarvis3d', base64: string) => string | null
+  'tools.openProjectFile': () => import('./tools/registry').ToolProject | null
+  'tools.sendToVideo': (videoProjectId: number, pngBase64: string, name: string) => void
   'science.overview': () => import('./science/types').ScienceOverview & { current: { kind: string; key: string; seconds: number } | null; calibration: { attempted: number; recovered: number } }
   'science.settings': () => import('./science/types').ScienceSettings
   'science.setSettings': (p: Partial<import('./science/types').ScienceSettings>) => import('./science/types').ScienceSettings
@@ -586,6 +609,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',
   'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',
   'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',

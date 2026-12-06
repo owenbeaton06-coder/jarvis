@@ -135,10 +135,10 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
   },
   studio: {
     id: 'studio',
-    name: 'Video Creation',
-    description: 'The Video Creation Centre: concept, script and storyboard with the Creative Director, AI footage, voice and music from your providers, a multitrack editor and native rendering. You approve each stage.',
-    responsibilities: ['Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals'],
-    groups: ['studio'],
+    name: 'Tools',
+    description: 'JARVIS’s creation environment: the 3D Design Studio (rooms, homes, buildings and gardens as editable 3D scenes) and the Video Creation Studio (concept, script and storyboard with the Creative Director, AI footage from your providers, a multitrack editor and native rendering).',
+    responsibilities: ['3D design from descriptions, templates and floor plans', 'Interactive 3D editing, walkthroughs and exports', 'Design assistant and estimates', 'Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals'],
+    groups: ['studio', 'design'],
     dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine'],
     settings: [{ label: 'Provider keys', section: 'plugins' }]
   },

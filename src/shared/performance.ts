@@ -455,6 +455,8 @@ export interface ReportData {
   priorities: string[]
   /** Forecasts as of when the report was generated (calculated, not measured). */
   forecast?: { asOf: string; onTrack: number; behind: number; unknown: number; requiredH: number; capacityH: number; goals: { name: string; target: string | null; predicted: string | null; status: string; probability: number | null }[] }
+  /** Learning activities tracked by other JARVIS areas (e.g. Chess Academy), from their own records. */
+  activities?: { name: string; lines: string[]; data: Record<string, number | string | null> }[]
 }
 
 export interface PerformanceReport {

@@ -923,6 +923,11 @@ function ReportView({ r }: { r: PerformanceReport }) {
         <Panel title="Recommended priorities">
           {d.priorities.length ? <ol className="list-decimal pl-4 text-[12.5px] text-ink/85">{d.priorities.map((p, i) => <li key={i}>{p}</li>)}</ol> : <div className="text-[12px] text-faint">None.</div>}
         </Panel>
+        {(d.activities ?? []).map((a) => (
+          <Panel key={a.name} title={a.name}>
+            <ul className="space-y-0.5 text-[12.5px] text-ink/85">{a.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          </Panel>
+        ))}
       </div>
       <div className="flex items-center gap-2 text-[12px] text-muted">
         {r.notionUrl ? (

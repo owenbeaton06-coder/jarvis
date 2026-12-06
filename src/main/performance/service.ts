@@ -61,6 +61,8 @@ export interface PerfDeps {
   notion?: () => { createPage(parent: { pageId?: string }, title: string, content: string): Promise<{ id: string; url: string }> } | null
   timezone?: () => string
   now?: () => Date
+  /** Sections contributed by other JARVIS areas to weekly/monthly reports (e.g. Chess Academy). */
+  reportExtras?: (from: Date, to: Date) => ({ name: string; lines: string[]; data: Record<string, number | string | null> } | null)[]
 }
 
 type GRow = { id: number; kind: 'long' | 'short'; name: string; description: string; category_id: number | null; cat: string | null; start_date: string | null; target_date: string | null; priority: Priority; status: GoalStatus; progress_mode: ProgressMode; manual_progress: number; metric_start: number | null; metric_target: number | null; metric_current: number | null; metric_unit: string | null; parent_id: number | null; notes: string; tags: string; created_at: string; updated_at: string; completed_at: string | null; archived_at: string | null; estimate_min: number | null }
@@ -1139,8 +1141,16 @@ export class PerformanceService {
     } catch {
       forecastSummary = undefined
     }
+    let activities: ReportData['activities']
+    try {
+      const xs = (this.d.reportExtras?.(from, to) ?? []).filter((x): x is NonNullable<typeof x> => !!x)
+      activities = xs.length ? xs : undefined
+    } catch {
+      activities = undefined
+    }
     return {
       forecast: forecastSummary,
+      activities,
       kind,
       periodStart: ymd(from),
       periodEnd: ymd(to),
@@ -1462,7 +1472,8 @@ function defaultSummary(d: ReportData): string {
     d.goalsProgressed.length ? `${d.goalsProgressed.length} goal(s) moved forward.` : 'No goal recorded progress.',
     d.goalsStalled.length ? `${d.goalsStalled.length} goal(s) did not move.` : '',
     d.bottleneck ? `Biggest bottleneck: ${d.bottleneck.replace(/\.+$/, '')}.` : '',
-    d.forecast && d.forecast.onTrack + d.forecast.behind ? `Forecast as of ${d.forecast.asOf} (estimate): ${d.forecast.onTrack} goal(s) on track, ${d.forecast.behind} predicted late; deadlines need ${d.forecast.requiredH} h/week of ${d.forecast.capacityH} h available.` : ''
+    d.forecast && d.forecast.onTrack + d.forecast.behind ? `Forecast as of ${d.forecast.asOf} (estimate): ${d.forecast.onTrack} goal(s) on track, ${d.forecast.behind} predicted late; deadlines need ${d.forecast.requiredH} h/week of ${d.forecast.capacityH} h available.` : '',
+    ...(d.activities ?? []).map((a) => `${a.name}: ${a.lines[0] ?? ''}`)
   ]
     .filter(Boolean)
     .join(' ')

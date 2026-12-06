@@ -104,7 +104,7 @@ export function App() {
         else if (e.target === 'workspace:finance' || e.target === 'view:finance') openFinance(e.tab)
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
-        else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null })
+        else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null, financeOverlay: false, ...(e.tab?.startsWith('chess') ? { learnActivity: 'chess' as const, chessFocus: e.tab.slice(6) || 'overview' } : {}) })
         else if (e.target === 'view:performance') useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false, performanceFocus: e.tab ?? null })
         else if (e.target === 'view:documents') useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false, documentsFocus: e.tab ? Number(e.tab) : null })
         else if (e.target === 'view:archive') useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })

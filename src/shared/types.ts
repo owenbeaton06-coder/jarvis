@@ -595,7 +595,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }

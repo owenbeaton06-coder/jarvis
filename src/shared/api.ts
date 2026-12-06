@@ -290,6 +290,72 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'chess.overview': () => import('./chess/types').ChessOverview
+  'chess.summary': () => { active: boolean; week: import('./chess/types').ChessOverview['week']; streak: number; overall: number | null; nextItem: string | null; weakness: string | null; engine: string }
+  'chess.profile': () => import('./chess/types').ChessProfile
+  'chess.setPrefs': (p: { mode?: 'structured' | 'interactive'; availability?: number[]; explanation?: 'auto' | 'detailed' | 'standard' | 'concise' }) => import('./chess/types').ChessProfile
+  'chess.weaknesses': (all?: boolean) => import('./chess/types').WeaknessView[]
+  'chess.dismissWeakness': (concept: string) => import('./chess/types').WeaknessView[]
+  'chess.memories': () => { key: string; id: number; content: string; managed: boolean }[]
+  'chess.engineStatus': () => import('./chess/types').EngineStatus
+  'chess.engineDetect': () => import('./chess/types').EngineCandidate[]
+  'chess.engineInspect': (path: string) => import('./chess/types').EngineCandidate
+  'chess.engineBrowse': () => import('./chess/types').EngineCandidate | null
+  'chess.engineConnect': (path?: string | null) => import('./chess/types').EngineStatus
+  'chess.engineDisconnect': (forget?: boolean) => import('./chess/types').EngineStatus
+  'chess.engineTest': () => { ok: boolean; detail: string; status: import('./chess/types').EngineStatus }
+  'chess.engineConfigure': (p: Partial<import('./chess/types').EngineSettings>) => import('./chess/types').EngineStatus
+  'chess.engineStrengths': () => import('./chess/types').Strength[]
+  'chess.engineAnalyse': (fen: string, o?: { depth?: number; multipv?: number; movetimeMs?: number }) => import('./chess/types').PositionAnalysis
+  'chess.engineMove': (fen: string, strength: string, allowFallback?: boolean) => { uci: string; san: string; by: 'stockfish' | 'builtin'; strength: string }
+  'chess.hint': (fen: string) => { from: string; to: string; san: string; level: 'engine' }
+  'chess.assessmentStart': () => import('./chess/types').AssessmentItemView
+  'chess.assessmentCurrent': () => import('./chess/types').AssessmentItemView | null
+  'chess.assessmentAnswer': (id: number, a: { uci?: string; option?: number }) => import('./chess/types').AssessmentAnswer
+  'chess.lessons': () => import('./chess/types').LessonListItem[]
+  'chess.lesson': (id: string) => { lesson: import('./chess/curriculum').Lesson; progress: import('./chess/types').LessonProgressView; simpler: boolean; missingPrereqs: string[] }
+  'chess.lessonStart': (id: string) => import('./chess/types').LessonProgressView
+  'chess.lessonCheck': (id: string, step: number, uci: string) => { correct: boolean; explain: string; solution: string[]; continuation: string[]; reason: string }
+  'chess.lessonQuiz': (id: string, step: number, option: number) => { correct: boolean; answer: number; explain: string }
+  'chess.lessonPlay': (id: string, step: number, moves: string[]) => { success: boolean; reason: string }
+  'chess.lessonAdvance': (id: string, step: number) => import('./chess/types').LessonProgressView
+  'chess.puzzleSets': () => { id: string; label: string; count: number; attempts: number; solved: number }[]
+  'chess.puzzleNext': (o?: { set?: string; concept?: string; themes?: string[]; source?: 'puzzles' | 'lesson' | 'practice' | 'review' | 'daily'; context?: string; mode?: 'solve' | 'threat'; rating?: number }) => import('./chess/types').PuzzleView
+  'chess.puzzleMove': (id: number, uci: string) => import('./chess/types').PuzzleStepResult
+  'chess.puzzleHint': (id: number) => { level: number; square: string; move?: string; text: string }
+  'chess.puzzleGiveUp': (id: number) => import('./chess/types').PuzzleStepResult
+  'chess.practiceKinds': () => import('./chess/types').PracticeKind[]
+  'chess.practiceNext': (kind: import('./chess/types').PracticeKind['id']) => import('./chess/types').PracticeExercise
+  'chess.practiceAnswer': (id: number, a: { uci?: string; option?: number; text?: string }) => import('./chess/types').PracticeResult
+  'chess.saveGame': (g: { san: string[]; startFen?: string; source?: 'jarvis' | 'import' | 'practice'; white?: string; black?: string; userColor?: 'w' | 'b' | null; strength?: string | null; result?: string; undos?: number; hints?: number; headers?: Record<string, string>; date?: string }) => import('./chess/types').GameSummary
+  'chess.importPgn': (text: string, o?: { userName?: string; userColor?: 'w' | 'b' | null }) => { imported: import('./chess/types').GameSummary[]; errors: string[] }
+  'chess.games': () => import('./chess/types').GameSummary[]
+  'chess.game': (id: number) => import('./chess/types').GameDetail
+  'chess.deleteGame': (id: number) => void
+  'chess.setGameColor': (id: number, color: 'w' | 'b' | null) => import('./chess/types').GameSummary
+  'chess.analyseGame': (id: number, depth?: number) => import('./chess/types').GameAnalysis
+  'chess.cancelAnalysis': (id: number) => void
+  'chess.openingCourses': () => (import('./chess/openings').OpeningCourse & { study: import('./chess/types').LessonProgressView; inRepertoire: boolean })[]
+  'chess.explorer': (fen: string) => import('./chess/types').ExplorerNode
+  'chess.searchOpenings': (q: string) => { eco: string; name: string; moves: string[] }[]
+  'chess.openingStudy': (id: string, part: 'moves' | 'plans' | 'traps') => import('./chess/types').LessonProgressView
+  'chess.openingQuiz': (id: string) => { question: string; options: string[] }
+  'chess.openingQuizAnswer': (id: string, option: number) => { correct: boolean; answer: number; explain: string }
+  'chess.repertoire': () => import('./chess/types').RepertoireLine[]
+  'chess.saveRepertoire': (x: { id?: number; color: 'w' | 'b'; name: string; moves: string[]; notes?: string; courseId?: string | null }) => import('./chess/types').RepertoireLine
+  'chess.deleteRepertoire': (id: number) => void
+  'chess.drillResult': (id: number, r: { correct: number; total: number }) => import('./chess/types').RepertoireLine
+  'chess.librarySearch': (q?: { text?: string; kind?: import('./chess/types').LibraryKind | null; opening?: string; concept?: string; fen?: string; gameId?: number; lessonId?: string; from?: string; to?: string }) => import('./chess/types').LibraryItem[]
+  'chess.librarySave': (x: Partial<import('./chess/types').LibraryItem> & { kind: import('./chess/types').LibraryKind; title: string }) => import('./chess/types').LibraryItem
+  'chess.libraryDelete': (id: number) => void
+  'chess.tutorAsk': (o: { question: string; fen?: string; history?: string[]; turns?: import('./chess/types').TutorTurn[]; context?: string }) => import('./chess/types').TutorReply
+  'chess.dailyPlan': (refresh?: boolean) => import('./chess/types').DailyPlan
+  'chess.stats': (days?: number) => import('./chess/types').ChessStats
+  'chess.goals': () => { id: number; name: string; kind: string; status: string; targetDate: string | null; progress: number; tags: string[]; metric: { start: number; target: number; current: number; unit: string } | null }[]
+  'chess.createGoal': (g: { name: string; kind?: 'long' | 'short'; targetDate?: string | null; metric?: { skill: import('./chess/skills').Skill | 'overall'; target: number } | null; track?: boolean }) => { id: number }
+  'chess.setTracking': (on: boolean, goalId?: number | null) => import('./chess/types').ChessProfile
+  'chess.targetedLesson': (concept: string) => import('./chess/curriculum').Lesson
+  'chess.resetAll': () => void
   'documents.folders': () => import('./documents').DocFolder[]
   'documents.addFolder': () => import('./documents').DocFolder[] | null
   'documents.removeFolder': (path: string) => void
@@ -503,6 +569,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
   'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',
   'studio.list', 'studio.get', 'studio.create', 'studio.save', 'studio.versions', 'studio.snapshot', 'studio.restoreVersion', 'studio.duplicate', 'studio.setArchived', 'studio.trash', 'studio.restore', 'studio.purge',

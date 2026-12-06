@@ -107,11 +107,11 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
   },
   learn: {
     id: 'learn',
-    name: 'Learn Mode',
-    description: 'Interactive lessons on the Visual Intelligence Engine: 3D models, simulations, graphs and diagrams you can explore, save and reopen.',
-    responsibilities: ['Visual explanations', 'Interactive 3D models and simulations', 'Graphs, timelines and diagrams', 'Guided lessons by level', 'Saved lessons and session history'],
-    groups: ['visual'],
-    dependencies: ['Visual Intelligence Engine (renders on this Mac)', 'AI provider (builds lessons from your questions)', 'Local lesson library'],
+    name: 'Learning Mode',
+    description: 'Interactive lessons on the Visual Intelligence Engine, and Chess Academy: adaptive chess training with your own Stockfish.',
+    responsibilities: ['Visual explanations', 'Interactive 3D models and simulations', 'Graphs, timelines and diagrams', 'Guided lessons by level', 'Saved lessons and session history', 'Chess Academy: assessment, lessons, puzzles, tutor, game analysis, openings, endgames'],
+    groups: ['visual', 'chess'],
+    dependencies: ['Visual Intelligence Engine (renders on this Mac)', 'AI provider (builds lessons from your questions; chess tutor)', 'Local lesson library', 'Stockfish chess engine (your own copy, optional)'],
     settings: [{ label: 'AI provider and models', section: 'providers' }]
   },
   archive: {

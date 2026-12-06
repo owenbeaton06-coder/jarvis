@@ -7,7 +7,7 @@ import { DocumentCentre } from '../documents/DocumentCentre'
 import { Performance } from '../performance/Performance'
 import { useStore as useDocStore } from '../state/store'
 import { ArchiveCentre } from '../archive/ArchiveCentre'
-import { LearnMode } from '../learn/LearnMode'
+import { LearningMode } from '../learn/LearningMode'
 import { Finance } from '../finance/Finance'
 import { SystemIntelligence } from '../system/SystemIntelligence'
 import { useStore } from '../state/store'
@@ -15,7 +15,7 @@ import { useStore } from '../state/store'
 const VIEWS = {
   system: { title: 'System Intelligence', icon: <Cpu size={14} /> },
   finance: { title: 'Financial Intelligence', icon: <Wallet size={14} /> },
-  learn: { title: 'Learn Mode', icon: <GraduationCap size={14} /> },
+  learn: { title: 'Learning Mode', icon: <GraduationCap size={14} /> },
   archive: { title: 'Archive Centre', icon: <Images size={14} /> },
   studio: { title: 'Video Creation Centre', icon: <Clapperboard size={14} /> },
   documents: { title: 'Document Centre', icon: <FolderTree size={14} /> },
@@ -49,12 +49,16 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <div className="flex min-h-0 flex-1 flex-col">
           <Studio />
         </div>
+      ) : view === 'learn' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <LearningMode />
+        </div>
       ) : view === 'archive' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <ArchiveCentre />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : view === 'learn' ? <LearnMode /> : <Finance />}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : <Finance />}</div>
       )}
     </section>
   )

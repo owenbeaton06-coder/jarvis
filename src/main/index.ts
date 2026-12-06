@@ -23,6 +23,7 @@ let quitting = false
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
 function createWindow(): BrowserWindow {
+  if (process.env.JARVIS_HIDDEN_WINDOW === '1') app.dock?.hide()
   const w = new BrowserWindow({
     width: 1520,
     height: 940,
@@ -48,7 +49,8 @@ function createWindow(): BrowserWindow {
       backgroundThrottling: false // keep the wake-word audio pipeline running when unfocused
     }
   })
-  w.once('ready-to-show', () => w.show())
+  // JARVIS_HIDDEN_WINDOW=1 (isolated test profiles only): never put a window on the user's screen.
+  w.once('ready-to-show', () => process.env.JARVIS_HIDDEN_WINDOW !== '1' && w.show())
   guard(w)
   jarvis?.applyWindowMaterial(w)
   w.on('close', (e) => {
@@ -88,6 +90,7 @@ function showWindow(): void {
     win = createWindow()
     jarvis?.attach(win)
   }
+  if (process.env.JARVIS_HIDDEN_WINDOW === '1') return
   win.show()
   win.focus()
 }
@@ -334,7 +337,8 @@ app.on('second-instance', (_e, argv) => {
   // `--studio-preview=<section>[/<projectId>]`: the Video Creation Centre in a hidden window → checks/studio.png.
   const docArg = argv.find((a) => a === '--documents-preview' || a.startsWith('--documents-preview='))
   const perfArg = argv.find((a) => a === '--performance-preview' || a.startsWith('--performance-preview='))
-  const stArg = perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
+  const chessArg = argv.find((a) => a === '--chess-preview' || a.startsWith('--chess-preview='))
+  const stArg = chessArg ? `__chess/${encodeURIComponent(chessArg.split('=').slice(1).join('=') || 'overview')}` : perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
   if (stArg) {
     void (async () => {
       const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -346,8 +350,8 @@ app.on('second-instance', (_e, argv) => {
       w.webContents.on('console-message', (e) => {
         if (e.level === 'error') consoleErrors.push(e.message.slice(0, 400))
       })
-      loadRenderer(w, stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
-      await new Promise((r) => setTimeout(r, 6000))
+      loadRenderer(w, stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
+      await new Promise((r) => setTimeout(r, Number(process.env.JARVIS_PREVIEW_WAIT_MS) || 6000))
       writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
       const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')
       jarvis?.writeResult('studio-preview.json', { ok: true, text, consoleErrors })

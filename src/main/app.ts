@@ -39,6 +39,7 @@ import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { DocumentService } from './documents/service'
 import { PerformanceService } from './performance/service'
+import { ChessService } from './chess/service'
 import { readDocument } from './tools/desktop'
 import { StudioService } from './studio/service'
 import { CreativeDirector } from './studio/director'
@@ -129,6 +130,7 @@ export class JarvisApp {
   readonly studio: StudioService
   readonly documents: DocumentService
   readonly performance: PerformanceService
+  readonly chess: ChessService
   readonly browser: BrowserService
   readonly vision: VisionService
   readonly mac: MacSystemController
@@ -366,8 +368,42 @@ export class JarvisApp {
       notion: () => {
         const c = this.plugins?.notion()
         return c ? { createPage: async (parent, title, content) => c.createPage(parent, title, content) } : null
-      }
+      },
+      reportExtras: (from, to) => [this.chess?.reportSection(from, to) ?? null]
     })
+    // CHESS ACADEMY (Learning Mode): the user's own Stockfish (native backend only), the shared AI
+    // provider for the tutor, shared memory for chess facts, and Performance Intelligence for goals/time.
+    this.chess = new ChessService({
+      db: this.repos.db.$raw,
+      emit,
+      log: this.log,
+      homeDir: homedir(),
+      complete: (p) => this.provider().complete(p),
+      memory: {
+        get: (id) => {
+          const m = this.repos.memories.get(id)
+          return m ? { id: m.id, content: m.content, status: m.status } : null
+        },
+        add: async (text, category) => {
+          const m = this.repos.memories.add(text, { category, source: 'extracted', importance: 2 })
+          void this.memory.index()
+          emit({ type: 'data-changed', entity: 'memories' })
+          return m.id
+        },
+        update: (id, text) => {
+          this.memory.update(id, { content: text, reason: 'Chess Academy updated this from your training records' }, 'jarvis')
+          emit({ type: 'data-changed', entity: 'memories' })
+        }
+      },
+      performance: {
+        createGoal: (i) => this.performance.createGoal(i),
+        goals: () => this.performance.views({ includeArchived: true }).map((g) => ({ id: g.id, name: g.name, kind: g.kind, status: g.status, targetDate: g.targetDate, progress: g.progress, tags: g.tags, metric: g.metric })),
+        setMetric: (id, metric) => void this.performance.updateGoal(id, { metric }, 'user'),
+        addTime: (i) => this.performance.addTime({ goalId: i.goalId, start: i.start, minutes: i.minutes, note: i.note, allowOverlap: true })
+      },
+      notify: (title, body) => this.notifier?.notify(title, body, 'performance')
+    })
+    this.chess.start()
     const approvals = new ApprovalBroker(emit)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const app = this
@@ -398,6 +434,7 @@ export class JarvisApp {
         studio: this.studio,
         documents: this.documents,
         performance: this.performance,
+        chess: this.chess,
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -669,6 +706,92 @@ export class JarvisApp {
   }
 
   /** DOCUMENT CENTRE RPCs. Folders are added only through the macOS folder picker. */
+  private chessHandlers() {
+    const C = this.chess
+    const num = (v: unknown) => z.number().int().nonnegative().parse(v)
+    const str = (v: unknown, max = 200) => z.string().max(max).parse(v)
+    return {
+      'chess.overview': () => C.overview(),
+      'chess.summary': () => C.summary(),
+      'chess.profile': () => C.profile(),
+      'chess.setPrefs': (p: Parameters<ChessService['setPrefs']>[0]) => C.setPrefs(p ?? {}),
+      'chess.weaknesses': (all?: boolean) => C.weaknesses(!!all),
+      'chess.dismissWeakness': (concept: string) => C.dismissWeakness(str(concept, 60)),
+      'chess.memories': () => C.memories(),
+      'chess.engineStatus': () => C.engine.status(),
+      'chess.engineDetect': () => C.engine.detect(),
+      'chess.engineInspect': (path: string) => C.engine.inspect(str(path, 1024)),
+      'chess.engineBrowse': async () => {
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title: 'Choose your Stockfish program', message: 'Select the Stockfish executable you downloaded (JARVIS will only run this file, through the UCI protocol).', properties: ['openFile', 'treatPackageAsDirectory'], defaultPath: join(homedir(), 'Downloads') }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        if (r.canceled || !r.filePaths[0]) return null
+        return C.engine.inspect(r.filePaths[0])
+      },
+      'chess.engineConnect': async (path?: string | null) => {
+        try {
+          return await C.engine.connect(path ? str(path, 1024) : undefined)
+        } catch {
+          return C.engine.status()
+        }
+      },
+      'chess.engineDisconnect': (forget?: boolean) => C.engine.disconnect(!!forget),
+      'chess.engineTest': () => C.engine.test(),
+      'chess.engineConfigure': (p: Parameters<ChessService['engine']['configure']>[0]) => C.engine.configure(p ?? {}),
+      'chess.engineStrengths': () => C.engineStrengths(),
+      'chess.engineAnalyse': (fen: string, o?: { depth?: number; multipv?: number; movetimeMs?: number }) => C.analysePosition(str(fen, 120), o ?? {}),
+      'chess.engineMove': (fen: string, strength: string, allowFallback?: boolean) => C.engineMove(str(fen, 120), str(strength, 40), allowFallback !== false),
+      'chess.hint': (fen: string) => C.hint(str(fen, 120)),
+      'chess.assessmentStart': () => C.assessmentStart(),
+      'chess.assessmentCurrent': () => C.assessmentCurrent(),
+      'chess.assessmentAnswer': (id: number, a: { uci?: string; option?: number }) => C.assessmentAnswer(num(id), a ?? {}),
+      'chess.lessons': () => C.lessons(),
+      'chess.lesson': (id: string) => C.lesson(str(id, 80)),
+      'chess.lessonStart': (id: string) => C.lessonStart(str(id, 80)),
+      'chess.lessonCheck': (id: string, step: number, uci: string) => C.lessonCheck(str(id, 80), num(step), str(uci, 6)),
+      'chess.lessonQuiz': (id: string, step: number, option: number) => C.lessonQuiz(str(id, 80), num(step), num(option)),
+      'chess.lessonPlay': (id: string, step: number, moves: string[]) => C.lessonPlay(str(id, 80), num(step), z.array(z.string().max(10)).max(400).parse(moves)),
+      'chess.lessonAdvance': (id: string, step: number) => C.lessonAdvance(str(id, 80), num(step)),
+      'chess.puzzleSets': () => C.puzzleSets(),
+      'chess.puzzleNext': (o?: Parameters<ChessService['puzzleNext']>[0]) => C.puzzleNext(o ?? {}),
+      'chess.puzzleMove': (id: number, uci: string) => C.puzzleMove(num(id), str(uci, 6)),
+      'chess.puzzleHint': (id: number) => C.puzzleHint(num(id)),
+      'chess.puzzleGiveUp': (id: number) => C.puzzleGiveUp(num(id)),
+      'chess.practiceKinds': () => C.practiceKinds(),
+      'chess.practiceNext': (kind: Parameters<ChessService['practiceNext']>[0]) => C.practiceNext(kind),
+      'chess.practiceAnswer': (id: number, a: { uci?: string; option?: number; text?: string }) => C.practiceAnswer(num(id), a ?? {}),
+      'chess.saveGame': (g: Parameters<ChessService['saveGame']>[0]) => C.saveGame(g),
+      'chess.importPgn': (text: string, o?: { userName?: string; userColor?: 'w' | 'b' | null }) => C.importPgn(str(text, 2_000_000), o ?? {}),
+      'chess.games': () => C.games(),
+      'chess.game': (id: number) => C.game(num(id)),
+      'chess.deleteGame': (id: number) => C.deleteGame(num(id)),
+      'chess.setGameColor': (id: number, color: 'w' | 'b' | null) => C.setGameColor(num(id), color),
+      'chess.analyseGame': (id: number, depth?: number) => C.analyseGame(num(id), depth ?? 14),
+      'chess.cancelAnalysis': (id: number) => C.cancelAnalysis(num(id)),
+      'chess.openingCourses': () => C.openingCourses(),
+      'chess.explorer': (fen: string) => C.explorer(str(fen, 120)),
+      'chess.searchOpenings': (q: string) => C.searchOpenings(str(q, 80)),
+      'chess.openingStudy': (id: string, part: 'moves' | 'plans' | 'traps') => C.openingStudy(str(id, 40), z.enum(['moves', 'plans', 'traps']).parse(part)),
+      'chess.openingQuiz': (id: string) => C.openingQuiz(str(id, 40)),
+      'chess.openingQuizAnswer': (id: string, option: number) => C.openingQuizAnswer(str(id, 40), num(option)),
+      'chess.repertoire': () => C.repertoire(),
+      'chess.saveRepertoire': (x: Parameters<ChessService['saveRepertoire']>[0]) => C.saveRepertoire(x),
+      'chess.deleteRepertoire': (id: number) => C.deleteRepertoire(num(id)),
+      'chess.drillResult': (id: number, r: { correct: number; total: number }) => C.drillResult(num(id), r),
+      'chess.librarySearch': (q?: Parameters<ChessService['librarySearch']>[0]) => C.librarySearch(q ?? {}),
+      'chess.librarySave': (x: Parameters<ChessService['librarySave']>[0]) => C.librarySave(x),
+      'chess.libraryDelete': (id: number) => C.libraryDelete(num(id)),
+      'chess.tutorAsk': (o: Parameters<ChessService['tutorAsk']>[0]) => C.tutorAsk(o),
+      'chess.dailyPlan': (refresh?: boolean) => C.dailyPlan(!!refresh),
+      'chess.stats': (days?: number) => C.stats(Math.max(1, Math.min(365, Math.round(days ?? 30)))),
+      'chess.goals': () => C.goals(),
+      'chess.createGoal': (g: Parameters<ChessService['createGoal']>[0]) => C.createGoal(g),
+      'chess.setTracking': (on: boolean, goalId?: number | null) => C.setTracking(!!on, goalId ?? null),
+      'chess.targetedLesson': (concept: string) => C.targetedLesson(str(concept, 60)),
+      'chess.resetAll': () => C.resetAll()
+    }
+  }
+
   private documentHandlers() {
     const D = this.documents
     return {
@@ -1402,6 +1525,7 @@ export class JarvisApp {
     this.account.stop()
     this.notifier.stop()
     this.awareness.stop()
+    await this.chess.stop().catch(() => undefined)
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -2183,6 +2307,7 @@ export class JarvisApp {
       ...this.studioHandlers(),
       ...this.documentHandlers(),
       ...this.performanceHandlers(),
+      ...this.chessHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

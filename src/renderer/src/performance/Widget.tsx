@@ -1,7 +1,7 @@
 // Home screen: a compact Performance Intelligence summary (not the dashboard) — active goals, overall
 // progress, today's priorities, the next deadlines and the most important insight.
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, CircleDot, Target } from 'lucide-react'
+import { ArrowUpRight, CircleDot, Crown, Target } from 'lucide-react'
 import type { PerformanceOverview, Recommendation } from '@shared/performance'
 import { call } from '../lib/rpc'
 import { useStore } from '../state/store'
@@ -11,12 +11,14 @@ const open = (focus?: string) => useStore.setState({ centerView: 'performance', 
 export function PerformanceWidget() {
   const [o, setO] = useState<PerformanceOverview | null>(null)
   const [rec, setRec] = useState<Recommendation | null>(null)
+  const [chess, setChess] = useState<Awaited<ReturnType<typeof window.jarvis.call<'chess.summary'>>> | null>(null)
   const load = () => {
+    void call('chess.summary').then(setChess, () => undefined)
     void call('performance.overview').then(setO, () => undefined)
     void call('performance.recommendations', 'open').then((r) => setRec(r[0] ?? null), () => undefined)
   }
   useEffect(load, [])
-  useEffect(() => window.jarvis.on((e) => e.type === 'data-changed' && (e.entity === 'performance' || e.entity === 'tasks') && load()), [])
+  useEffect(() => window.jarvis.on((e) => e.type === 'data-changed' && (e.entity === 'performance' || e.entity === 'tasks' || e.entity === 'chess') && load()), [])
   if (!o) return <div className="p-3 text-[12px] text-faint">Loading…</div>
   if (!o.counts.total)
     return (
@@ -75,6 +77,14 @@ export function PerformanceWidget() {
           {!o.upcoming.length && <div className="text-faint">None coming up.</div>}
         </div>
       </div>
+      {chess?.active && (
+        <button className="flex items-center gap-1.5 truncate text-left text-[11.5px] text-muted hover:text-accent" onClick={() => useStore.setState({ centerView: 'learn', workspace: null, financeOverlay: false, learnActivity: 'chess', chessFocus: 'overview' })} title="Chess Academy">
+          <Crown size={11} className="shrink-0 text-accent" />
+          <span className="truncate">
+            Chess: {chess.week.minutes} min this week · {chess.week.solved}/{chess.week.puzzles} puzzles{chess.streak > 1 ? ` · ${chess.streak}-day streak` : ''}{chess.nextItem ? ` · next: ${chess.nextItem}` : ''}
+          </span>
+        </button>
+      )}
       {insight && (
         <button className="truncate rounded-sm border border-amber/25 bg-amber/[0.05] px-2 py-1 text-left text-[11.5px] text-amber" onClick={() => open('coach')} title={insight}>
           {insight}

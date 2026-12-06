@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 const GROUP_INFO: Record<ToolGroup, string> = {
@@ -28,6 +28,7 @@ const GROUP_INFO: Record<ToolGroup, string> = {
   performance: 'PERFORMANCE INTELLIGENCE: goals (long/short-term), milestones, goal tasks, progress, habits, time tracking, today’s priorities, whether the user is on track, the AI performance coach, weekly/monthly reports, proposed goal changes, completion forecasts, deadline probability, workload vs capacity, what-if simulations, estimate accuracy',
   documents: 'DOCUMENT CENTRE: organize authorized folders (with judgment when delegated), move/rename files exactly as instructed, find files, duplicates, old versions, clutter suggestions, undo, organization preferences',
   studio: 'VIDEO CREATION CENTRE: start video productions, draft concept/script/storyboard/audio plans, check project state and jobs, generate footage (paid, with approval), render, open the studio, remember creative preferences',
+  chess: 'CHESS ACADEMY (Learning Mode): chess lessons, puzzles, the user’s chess skill profile and weaknesses, analysing chess positions with the user’s Stockfish, explaining moves and openings, saved chess games and analyses, opening repertoire, daily chess training',
   browser: 'operate Safari: open pages, read and act on the current page (click, type, select, scroll), tabs, downloads, screenshots'
 }
 
@@ -49,6 +50,7 @@ const RULES: [ToolGroup, RegExp][] = [
   ['documents', /\b(organi[sz]e|tidy|clean (?:up|out)|declutter|sort (?:out|through)|file (?:these|this|them|my)|rename|duplicates?|clutter|messy|downloads?|desktop|document centre|my (?:files|documents|folders)|move (?:the|my|these|this|all)\b|old versions?|empty folders?|undo (?:that|the|my) (?:organi\w*|moves?|clean ?up))\b/i],
   ['studio', /\b(?:make|create|produce|edit|film|shoot|generate|render|export|cut|direct)\b(?:\s+[\w'-]+){0,5}?\s+(?:video|film|movie|trailer|reel|tiktok|youtube video|documentary|promo|commercial|ad|clip|music video|short film|final cut|rough cut|cut)s?\b|\b(?:video (?:project|production|editor|creation|studio)|storyboard|screenplay|voice ?over|b-roll|rough cut|final cut|shot list|reels|tiktoks)\b/i],
   ['canva', /\b(canva|presentation|slides?|slide deck|deck|poster|flyer|whiteboard|design (?:a|an|me)|make (?:a|an) (?:design|graphic|banner|thumbnail|logo))\b/i],
+  ['chess', /\b(chess|stockfish|checkmate|stalemate|castl\w*|en passant|openings?|sicilian|ruy lopez|italian game|french defen[cs]e|caro[- ]kann|queen'?s gambit|king'?s indian|london system|scandinavian|endgames?|puzzles?|tactics?|forks?|pins?|skewers?|zwischenzug|fen|pgn|rook|bishop|knight|pawn structure|elo)\b/i],
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]
 

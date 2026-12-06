@@ -13,6 +13,7 @@ import { LoginGate } from './LoginGate'
 import { OrbRoot } from './companion/OrbRoot'
 import { CommandRoot } from './companion/CommandRoot'
 import { HoloCore } from './hud/HoloCore'
+import { LearningMode } from './learn/LearningMode'
 
 // One renderer, three surfaces: the main window, the floating orb (#orb) and the command center (#command).
 // The companion windows are only shown while signed in (the main process enforces it).
@@ -29,6 +30,21 @@ function PerfPreview({ tab }: { tab?: string }) {
     <div className="backdrop flex h-full p-3" data-mode="standby">
       <section className={`hud-panel flex min-h-0 flex-col overflow-hidden ${tab === 'widget' ? 'h-[260px] w-[560px]' : 'flex-1'}`}>
         {tab === 'widget' ? <PerformanceWidget /> : <Performance />}
+      </section>
+    </div>
+  )
+}
+
+// Development check surface: CHESS ACADEMY at a section (--chess-preview=<section[:arg]>).
+function ChessPreview({ focus }: { focus: string }) {
+  useEffect(() => {
+    void load.settings()
+    useStore.setState({ learnActivity: 'chess', chessFocus: focus || 'overview' })
+  }, [focus])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <LearningMode />
       </section>
     </div>
   )
@@ -85,6 +101,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('chess-preview') ? (
+      <ChessPreview focus={decodeURIComponent(surface.split('/').slice(1).join('/'))} />
     ) : surface.startsWith('performance-preview') ? (
       <PerfPreview tab={surface.split('/')[1]} />
     ) : surface.startsWith('documents-preview') ? (

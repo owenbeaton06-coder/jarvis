@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'archive', 'studio', 'documents', 'performance'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'archive', 'studio', 'documents', 'performance'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -73,7 +73,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     name: 'Intelligence',
     description: 'Web research, news, weather and reading pages, with sources.',
     responsibilities: ['Web research', 'Information gathering', 'Source evaluation', 'Research summaries', 'External information processing'],
-    groups: ['information', 'science'],
+    groups: ['information'],
     dependencies: ['Tavily web search key', 'AI provider', 'Open-Meteo weather', 'RSS news feeds'],
     settings: [{ label: 'Integrations (search key)', section: 'system' }]
   },
@@ -113,6 +113,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     groups: ['visual', 'chess'],
     dependencies: ['Visual Intelligence Engine (renders on this Mac)', 'AI provider (builds lessons from your questions; chess tutor)', 'Local lesson library', 'Stockfish chess engine (your own copy, optional)'],
     settings: [{ label: 'AI provider and models', section: 'providers' }]
+  },
+  science: {
+    id: 'science',
+    name: 'Scientific Intelligence',
+    description: 'Autonomous astronomical research: transit searches of public NASA TESS light curves, candidate vetting against the NASA Exoplanet Archive, and the exoplanet research literature. JARVIS’s own findings are never presented as confirmed discoveries.',
+    responsibilities: ['Planet Discovery (first module)', 'NASA Exoplanet Archive catalogue snapshots', 'TESS light-curve analysis (BLS transit search and vetting)', 'Candidate assessment with evidence and status history', 'Seven-year literature investigation (arXiv, NASA reports, ADS)', 'Continuous research scheduling within resource limits', 'Candidate reports, notifications and briefing items'],
+    groups: ['science'],
+    dependencies: ['NASA Exoplanet Archive (public)', 'MAST / TESS (public)', 'arXiv and NASA NTRS (public)', 'NASA ADS (optional, your token)', 'Memory (candidate notes)', 'On-device embedding model (semantic library search)', 'AI provider (optional plain-language report summaries)'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
   },
   archive: {
     id: 'archive',

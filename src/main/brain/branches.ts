@@ -32,6 +32,8 @@ export interface BranchDeps {
   /** Archive Centre: library stats and whether the macOS media reader is present. */
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
   /** Video Creation Centre: projects, jobs, providers and the renderer. */
+  /** Scientific Intelligence: research engine state. */
+  science?: () => import('@shared/science/types').ScienceOverview & { calibration: { attempted: number; recovered: number } }
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
   studio?: () => { projects: number; active: number; failed: number; providers: import('@shared/studio').ProviderInfo[]; renderer: boolean; spend: number; limit: number }
@@ -407,6 +409,26 @@ export class BranchService {
             { label: 'Active goals', value: String(pf.active) },
             { label: 'Habits', value: String(pf.habits) },
             { label: 'At risk', value: String(pf.atRisk) }
+          ]
+        }
+      }
+      case 'science': {
+        const o = this.d.science?.()
+        if (!o) return { ok: false, why: 'Scientific Intelligence runs in the JARVIS Mac app.', connections: [] }
+        const own = o.candidates.potential_candidate + o.candidates.needs_investigation + o.candidates.independently_supported
+        const errs = o.sources.filter((x) => x.status === 'error')
+        return {
+          ok: true,
+          degraded: errs.length > 0,
+          attention: o.queue.failed > 0,
+          verified: o.observations.analysed > 0 || o.history.papersIndexed > 0,
+          why: !o.settings.enabled ? 'Research engine off — start it in Planet Discovery' : o.pausedReason ?? `${o.history.monthsDone}/${o.history.monthsTotal} months of literature · ${o.observations.analysed} light curves analysed · ${own} candidate(s)`,
+          connections: o.sources.map((x) => ({ name: x.name, state: x.status === 'ok' ? 'connected' : x.status === 'error' ? 'error' : x.status === 'unconfigured' ? 'not-configured' : 'off', detail: x.detail })),
+          facts: [
+            { label: 'Papers indexed', value: String(o.history.papersIndexed) },
+            { label: 'Light curves analysed', value: String(o.observations.analysed) },
+            { label: 'JARVIS candidates', value: String(own) },
+            { label: 'Calibration', value: `${o.calibration.recovered}/${o.calibration.attempted} known planets recovered` }
           ]
         }
       }

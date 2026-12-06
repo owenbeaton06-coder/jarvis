@@ -574,6 +574,7 @@ export class JarvisApp {
         const o = this.performance.overview()
         return { active: o.counts.active, atRisk: o.counts.atRisk, overdue: o.overdue.length, habits: this.performance.habits().length, running: !!o.timer, lastReport: this.performance.reports()[0]?.periodStart ?? null, calendar: (() => { try { this.calendar(); return true } catch { return false } })() }
       },
+      science: () => ({ ...this.science.overview(), calibration: this.science.calibration() }),
       documents: () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) }),
       studio: () => {
         const db = this.repos.db.$raw

@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'archive', 'studio', 'documents', 'performance'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'looks', 'archive', 'studio', 'documents', 'performance'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -121,6 +121,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     responsibilities: ['Planet Discovery (first module)', 'NASA Exoplanet Archive catalogue snapshots', 'TESS light-curve analysis (BLS transit search and vetting)', 'Candidate assessment with evidence and status history', 'Seven-year literature investigation (arXiv, NASA reports, ADS)', 'Continuous research scheduling within resource limits', 'Candidate reports, notifications and briefing items'],
     groups: ['science'],
     dependencies: ['NASA Exoplanet Archive (public)', 'MAST / TESS (public)', 'arXiv and NASA NTRS (public)', 'NASA ADS (optional, your token)', 'Memory (candidate notes)', 'On-device embedding model (semantic library search)', 'AI provider (optional plain-language report summaries)'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
+  },
+  looks: {
+    id: 'looks',
+    name: 'Looksmaxxing Intelligence',
+    description: 'Personal presentation and care: hair, skincare routines, grooming, style and wardrobe, and healthy habits — with on-device camera guidance and face-shape estimates for styling. Never scores or judges appearance.',
+    responsibilities: ['Guided camera capture with live quality guidance (on device)', 'Face-shape estimates for hairstyle and eyewear suggestions', 'Hairstyle recommendations, barber instructions and simulated previews', 'Skin observation without diagnosis; ingredient analysis from labels', 'Grooming, skincare and wellness routines (Performance habits)', 'Digital wardrobe and outfit ideas', 'Product research (Web Intelligence)', 'Private, expiring, encrypted photos with consent for any cloud processing'],
+    groups: ['looks'],
+    dependencies: ['Camera permission', 'On-device Apple Vision (face outline, text recognition)', 'AI provider with vision (optional: hair/skin descriptions)', 'OpenAI Images (optional: hairstyle previews)', 'Performance Intelligence (routines)', 'Memory (preferences)', 'Web Intelligence (product research)'],
     settings: [{ label: 'AI provider', section: 'providers' }]
   },
   archive: {

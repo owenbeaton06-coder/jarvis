@@ -339,9 +339,10 @@ app.on('second-instance', (_e, argv) => {
   const perfArg = argv.find((a) => a === '--performance-preview' || a.startsWith('--performance-preview='))
   const chessArg = argv.find((a) => a === '--chess-preview' || a.startsWith('--chess-preview='))
   const sciArg = argv.find((a) => a === '--science-preview' || a.startsWith('--science-preview='))
+  const looksArg = argv.find((a) => a === '--looks-preview' || a.startsWith('--looks-preview='))
   const webArg = argv.find((a) => a === '--web-preview' || a.startsWith('--web-preview='))
   const toolsArg = argv.find((a) => a === '--tools-preview' || a.startsWith('--tools-preview='))
-  const stArg = webArg ? `__web/${encodeURIComponent(webArg.split('=').slice(1).join('=') || 'operator')}` : toolsArg ? `__tools/${encodeURIComponent(toolsArg.split('=').slice(1).join('=') || '')}` : sciArg ? `__sci/${encodeURIComponent(sciArg.split('=').slice(1).join('=') || 'overview')}` : chessArg ? `__chess/${encodeURIComponent(chessArg.split('=').slice(1).join('=') || 'overview')}` : perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
+  const stArg = looksArg ? `__looks/${encodeURIComponent(looksArg.split('=').slice(1).join('=') || 'dashboard')}` : webArg ? `__web/${encodeURIComponent(webArg.split('=').slice(1).join('=') || 'operator')}` : toolsArg ? `__tools/${encodeURIComponent(toolsArg.split('=').slice(1).join('=') || '')}` : sciArg ? `__sci/${encodeURIComponent(sciArg.split('=').slice(1).join('=') || 'overview')}` : chessArg ? `__chess/${encodeURIComponent(chessArg.split('=').slice(1).join('=') || 'overview')}` : perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
   if (stArg) {
     void (async () => {
       const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -354,7 +355,7 @@ app.on('second-instance', (_e, argv) => {
       w.webContents.on('console-message', (e) => {
         if (e.level === 'error') consoleErrors.push(`${e.message.slice(0, 400)} @ ${String(e.sourceId).split('/').pop()}:${e.lineNumber}`)
       })
-      loadRenderer(w, stArg.startsWith('__web/') ? `web-preview/${stArg.slice(6)}` : stArg.startsWith('__tools/') ? `tools-preview/${stArg.slice(8)}` : stArg.startsWith('__sci/') ? `science-preview/${stArg.slice(6)}` : stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
+      loadRenderer(w, stArg.startsWith('__looks/') ? `looks-preview/${stArg.slice(8)}` : stArg.startsWith('__web/') ? `web-preview/${stArg.slice(6)}` : stArg.startsWith('__tools/') ? `tools-preview/${stArg.slice(8)}` : stArg.startsWith('__sci/') ? `science-preview/${stArg.slice(6)}` : stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
       await new Promise((r) => setTimeout(r, Number(process.env.JARVIS_PREVIEW_WAIT_MS) || 6000))
       writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
       const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')
@@ -462,6 +463,11 @@ app.on('second-instance', (_e, argv) => {
   showWindow()
 })
 
+// Isolated test profiles only: a synthetic camera (test pattern) instead of the real one.
+if (process.env.JARVIS_FAKE_CAMERA === '1' && process.env.JARVIS_USER_DATA) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
+}
 app.whenReady().then(async () => {
   if (process.env.JARVIS_SELFTEST) return selfTest()
   lockDownSession()

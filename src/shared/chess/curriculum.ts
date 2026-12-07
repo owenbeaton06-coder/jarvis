@@ -207,7 +207,7 @@ export const LESSONS: Lesson[] = [
     summary: 'Unmasking a hidden attacker — the most powerful tactical idea.',
     steps: [
       { kind: 'text', body: 'When a piece moves off a line, it can uncover an attack by the piece behind it. If the moving piece also attacks something, the opponent faces two threats. A discovered check is even stronger; a double check (both pieces giving check) forces the king to move.' },
-      { kind: 'exercise', fen: '4k3/8/q7/8/8/8/4B3/4R1K1 w - - 0 1', prompt: 'White to move. Win the queen.', answer: { moves: ['Bxa6+', 'Bb5+'] }, hint: 'What happens on the e-file when the bishop moves?', explain: 'Bxa6+ — the bishop captures the queen and uncovers check from the rook on e1 at the same time. (Bb5+ also works: a double check, and after the king moves the bishop takes the queen.)', difficulty: 800, concept: 'discovered' },
+      { kind: 'exercise', fen: '4k3/8/q7/8/8/8/4B3/4R1K1 w - - 0 1', prompt: 'White to move. Win the queen.', answer: { moves: ['Bxa6+', 'Bb5+', 'Bd3+', 'Bc4+', 'Bf1+'] }, hint: 'What happens on the e-file when the bishop moves?', explain: 'Bxa6+ — the bishop captures the queen and uncovers check from the rook on e1 at the same time. Any bishop move along the a6–f1 diagonal (Bb5+, Bc4+, Bd3+, Bf1+) also wins it: the discovered check forces the king to move, then the bishop takes the queen.', difficulty: 800, concept: 'discovered' },
       { kind: 'puzzles', themes: ['discoveredAttack'], count: 3, body: 'Discovered attacks from real games.' },
       { kind: 'puzzles', themes: ['doubleCheck'], count: 3, body: 'Double checks: the king must move.' }
     ]

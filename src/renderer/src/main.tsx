@@ -122,6 +122,63 @@ function ArchivePreview({ arg }: { arg: string }) {
   )
 }
 
+const LooksIntel = lazy(() => import('./looks/LooksIntelligence').then((m) => ({ default: m.LooksIntelligence })))
+// Development check surface: LOOKSMAXXING INTELLIGENCE at a module (--looks-preview=<module>).
+function LooksPreview({ mod }: { mod: string }) {
+  useEffect(() => {
+    void load.settings()
+    useStore.setState({ looksFocus: (mod || 'dashboard').replace(/:selftest$/, '') })
+    // Camera self-test (fake camera in isolated test profiles): drive the real UI and report.
+    if (mod.endsWith(':selftest'))
+      (window as unknown as { __selfTest: () => Promise<unknown> }).__selfTest = async () => {
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+        const btn = (re: RegExp) => [...document.querySelectorAll('button, label')].find((b) => new RegExp(re.source, 'i').test(((b as HTMLElement).textContent ?? '').trim())) as HTMLElement | undefined
+        const out: Record<string, unknown> = {}
+        out.page = document.body.innerText.slice(0, 200)
+        out.cameraBeforeStart = !!document.querySelector('video')?.srcObject
+        btn(/Continue to the camera/)?.click()
+        await wait(500)
+        out.offBeforeStart = !(document.querySelector('video') as HTMLVideoElement | null)?.srcObject
+        btn(/^Start camera$/)?.click()
+        await wait(3500)
+        const v = document.querySelector('video') as HTMLVideoElement
+        if (!v) return { ...out, stuck: document.body.innerText.slice(0, 400) }
+        out.streaming = !!v?.srcObject && v.videoWidth > 0
+        out.size = [v?.videoWidth, v?.videoHeight]
+        out.guidance = [...document.querySelectorAll('[aria-live=polite] p')].map((p) => (p as HTMLElement).innerText).slice(0, 3)
+        btn(/^Capture front$/)?.click()
+        await wait(2500)
+        out.capturedThumbs = document.querySelectorAll('ol img').length
+        out.captureBtn = !!btn(/^Capture front$/)
+        out.toasts = JSON.stringify((useStore.getState() as unknown as { toasts?: unknown }).toasts ?? null).slice(0, 400)
+        const tracks = (v.srcObject as MediaStream | null)?.getTracks() ?? []
+        btn(/^Stop camera$/)?.click()
+        await wait(400)
+        out.stoppedTracks = tracks.map((t) => t.readyState)
+        out.offAfterStop = !v.srcObject
+        btn(/^Start camera$/)?.click()
+        await wait(2500)
+        const again = ((document.querySelector('video') as HTMLVideoElement).srcObject as MediaStream | null)?.getTracks() ?? []
+        out.restarted = again.some((t) => t.readyState === 'live')
+        out.afterRestart = document.querySelector('[aria-live=polite]')?.parentElement?.innerText.slice(0, 200)
+        out.videoArea = (document.querySelector('video')?.parentElement as HTMLElement | null)?.innerText.slice(0, 200)
+        // Leaving the workspace must turn the camera off.
+        useStore.setState({ looksFocus: 'dashboard' })
+        await wait(800)
+        out.tracksAfterLeaving = again.map((t) => t.readyState)
+        return out
+      }
+  }, [mod])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Suspense fallback={null}>
+          <LooksIntel />
+        </Suspense>
+      </section>
+    </div>
+  )
+}
 const WebLive = lazy(() => import('./web/WebIntelligence').then((m) => ({ default: m.WebLiveWindow })))
 const WebIntel = lazy(() => import('./web/WebIntelligence').then((m) => ({ default: m.WebIntelligence })))
 // Development check surface: WEB INTELLIGENCE at a tab (--web-preview=<tab>).
@@ -153,6 +210,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('looks-preview') ? (
+      <LooksPreview mod={decodeURIComponent(surface.split('/')[1] ?? '')} />
     ) : surface.startsWith('web-live/') ? (
       <Suspense fallback={null}>
         <WebLive sessionId={Number(surface.split('/')[1])} />

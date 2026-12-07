@@ -290,6 +290,50 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'looks.dashboard': () => import('./looks/types').LooksDashboard
+  'looks.setProfile': (patch: Partial<import('./looks/types').LooksProfile>) => import('./looks/types').LooksProfile
+  'looks.addImage': (data: string, kind: import('./looks/types').ImageKind, o?: { note?: string; keep?: boolean }) => import('./looks/types').LooksImage
+  'looks.images': (kind?: import('./looks/types').ImageKind) => import('./looks/types').LooksImage[]
+  'looks.imageData': (id: number) => string
+  'looks.keepImage': (id: number, confirmed: boolean) => import('./looks/types').LooksImage
+  'looks.deleteImage': (id: number) => void
+  'looks.deleteAllPhotos': () => number
+  'looks.liveCheck': (frame: string) => { faces: { box: [number, number, number, number]; roll: number; yaw: number; pitch: number }[]; width: number; height: number; brightness: number }
+  'looks.faceShape': (id: number) => import('./looks/types').FaceShapeResult
+  'looks.keepFaceShape': (shape: string | null) => import('./looks/types').LooksProfile
+  'looks.cloudAnalysis': (purpose: string, imageId: number, consentOnce?: boolean) => import('./looks/types').Analysis | { needsConsent: { purpose: string; provider: string; text: string } }
+  'looks.preview': (imageId: number, style: string, mask?: string | null, consentOnce?: boolean) => { analysis: import('./looks/types').Analysis; image: import('./looks/types').LooksImage } | { needsConsent: { purpose: string; provider: string; text: string } }
+  'looks.consents': () => import('./looks/types').Consent[]
+  'looks.grantConsent': (purpose: string, scope: 'once' | 'always', provider: string) => import('./looks/types').Consent
+  'looks.revokeConsent': (id: number) => void
+  'looks.analyses': () => import('./looks/types').Analysis[]
+  'looks.deleteAnalysis': (id: number) => void
+  'looks.recommendations': () => { key: string; name: string; description: string; barber: string; styling: string; maintenance: string; length: string; reasons: string[] }[]
+  'looks.saveHairstyle': (h: { name?: string; catalogKey?: string | null; imageId?: number | null; url?: string | null; notes?: string }) => import('./looks/types').SavedHairstyle
+  'looks.deleteHairstyle': (id: number) => void
+  'looks.routines': (all?: boolean) => import('./looks/types').Routine[]
+  'looks.createRoutine': (o: { template?: string; area?: import('./looks/catalog').RoutineArea; name?: string; steps?: string[]; frequency?: 'daily' | 'weekly' | 'weekdays'; target?: number; days?: number[]; reminder?: string | null; minutes?: number }) => import('./looks/types').Routine
+  'looks.completeRoutine': (id: number, done: boolean) => import('./looks/types').Routine
+  'looks.archiveRoutine': (id: number) => void
+  'looks.wardrobe': () => import('./looks/types').WardrobeView[]
+  'looks.addWardrobeItem': (i: { name: string; category: import('./looks/wardrobe').Category; colors: string[]; formality?: import('./looks/wardrobe').Formality; season?: 'all' | 'warm' | 'cold'; pattern?: 'solid' | 'striped' | 'checked' | 'printed' | 'other'; imageId?: number | null; notes?: string }) => import('./looks/types').WardrobeView
+  'looks.updateWardrobeItem': (id: number, patch: Partial<Pick<import('./looks/types').WardrobeView, 'name' | 'category' | 'formality' | 'season' | 'pattern' | 'notes' | 'colors'>>) => import('./looks/types').WardrobeView
+  'looks.deleteWardrobeItem': (id: number) => void
+  'looks.checkCombination': (ids: number[]) => { items: number[]; harmony: import('./looks/wardrobe').Harmony }
+  'looks.outfitIdeas': (occasion: string, season?: string) => { itemIds: number[]; names: string[]; harmony: import('./looks/wardrobe').Harmony; why: string[] }[]
+  'looks.outfits': () => import('./looks/types').OutfitView[]
+  'looks.saveOutfit': (o: { name: string; itemIds: number[]; occasion?: string; notes?: string }) => import('./looks/types').OutfitView
+  'looks.deleteOutfit': (id: number) => void
+  'looks.products': () => import('./looks/types').ProductView[]
+  'looks.saveProduct': (p: { id?: number; name: string; brand?: string; category?: string; ingredients?: string; notes?: string; url?: string | null; inUse?: boolean }) => import('./looks/types').ProductView
+  'looks.deleteProduct': (id: number) => void
+  'looks.analyzeText': (text: string) => import('./looks/ingredients').IngredientReport
+  'looks.readLabel': (id: number) => { text: string; report: import('./looks/ingredients').IngredientReport }
+  'looks.researchProduct': (q: string) => { taskId: number }
+  'looks.preferences': () => { id: number; content: string }[]
+  'looks.rememberPreference': (text: string) => string
+  'looks.forgetPreference': (id: number) => void
+  'looks.report': (period: 'week' | 'month') => { period: string; text: string; routines: { name: string; done: number; rate: number | null }[] }
   'web.state': () => import('./web/types').WebState
   'web.run': (objective: string, sessionId?: number | null) => { task: import('./web/types').WebTask; plan: string[] }
   'web.task': (id: number) => import('./web/types').WebTask | null
@@ -644,6 +688,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'looks.dashboard', 'looks.setProfile', 'looks.addImage', 'looks.images', 'looks.imageData', 'looks.keepImage', 'looks.deleteImage', 'looks.deleteAllPhotos', 'looks.liveCheck', 'looks.faceShape', 'looks.keepFaceShape', 'looks.cloudAnalysis', 'looks.preview', 'looks.consents', 'looks.grantConsent', 'looks.revokeConsent', 'looks.analyses', 'looks.deleteAnalysis', 'looks.recommendations', 'looks.saveHairstyle', 'looks.deleteHairstyle', 'looks.routines', 'looks.createRoutine', 'looks.completeRoutine', 'looks.archiveRoutine', 'looks.wardrobe', 'looks.addWardrobeItem', 'looks.updateWardrobeItem', 'looks.deleteWardrobeItem', 'looks.checkCombination', 'looks.outfitIdeas', 'looks.outfits', 'looks.saveOutfit', 'looks.deleteOutfit', 'looks.products', 'looks.saveProduct', 'looks.deleteProduct', 'looks.analyzeText', 'looks.readLabel', 'looks.researchProduct', 'looks.preferences', 'looks.rememberPreference', 'looks.forgetPreference', 'looks.report',
   'web.state', 'web.run', 'web.task', 'web.waitTask', 'web.events', 'web.stop', 'web.stopAll', 'web.createSession', 'web.renameSession', 'web.restoreSession', 'web.closeSession', 'web.deleteSession', 'web.authorizeSession', 'web.focus', 'web.control', 'web.pause', 'web.restart', 'web.popOut', 'web.display', 'web.navigate', 'web.tab', 'web.shot', 'web.export', 'web.audit', 'web.monitors', 'web.addMonitor', 'web.updateMonitor', 'web.removeMonitor', 'web.checkMonitor', 'web.changes', 'web.markChangesRead', 'web.debugCrash', 'web.input', 'web.debugTool', 'web.debugToolResult',
   'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',
   'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',

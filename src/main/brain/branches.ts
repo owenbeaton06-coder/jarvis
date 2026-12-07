@@ -33,6 +33,7 @@ export interface BranchDeps {
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
   /** Video Creation Centre: projects, jobs, providers and the renderer. */
   /** Scientific Intelligence: research engine state. */
+  looks?: () => import('@shared/looks/types').LooksDashboard
   science?: () => import('@shared/science/types').ScienceOverview & { calibration: { attempted: number; recovered: number } }
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
@@ -409,6 +410,26 @@ export class BranchService {
             { label: 'Active goals', value: String(pf.active) },
             { label: 'Habits', value: String(pf.habits) },
             { label: 'At risk', value: String(pf.atRisk) }
+          ]
+        }
+      }
+      case 'looks': {
+        const l = this.d.looks?.()
+        if (!l) return { ok: false, why: 'Looksmaxxing Intelligence runs in the JARVIS Mac app.', connections: [] }
+        return {
+          ok: true,
+          verified: l.routines.length > 0 || l.analyses.length > 0,
+          why: `${l.routines.length} routine${l.routines.length === 1 ? '' : 's'} · ${l.dueToday.length} due today · ${l.wardrobeCount} wardrobe item${l.wardrobeCount === 1 ? '' : 's'}`,
+          connections: [
+            { name: 'On-device vision (Apple Vision)', state: 'connected', detail: 'Face outline, capture guidance and label reading run on this Mac.' },
+            { name: 'Cloud vision', state: l.ai.vision ? 'connected' : 'not-configured', detail: l.ai.vision ? 'Used only with your consent per purpose.' : 'Optional: hair and skin descriptions.' },
+            { name: 'Hairstyle previews', state: l.ai.imageEdit ? 'connected' : 'not-configured', detail: l.ai.imageEdit ? 'OpenAI Images, with your consent.' : 'Optional: needs an OpenAI key.' }
+          ],
+          facts: [
+            { label: 'Routines', value: String(l.routines.length) },
+            { label: 'Saved hairstyles', value: String(l.hairstyles.length) },
+            { label: 'Wardrobe', value: String(l.wardrobeCount) },
+            { label: 'Photos held', value: String(l.recentImages.length) }
           ]
         }
       }

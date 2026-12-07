@@ -543,6 +543,11 @@ export class PerformanceService {
     this.db.prepare('INSERT INTO habit_checks (habit_id, date, done, at) VALUES (?, ?, ?, ?) ON CONFLICT(habit_id, date) DO UPDATE SET done = excluded.done, at = excluded.at').run(habitId, dd, done ? 1 : 0, this.clock().toISOString())
     this.changed()
   }
+  /** Days a habit was checked off in a date range (inclusive, YYYY-MM-DD). */
+  habitDays(habitId: number, from: string, to: string): string[] {
+    return (this.db.prepare('SELECT date FROM habit_checks WHERE habit_id = ? AND done = 1 AND date >= ? AND date <= ? ORDER BY date').all(habitId, from, to) as { date: string }[]).map((r) => r.date)
+  }
+
   private checks(): HabitCheck[] {
     return (this.db.prepare('SELECT habit_id, date, done FROM habit_checks').all() as { habit_id: number; date: string; done: number }[]).map((r) => ({ habitId: r.habit_id, date: r.date, done: !!r.done }))
   }

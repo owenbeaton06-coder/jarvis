@@ -44,6 +44,8 @@ import { ScienceService } from './science/service'
 import { ToolsService } from './tools-studio/service'
 import { OPERATOR_PROMPT, WebService } from './web/service'
 import { ElectronProvider } from './web/electronProvider'
+import { ConsentRequired, LooksService } from './looks/service'
+import { atRestCipher, normalizeImage, openAiImageEdit } from './looks/platform'
 import { Tavily } from './integrations/tavily'
 import { cpus as osCpus, loadavg } from 'node:os'
 import { readDocument } from './tools/desktop'
@@ -140,6 +142,7 @@ export class JarvisApp {
   readonly science: ScienceService
   readonly toolsStudio: ToolsService
   readonly web: WebService
+  readonly looks: LooksService
   private webPopouts = new Map<number, BrowserWindow>()
   private debugTools = new Map<number, Promise<{ status: string; content: string }>>()
   private debugConversation: number | null = null
@@ -503,6 +506,9 @@ export class JarvisApp {
         get web() {
           return app.web
         },
+        get looks() {
+          return app.looks
+        },
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -607,6 +613,7 @@ export class JarvisApp {
         return { active: o.counts.active, atRisk: o.counts.atRisk, overdue: o.overdue.length, habits: this.performance.habits().length, running: !!o.timer, lastReport: this.performance.reports()[0]?.periodStart ?? null, calendar: (() => { try { this.calendar(); return true } catch { return false } })() }
       },
       science: () => ({ ...this.science.overview(), calibration: this.science.calibration() }),
+      looks: () => this.looks.dashboard(),
       documents: () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) }),
       studio: () => {
         const db = this.repos.db.$raw
@@ -721,6 +728,49 @@ export class JarvisApp {
       }
     })
     this.web.start()
+    let cipher: ReturnType<typeof atRestCipher> | null = null
+    const at = () => (cipher ??= atRestCipher(this.repos.db.$raw))
+    this.looks = new LooksService({
+      db: this.repos.db.$raw,
+      dataDir: paths.dataDir,
+      emit,
+      log: this.log,
+      native: { faceLandmarks: (p) => this.native.faceLandmarks(p), readText: (p) => this.native.readText(p) },
+      image: { normalize: normalizeImage },
+      protect: (b) => at().protect(b),
+      unprotect: (b) => at().unprotect(b),
+      vision: {
+        available: () => {
+          const g = this.providers.canSend()
+          return g.ok ? { ok: true, provider: `${this.settings.provider} (vision model)` } : { ok: false, why: g.reason }
+        },
+        ask: async (jpeg, question, system) => (await this.vision.analyze([{ data: jpeg, mediaType: 'image/jpeg', label: 'photo the user chose' }], question, undefined, 'media', system)).answer
+      },
+      imageEdit: openAiImageEdit(() => this.vault.get('openai')),
+      habits: {
+        add: (h) => this.performance.addHabit(h),
+        list: () => this.performance.habits({ includeArchived: true }),
+        check: (id, day, done) => this.performance.checkHabit(id, day, done),
+        archive: (id) => this.performance.setHabitState(id, 'archive'),
+        days: (id, from, to) => this.performance.habitDays(id, from, to)
+      },
+      memory: {
+        save: async (text) => {
+          const r = await this.memory.save(text, { category: 'personal-care', source: 'user', importance: 0.6, approved: true })
+          this.emit({ type: 'data-changed', entity: 'memories' })
+          return r.status === 'saved' ? 'Saved to memory.' : r.status === 'duplicate' ? 'Memory already has this.' : r.status === 'pending' ? `Saved for your review in Memory (${r.reason}).` : `Not saved: ${r.reason}`
+        },
+        list: () => this.repos.memories.list().filter((m) => m.category === 'personal-care' && m.status === 'active').map((m) => ({ id: m.id, content: m.content })),
+        remove: (id) => {
+          const m = this.repos.memories.get(id)
+          if (m?.category !== 'personal-care') throw new Error('Only personal-care preferences can be removed here.')
+          this.repos.memories.delete(id)
+          this.emit({ type: 'data-changed', entity: 'memories' })
+        }
+      },
+      research: async (q) => ({ taskId: (await this.web.run(q, { sessionName: 'Product research' })).task.id })
+    })
+    this.looks.start()
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -786,6 +836,14 @@ export class JarvisApp {
   }
 
   /** Briefing lines from Performance Intelligence: the top priorities and any goal at risk. */
+  private looksBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
+    try {
+      return this.looks.briefingItems()
+    } catch {
+      return []
+    }
+  }
+
   private webBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
     try {
       return this.web.monitors.briefingItems()
@@ -872,6 +930,72 @@ export class JarvisApp {
   }
 
   /** DOCUMENT CENTRE RPCs. Folders are added only through the macOS folder picker. */
+  private looksHandlers() {
+    const L = this.looks
+    const id = (v: unknown) => z.number().int().positive().parse(v)
+    const b64 = (v: unknown, maxMb = 25) => {
+      const s = z.string().max(Math.ceil(maxMb * 1.4 * 1024 * 1024)).parse(v)
+      return Buffer.from(s, 'base64')
+    }
+    const kinds = z.enum(['front', 'left', 'right', 'reference', 'hairstyle', 'wardrobe', 'label', 'preview'])
+    const purpose = z.enum(['hair-analysis', 'skin-observation', 'hairstyle-preview', 'wardrobe-tagging', 'hairstyle-reference'])
+    // Consent: a structured answer the UI turns into a clear question, not an error.
+    const consentAware = async <T>(f: () => Promise<T>): Promise<T | { needsConsent: { purpose: string; provider: string; text: string } }> => {
+      try {
+        return await f()
+      } catch (e) {
+        if (e instanceof ConsentRequired) return { needsConsent: { purpose: e.purpose, provider: e.provider, text: e.message } }
+        throw e
+      }
+    }
+    return {
+      'looks.dashboard': () => L.dashboard(),
+      'looks.setProfile': (patch: Partial<import('@shared/looks/types').LooksProfile>) => L.setProfile(patch ?? {}),
+      'looks.addImage': (data: string, kind: string, o?: { note?: string; keep?: boolean }) => L.addImage(b64(data), kinds.parse(kind), { note: o?.note, keep: !!o?.keep }),
+      'looks.images': (kind?: string) => L.images(kind ? kinds.parse(kind) : undefined),
+      'looks.imageData': (iid: number) => L.imageData(id(iid)),
+      'looks.keepImage': (iid: number, confirmed: boolean) => L.keepImage(id(iid), confirmed === true),
+      'looks.deleteImage': (iid: number) => L.deleteImage(id(iid)),
+      'looks.deleteAllPhotos': () => L.deleteAllPhotos(),
+      'looks.liveCheck': (frame: string) => L.liveCheck(z.string().max(3_000_000).parse(frame)),
+      'looks.faceShape': (iid: number) => L.faceShape(id(iid)),
+      'looks.keepFaceShape': (shape: string | null) => L.keepFaceShape(shape ? z.enum(['oval', 'round', 'square', 'oblong', 'heart', 'diamond']).parse(shape) : null),
+      'looks.cloudAnalysis': (p: string, iid: number, consentOnce?: boolean) => consentAware(() => L.cloudAnalysis(purpose.exclude(['hairstyle-preview']).parse(p), id(iid), { consentOnce: consentOnce === true })),
+      'looks.preview': (iid: number, style: string, mask?: string | null, consentOnce?: boolean) => consentAware(() => L.hairstylePreview(id(iid), z.string().min(2).max(300).parse(style), { mask: mask ? b64(mask, 10) : null, consentOnce: consentOnce === true })),
+      'looks.consents': () => L.consents(),
+      'looks.grantConsent': (p: string, scope: 'once' | 'always', provider: string) => L.grantConsent(purpose.parse(p), z.enum(['once', 'always']).parse(scope), z.string().max(120).parse(provider)),
+      'looks.revokeConsent': (cid: number) => L.revokeConsent(id(cid)),
+      'looks.analyses': () => L.analyses(50),
+      'looks.deleteAnalysis': (aid: number) => L.deleteAnalysis(id(aid)),
+      'looks.recommendations': () => L.recommendations(),
+      'looks.saveHairstyle': (h: { name?: string; catalogKey?: string | null; imageId?: number | null; url?: string | null; notes?: string }) => L.saveHairstyle(h ?? {}),
+      'looks.deleteHairstyle': (hid: number) => L.deleteHairstyle(id(hid)),
+      'looks.routines': (all?: boolean) => L.routines(!!all),
+      'looks.createRoutine': (o: Parameters<LooksService['createRoutine']>[0]) => L.createRoutine(o ?? {}),
+      'looks.completeRoutine': (rid: number, done: boolean) => L.completeRoutine(id(rid), done !== false),
+      'looks.archiveRoutine': (rid: number) => L.archiveRoutine(id(rid)),
+      'looks.wardrobe': () => L.wardrobe(),
+      'looks.addWardrobeItem': (i: Parameters<LooksService['addWardrobeItem']>[0]) => L.addWardrobeItem(i),
+      'looks.updateWardrobeItem': (wid: number, patch: Parameters<LooksService['updateWardrobeItem']>[1]) => L.updateWardrobeItem(id(wid), patch ?? {}),
+      'looks.deleteWardrobeItem': (wid: number) => L.deleteWardrobeItem(id(wid)),
+      'looks.checkCombination': (ids: number[]) => L.checkCombination((ids ?? []).map((x) => id(x))),
+      'looks.outfitIdeas': (occasion: string, season?: string) => L.outfitIdeas(z.enum(['everyday', 'work', 'interview', 'date', 'party', 'formal-event', 'gym', 'outdoors']).parse(occasion), season ? z.enum(['warm', 'cold', 'any']).parse(season) : 'any'),
+      'looks.outfits': () => L.outfits(),
+      'looks.saveOutfit': (o: { name: string; itemIds: number[]; occasion?: string; notes?: string }) => L.saveOutfit(o),
+      'looks.deleteOutfit': (oid: number) => L.deleteOutfit(id(oid)),
+      'looks.products': () => L.products(),
+      'looks.saveProduct': (p: Parameters<LooksService['saveProduct']>[0]) => L.saveProduct(p),
+      'looks.deleteProduct': (pid: number) => L.deleteProduct(id(pid)),
+      'looks.analyzeText': (text: string) => L.analyzeText(z.string().max(20000).parse(text)),
+      'looks.readLabel': (iid: number) => L.readLabel(id(iid)),
+      'looks.researchProduct': (q: string) => L.researchProduct(z.string().max(300).parse(q)),
+      'looks.preferences': () => L.preferences(),
+      'looks.rememberPreference': (text: string) => L.rememberPreference(z.string().max(600).parse(text)),
+      'looks.forgetPreference': (mid: number) => L.forgetPreference(id(mid)),
+      'looks.report': (period: 'week' | 'month') => L.report(period === 'month' ? 'month' : 'week')
+    }
+  }
+
   private webHandlers() {
     const W = this.web
     const id = (v: unknown) => z.number().int().positive().parse(v)
@@ -1455,7 +1579,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing()] })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing()] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -1856,6 +1980,7 @@ export class JarvisApp {
     await this.chess.stop().catch(() => undefined)
     this.science.stop()
     await this.web.shutdown().catch(() => undefined)
+    this.looks.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -2104,6 +2229,8 @@ export class JarvisApp {
   private frameWaiters = new Map<string, { resolve: (f: VisionFrame[]) => void; reject: (e: Error) => void }>()
 
   cameraPermission(): CameraPermission {
+    // Isolated test profiles only: Chromium's fake camera (no macOS prompt, no real camera).
+    if (process.env.JARVIS_FAKE_CAMERA === '1' && process.env.JARVIS_USER_DATA) return 'granted'
     if (process.platform !== 'darwin') return 'granted'
     const s = systemPreferences.getMediaAccessStatus('camera')
     return s === 'granted' || s === 'denied' || s === 'restricted' || s === 'not-determined' ? s : 'unknown'
@@ -2381,7 +2508,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing()] })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing()] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -2641,6 +2768,7 @@ export class JarvisApp {
       ...this.scienceHandlers(),
       ...this.toolsHandlers(),
       ...this.webHandlers(),
+      ...this.looksHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

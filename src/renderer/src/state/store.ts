@@ -119,7 +119,7 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | 'web' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | 'web' | 'looks' | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -133,6 +133,9 @@ interface State {
   webFocus: string | null
   webTask: number | null
   webTick: number
+  /** Looksmaxxing Intelligence: module to open, and a counter bumped when its data changes. */
+  looksFocus: string | null
+  looksTick: number
   /** Document Centre: a batch to open (from chat). */
   documentsFocus: number | null
   /** Video Creation Centre: which project and section to show (from chat or other views). */
@@ -234,6 +237,8 @@ export const useStore = create<State>(() => ({
   webFocus: null,
   webTask: null,
   webTick: 0,
+  looksFocus: null,
+  looksTick: 0,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,
@@ -491,6 +496,7 @@ export function handleEvent(e: MainEvent): void {
       set({ memPending: e.count })
       break
     case 'data-changed':
+      if (e.entity === 'looks') set((st) => ({ looksTick: st.looksTick + 1 }))
       if (e.entity === 'tasks') void load.tasks()
       else if (e.entity === 'notes') void load.notes()
       else if (e.entity === 'memories') void load.memories()

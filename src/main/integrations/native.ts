@@ -49,6 +49,19 @@ export class NativeBridge {
   mediaAnalyze(items: { path: string; kind: 'photo' | 'video'; ocr: boolean }[]): Promise<{ items: import('../archive/service').Analysis[] }> {
     return this.call('media-analyze', { items }, 90000 + items.length * 30000)
   }
+  /** On-device face outline landmarks and head pose (Apple Vision) for styling; nothing is stored. */
+  faceLandmarks(path: string): Promise<{ width: number; height: number; brightness: number; faces: { box: [number, number, number, number]; roll: number; yaw: number; pitch: number; quality: number | null; contour: [number, number][]; leftBrow: [number, number][]; rightBrow: [number, number][] }[] }> {
+    return this.call('face-landmarks', { path }, 30000)
+  }
+
+  /** On-device text recognition (Apple Vision) for one image. */
+  async readText(path: string): Promise<string> {
+    const r = await this.call<{ items: { text?: string; error?: string }[] }>('media-analyze', { items: [{ path, kind: 'image', ocr: true }] }, 60000)
+    const it = r.items[0]
+    if (!it || it.error) throw new Error(it?.error ?? 'Text recognition failed.')
+    return it.text ?? ''
+  }
+
   /** Waveform peaks for an audio or video file. */
   mediaPeaks(path: string, buckets: number): Promise<{ peaks: number[]; durationMs: number }> {
     return this.call('media-peaks', { path, buckets }, 120000)

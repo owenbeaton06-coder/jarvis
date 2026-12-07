@@ -108,7 +108,7 @@ export class VisionService {
   }
 
   /** Answer a question about one or more frames (e.g. earlier + current for "what changed?"). */
-  async analyze(frames: VisionFrame[], question: string, signal?: AbortSignal, kind: 'camera' | 'screen' | 'media' = 'camera'): Promise<VisionAnswer> {
+  async analyze(frames: VisionFrame[], question: string, signal?: AbortSignal, kind: 'camera' | 'screen' | 'media' = 'camera', system?: string): Promise<VisionAnswer> {
     if (!frames.length) throw new Error('No camera frame was captured.')
     const r = await this.resolve()
     if (!r.model) throw new Error(r.reason ?? 'No vision-capable model is available.')
@@ -120,7 +120,7 @@ export class VisionService {
     }
     content.push({ type: 'text', text: question.trim().slice(0, 2000) || 'Describe what you see.' })
     let answer = ''
-    await this.d.providers.buildFor(r.model).run({ system: kind === 'screen' ? SCREEN_SYSTEM : kind === 'media' ? MEDIA_SYSTEM : SYSTEM, messages: [{ role: 'user', content }], tools: [], maxTokens: 900, signal, onText: (d) => (answer += d) })
+    await this.d.providers.buildFor(r.model).run({ system: system ?? (kind === 'screen' ? SCREEN_SYSTEM : kind === 'media' ? MEDIA_SYSTEM : SYSTEM), messages: [{ role: 'user', content }], tools: [], maxTokens: 900, signal, onText: (d) => (answer += d) })
     this.calls += 1
     this.framesSent += frames.length
     // Rough cost signal: ~1,000 tokens per downscaled frame plus the text.

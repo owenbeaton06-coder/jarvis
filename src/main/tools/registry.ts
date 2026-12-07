@@ -51,6 +51,8 @@ export interface ToolServices {
   toolsStudio?: import('../tools-studio/service').ToolsService
   /** Web Intelligence: JARVIS's own controlled browser, research and website monitoring (Mac only). */
   web?: import('../web/service').WebService
+  /** Looksmaxxing Intelligence (personal presentation and care). */
+  looks?: import('../looks/service').LooksService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService
   /** Plugins & Integrations (Notion, Canva clients). */
@@ -106,7 +108,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva' | 'archive' | 'studio' | 'documents' | 'performance' | 'chess' | 'science' | 'design' | 'web'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva' | 'archive' | 'studio' | 'documents' | 'performance' | 'chess' | 'science' | 'design' | 'web' | 'looks'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */

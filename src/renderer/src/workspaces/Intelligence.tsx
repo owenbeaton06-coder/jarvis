@@ -2,7 +2,7 @@
 // (every job by state, with approve / run / retry / cancel), each job's history, and the activity timeline.
 import { useEffect, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { AlarmClock, Bot, Clapperboard, CheckCircle2, CircleSlash, Clock, Hourglass, Loader2, Pause, Play, RefreshCw, ShieldCheck, Sunrise, XCircle } from 'lucide-react'
+import { AlarmClock, Bot, Clapperboard, CheckCircle2, Code2, Radar, Workflow, CircleSlash, Clock, Hourglass, Loader2, Pause, Play, RefreshCw, ShieldCheck, Sunrise, XCircle } from 'lucide-react'
 import { describeRule, type Job, type JobEvent, type JobStatus } from '@shared/jobs'
 import { call, errText } from '../lib/rpc'
 import { toast, updateSettings, useStore } from '../state/store'
@@ -22,7 +22,7 @@ const LEVELS = [
   { level: 3, label: 'Approved execution', hint: 'Also updates JARVIS’s own records (tasks, notes, projects) and does approved research workflows.' },
   { level: 4, label: 'Advanced workflows', hint: 'Also schedules follow-up jobs itself, within the daily limit. Sending, deleting and operating the computer always need you.' }
 ] as const
-const KIND_ICON: Record<Job['kind'], ReactNode> = { agent: <Bot size={14} />, reminder: <AlarmClock size={14} />, briefing: <Sunrise size={14} />, system: <RefreshCw size={14} />, studio: <Clapperboard size={14} /> }
+const KIND_ICON: Record<Job['kind'], ReactNode> = { agent: <Bot size={14} />, reminder: <AlarmClock size={14} />, briefing: <Sunrise size={14} />, system: <RefreshCw size={14} />, studio: <Clapperboard size={14} />, engineering: <Code2 size={14} />, discovery: <Radar size={14} />, workflow: <Workflow size={14} /> }
 const statusIcon = (s: JobStatus) =>
   s === 'completed' ? <CheckCircle2 size={13} className="text-ok" /> : s === 'failed' ? <XCircle size={13} className="text-crimson" /> : s === 'cancelled' ? <CircleSlash size={13} className="text-faint" /> : s === 'running' || s === 'queued' ? <Loader2 size={13} className="animate-spin text-accent" /> : s === 'awaiting_approval' ? <ShieldCheck size={13} className="text-amber" /> : s.startsWith('waiting') ? <Hourglass size={13} className="text-amber" /> : <Clock size={13} className="text-muted" />
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')

@@ -586,7 +586,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'view:web' | 'view:looks' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'view:web' | 'view:looks' | 'view:engineering' | 'view:strategy' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -595,7 +595,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' }
   | { type: 'tools-design-ops'; projectId: number; ops: unknown[] }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }
@@ -625,6 +625,8 @@ export type MainEvent =
   | { type: 'studio-open'; projectId?: number; section?: string }
   | { type: 'browser-changed' }
   | { type: 'web-changed' }
+  | { type: 'eng-event'; event: import('./engineering/types').EngEvent }
+  | { type: 'eng-terminal'; taskId: number; line: string }
   | { type: 'web-frame'; frame: { sessionId: number; tabId: number; data: string; width: number; height: number } }
   | { type: 'web-event'; event: import('./web/types').WebTaskEvent }
   | { type: 'vision-open' }

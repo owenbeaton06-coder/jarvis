@@ -290,6 +290,47 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'eng.projects': () => import('./engineering/types').EngProject[]
+  'eng.connect': (path: string) => import('./engineering/types').EngProject
+  'eng.pickRepo': () => import('./engineering/types').EngProject | null
+  'eng.disconnect': (id: number) => void
+  'eng.setWatching': (id: number, on: boolean) => void
+  'eng.tree': (id: number) => { path: string; lang: string; lines: number }[]
+  'eng.file': (id: number, path: string) => import('./engineering/types').FileNode
+  'eng.source': (id: number, path: string) => string
+  'eng.impact': (id: number, paths: string[]) => { direct: string[]; transitive: string[]; tests: string[] }
+  'eng.search': (id: number, q: string) => { file: string; line: number; text: string; kind: 'symbol' | 'file' | 'text' }[]
+  'eng.answer': (id: number, q: string) => string
+  'eng.tasks': (projectId?: number | null) => import('./engineering/types').EngTask[]
+  'eng.task': (id: number) => import('./engineering/types').EngTask | null
+  'eng.events': (id: number, after?: number) => import('./engineering/types').EngEvent[]
+  'eng.createTask': (projectId: number, kind: string, objective: string, input?: Record<string, unknown>) => import('./engineering/types').EngTask
+  'eng.cancel': (id: number) => void
+  'eng.diff': (id: number) => { patch: string; files: { status: string; path: string }[] }
+  'eng.bugs': (projectId?: number | null) => import('./engineering/types').Bug[]
+  'eng.updateBug': (id: number, patch: { status?: 'open' | 'investigating' | 'fixed' | 'wont-fix' }) => void
+  'eng.agents': () => { id: string; name: string; does: string }[]
+  'strat.opportunities': (f?: { status?: string[]; category?: string; q?: string; includeClosed?: boolean; sort?: 'priority' | 'recent' | 'evidence' }) => import('./strategy/types').Opportunity[]
+  'strat.opportunity': (id: number) => import('./strategy/types').Opportunity
+  'strat.setStatus': (id: number, status: string, note?: string) => import('./strategy/types').Opportunity
+  'strat.research': (id: number) => { taskId: number }
+  'strat.aiReport': (id: number) => import('./strategy/types').Opportunity
+  'strat.toProject': (id: number, prototype?: boolean) => { opportunity: import('./strategy/types').Opportunity; projectId: number | null; engProjectId: number }
+  'strat.compare': (ids: number[]) => import('./strategy/types').Opportunity[]
+  'strat.scans': () => import('./strategy/types').ScanRecord[]
+  'strat.scan': (force?: boolean) => { jobId: string }
+  'strat.config': () => import('./strategy/types').DiscoveryConfig
+  'strat.setConfig': (patch: Partial<import('./strategy/types').DiscoveryConfig>) => import('./strategy/types').DiscoveryConfig
+  'strat.sources': () => import('./strategy/types').SourceInfo[]
+  'strat.setSource': (id: string, patch: { enabled?: boolean; minIntervalMin?: number }) => import('./strategy/types').SourceInfo[]
+  'strat.agents': () => { id: string; name: string; does: string }[]
+  'auto.audit': (module?: string | null) => import('./autonomy').AuditEntry[]
+  'auto.rules': () => import('./autonomy').WorkflowRule[]
+  'auto.saveRule': (r: Omit<import('./autonomy').WorkflowRule, 'id' | 'lastRunAt' | 'runs' | 'failures'> & { id?: number }) => import('./autonomy').WorkflowRule
+  'auto.deleteRule': (id: number) => void
+  'auto.runRule': (id: number) => string
+  'auto.ruleRuns': (id?: number | null) => { id: number; ruleId: number; at: string; ok: boolean; detail: string }[]
+  'auto.assess': (a: import('./autonomy').ActionDescriptor) => import('./autonomy').RiskAssessment
   'looks.dashboard': () => import('./looks/types').LooksDashboard
   'looks.setProfile': (patch: Partial<import('./looks/types').LooksProfile>) => import('./looks/types').LooksProfile
   'looks.addImage': (data: string, kind: import('./looks/types').ImageKind, o?: { note?: string; keep?: boolean }) => import('./looks/types').LooksImage
@@ -688,6 +729,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'eng.projects', 'eng.connect', 'eng.pickRepo', 'eng.disconnect', 'eng.setWatching', 'eng.tree', 'eng.file', 'eng.source', 'eng.impact', 'eng.search', 'eng.answer', 'eng.tasks', 'eng.task', 'eng.events', 'eng.createTask', 'eng.cancel', 'eng.diff', 'eng.bugs', 'eng.updateBug', 'eng.agents', 'strat.opportunities', 'strat.opportunity', 'strat.setStatus', 'strat.research', 'strat.aiReport', 'strat.toProject', 'strat.compare', 'strat.scans', 'strat.scan', 'strat.config', 'strat.setConfig', 'strat.sources', 'strat.setSource', 'strat.agents', 'auto.audit', 'auto.rules', 'auto.saveRule', 'auto.deleteRule', 'auto.runRule', 'auto.ruleRuns', 'auto.assess',
   'looks.dashboard', 'looks.setProfile', 'looks.addImage', 'looks.images', 'looks.imageData', 'looks.keepImage', 'looks.deleteImage', 'looks.deleteAllPhotos', 'looks.liveCheck', 'looks.faceShape', 'looks.keepFaceShape', 'looks.cloudAnalysis', 'looks.preview', 'looks.consents', 'looks.grantConsent', 'looks.revokeConsent', 'looks.analyses', 'looks.deleteAnalysis', 'looks.recommendations', 'looks.saveHairstyle', 'looks.deleteHairstyle', 'looks.routines', 'looks.createRoutine', 'looks.completeRoutine', 'looks.archiveRoutine', 'looks.wardrobe', 'looks.addWardrobeItem', 'looks.updateWardrobeItem', 'looks.deleteWardrobeItem', 'looks.checkCombination', 'looks.outfitIdeas', 'looks.outfits', 'looks.saveOutfit', 'looks.deleteOutfit', 'looks.products', 'looks.saveProduct', 'looks.deleteProduct', 'looks.analyzeText', 'looks.readLabel', 'looks.researchProduct', 'looks.preferences', 'looks.rememberPreference', 'looks.forgetPreference', 'looks.report',
   'web.state', 'web.run', 'web.task', 'web.waitTask', 'web.events', 'web.stop', 'web.stopAll', 'web.createSession', 'web.renameSession', 'web.restoreSession', 'web.closeSession', 'web.deleteSession', 'web.authorizeSession', 'web.focus', 'web.control', 'web.pause', 'web.restart', 'web.popOut', 'web.display', 'web.navigate', 'web.tab', 'web.shot', 'web.export', 'web.audit', 'web.monitors', 'web.addMonitor', 'web.updateMonitor', 'web.removeMonitor', 'web.checkMonitor', 'web.changes', 'web.markChangesRead', 'web.debugCrash', 'web.input', 'web.debugTool', 'web.debugToolResult',
   'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',

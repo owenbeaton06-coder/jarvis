@@ -58,7 +58,7 @@ export interface EngineDeps {
 /** How many times a job may wait for an external service (rate limits) before it is failed. */
 const MAX_EXTERNAL_WAITS = 12
 
-const TIMEOUT_MS: Record<JobKind, number> = { reminder: 30_000, briefing: 120_000, agent: 10 * 60_000, system: 5 * 60_000, studio: 30 * 60_000 }
+const TIMEOUT_MS: Record<JobKind, number> = { reminder: 30_000, briefing: 120_000, agent: 10 * 60_000, system: 5 * 60_000, studio: 30 * 60_000, engineering: 60 * 60_000, discovery: 15 * 60_000, workflow: 30 * 60_000 }
 const BREAKER = { failures: 3, openMs: 30 * 60_000 }
 /** One-off jobs more than this late are skipped rather than run at a meaningless time. */
 const STALE_MS: Partial<Record<JobKind, number>> = { briefing: 6 * 3600e3, reminder: 12 * 3600e3 }

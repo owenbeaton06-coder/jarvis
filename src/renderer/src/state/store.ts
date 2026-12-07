@@ -119,7 +119,7 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | 'web' | 'looks' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -136,6 +136,12 @@ interface State {
   /** Looksmaxxing Intelligence: module to open, and a counter bumped when its data changes. */
   looksFocus: string | null
   looksTick: number
+  /** Software Engineering / Strategic Intelligence deep links (tab[:id]) and change counters. */
+  engFocus: string | null
+  engTick: number
+  stratFocus: string | null
+  stratTick: number
+  autonomyTick: number
   /** Document Centre: a batch to open (from chat). */
   documentsFocus: number | null
   /** Video Creation Centre: which project and section to show (from chat or other views). */
@@ -239,6 +245,11 @@ export const useStore = create<State>(() => ({
   webTick: 0,
   looksFocus: null,
   looksTick: 0,
+  engFocus: null,
+  engTick: 0,
+  stratFocus: null,
+  stratTick: 0,
+  autonomyTick: 0,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,
@@ -497,6 +508,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'data-changed':
       if (e.entity === 'looks') set((st) => ({ looksTick: st.looksTick + 1 }))
+      if (e.entity === 'engineering') set((st) => ({ engTick: st.engTick + 1 }))
+      if (e.entity === 'strategy') set((st) => ({ stratTick: st.stratTick + 1 }))
+      if (e.entity === 'autonomy') set((st) => ({ autonomyTick: st.autonomyTick + 1 }))
       if (e.entity === 'tasks') void load.tasks()
       else if (e.entity === 'notes') void load.notes()
       else if (e.entity === 'memories') void load.memories()

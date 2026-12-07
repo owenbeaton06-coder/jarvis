@@ -342,7 +342,8 @@ app.on('second-instance', (_e, argv) => {
   const looksArg = argv.find((a) => a === '--looks-preview' || a.startsWith('--looks-preview='))
   const webArg = argv.find((a) => a === '--web-preview' || a.startsWith('--web-preview='))
   const toolsArg = argv.find((a) => a === '--tools-preview' || a.startsWith('--tools-preview='))
-  const stArg = looksArg ? `__looks/${encodeURIComponent(looksArg.split('=').slice(1).join('=') || 'dashboard')}` : webArg ? `__web/${encodeURIComponent(webArg.split('=').slice(1).join('=') || 'operator')}` : toolsArg ? `__tools/${encodeURIComponent(toolsArg.split('=').slice(1).join('=') || '')}` : sciArg ? `__sci/${encodeURIComponent(sciArg.split('=').slice(1).join('=') || 'overview')}` : chessArg ? `__chess/${encodeURIComponent(chessArg.split('=').slice(1).join('=') || 'overview')}` : perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
+  const intelArg = argv.find((a) => a.startsWith('--intel-preview='))
+  const stArg = intelArg ? `__intel/${intelArg.split('=').slice(1).join('=')}` : looksArg ? `__looks/${encodeURIComponent(looksArg.split('=').slice(1).join('=') || 'dashboard')}` : webArg ? `__web/${encodeURIComponent(webArg.split('=').slice(1).join('=') || 'operator')}` : toolsArg ? `__tools/${encodeURIComponent(toolsArg.split('=').slice(1).join('=') || '')}` : sciArg ? `__sci/${encodeURIComponent(sciArg.split('=').slice(1).join('=') || 'overview')}` : chessArg ? `__chess/${encodeURIComponent(chessArg.split('=').slice(1).join('=') || 'overview')}` : perfArg ? `__perf/${perfArg.split('=')[1] ?? ''}` : docArg ? `__docs/${docArg.split('=')[1] ?? ''}` : argv.find((a) => a.startsWith('--studio-preview='))?.slice('--studio-preview='.length)
   if (stArg) {
     void (async () => {
       const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -355,7 +356,7 @@ app.on('second-instance', (_e, argv) => {
       w.webContents.on('console-message', (e) => {
         if (e.level === 'error') consoleErrors.push(`${e.message.slice(0, 400)} @ ${String(e.sourceId).split('/').pop()}:${e.lineNumber}`)
       })
-      loadRenderer(w, stArg.startsWith('__looks/') ? `looks-preview/${stArg.slice(8)}` : stArg.startsWith('__web/') ? `web-preview/${stArg.slice(6)}` : stArg.startsWith('__tools/') ? `tools-preview/${stArg.slice(8)}` : stArg.startsWith('__sci/') ? `science-preview/${stArg.slice(6)}` : stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
+      loadRenderer(w, stArg.startsWith('__intel/') ? `intel-preview/${stArg.slice(8)}` : stArg.startsWith('__looks/') ? `looks-preview/${stArg.slice(8)}` : stArg.startsWith('__web/') ? `web-preview/${stArg.slice(6)}` : stArg.startsWith('__tools/') ? `tools-preview/${stArg.slice(8)}` : stArg.startsWith('__sci/') ? `science-preview/${stArg.slice(6)}` : stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
       await new Promise((r) => setTimeout(r, Number(process.env.JARVIS_PREVIEW_WAIT_MS) || 6000))
       writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
       const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')

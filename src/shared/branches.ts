@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'archive', 'studio', 'documents', 'performance'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -121,6 +121,24 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     responsibilities: ['Planet Discovery (first module)', 'NASA Exoplanet Archive catalogue snapshots', 'TESS light-curve analysis (BLS transit search and vetting)', 'Candidate assessment with evidence and status history', 'Seven-year literature investigation (arXiv, NASA reports, ADS)', 'Continuous research scheduling within resource limits', 'Candidate reports, notifications and briefing items'],
     groups: ['science'],
     dependencies: ['NASA Exoplanet Archive (public)', 'MAST / TESS (public)', 'arXiv and NASA NTRS (public)', 'NASA ADS (optional, your token)', 'Memory (candidate notes)', 'On-device embedding model (semantic library search)', 'AI provider (optional plain-language report summaries)'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
+  },
+  engineering: {
+    id: 'engineering',
+    name: 'Software Engineering Intelligence',
+    description: 'Understands, develops, tests, reviews and debugs software in connected repositories — always in JARVIS’s own isolated branch, with repository code run in a sandbox, and merging only with your approval.',
+    responsibilities: ['Repository knowledge graph (files, imports, symbols, tables, endpoints, integrations)', 'Architecture, dependency and impact analysis', 'Autonomous development in isolated branches', 'Sandboxed tests, typechecks and builds', 'Code review and dependency audit', 'Debugging with bug history', 'Development timeline, diffs and reports', 'Rollback and approved merges'],
+    groups: ['engineering'],
+    dependencies: ['git', 'macOS sandbox (sandbox-exec)', 'AI provider (development, AI review and root-cause analysis)', 'Job engine (durable tasks)', 'Memory (decisions and fixes)'],
+    settings: [{ label: 'AI provider', section: 'providers' }]
+  },
+  strategy: {
+    id: 'strategy',
+    name: 'Strategic Intelligence',
+    description: 'Autonomous Opportunity Discovery: continuously collects public evidence (Hacker News, GitHub, arXiv, your JARVIS usage), finds needs and gaps, evaluates opportunities on separate dimensions with sources, and turns approved ones into projects.',
+    responsibilities: ['Continuous discovery scans within source limits', 'Need and open-question detection', 'Theme clustering and de-duplication', 'Multi-dimensional evaluation with confidence', 'Evidence-based reports with sources', 'Deeper research with Web Intelligence', 'Opportunity → project pipeline'],
+    groups: ['strategy'],
+    dependencies: ['Public APIs: Hacker News (Algolia), GitHub search, arXiv', 'Web Intelligence (research)', 'AI provider (optional write-ups and planning documents)', 'Job engine (scheduled scans)'],
     settings: [{ label: 'AI provider', section: 'providers' }]
   },
   archive: {

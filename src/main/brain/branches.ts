@@ -33,6 +33,8 @@ export interface BranchDeps {
   archive?: () => { stats: import('@shared/archive').ArchiveStats; settings: import('@shared/archive').ArchiveSettings; reader: boolean; folders: number; autoFolders: number }
   /** Video Creation Centre: projects, jobs, providers and the renderer. */
   /** Scientific Intelligence: research engine state. */
+  engineering?: () => { projects: number; analysed: number; running: number; failed: number; awaiting: number; ai: boolean }
+  strategy?: () => { opportunities: number; fresh: number; sources: { name: string; enabled: boolean; lastError: string | null; needs: string | null }[]; lastScan: string | null; scanFailed: boolean }
   science?: () => import('@shared/science/types').ScienceOverview & { calibration: { attempted: number; recovered: number } }
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
@@ -411,6 +413,43 @@ export class BranchService {
             { label: 'At risk', value: String(pf.atRisk) }
           ]
         }
+      }
+      case 'engineering': {
+        const e = this.d.engineering?.()
+        if (!e) return { ok: false, why: 'Software Engineering Intelligence runs in the JARVIS Mac app.', connections: [] }
+        return {
+          ok: true,
+          busy: e.running > 0,
+          attention: e.failed > 0 || e.awaiting > 0,
+          verified: e.analysed > 0,
+          why: e.projects ? `${e.projects} repositor${e.projects === 1 ? 'y' : 'ies'} · ${e.running} task(s) running · ${e.awaiting} awaiting your review` : 'No repository connected yet',
+          connections: [
+            { name: 'git', state: 'connected', detail: 'Isolated worktrees and branches' },
+            { name: 'macOS sandbox', state: 'connected', detail: 'Repository code runs without network or access to your secrets' },
+            { name: 'AI developer', state: e.ai ? 'connected' : 'not-configured', detail: e.ai ? 'Development, AI review and root-cause analysis' : 'Needs an AI provider for development; analysis, tests and review work without one' }
+          ],
+          facts: [
+            { label: 'Repositories', value: String(e.projects) },
+            { label: 'Running', value: String(e.running) },
+            { label: 'Awaiting review', value: String(e.awaiting) }
+          ]
+        } as never
+      }
+      case 'strategy': {
+        const st = this.d.strategy?.()
+        if (!st) return { ok: false, why: 'Strategic Intelligence runs in the JARVIS Mac app.', connections: [] }
+        return {
+          ok: true,
+          degraded: st.sources.some((x) => x.enabled && x.lastError),
+          attention: st.scanFailed,
+          verified: !!st.lastScan,
+          why: st.lastScan ? `${st.opportunities} open opportunit${st.opportunities === 1 ? 'y' : 'ies'} · ${st.fresh} new this week · last scan ${st.lastScan.slice(0, 16).replace('T', ' ')}` : 'No discovery scan yet',
+          connections: st.sources.map((x) => ({ name: x.name, state: x.needs ? 'not-configured' : !x.enabled ? 'off' : x.lastError ? 'error' : 'connected', detail: x.needs ?? x.lastError ?? '' })),
+          facts: [
+            { label: 'Open opportunities', value: String(st.opportunities) },
+            { label: 'New this week', value: String(st.fresh) }
+          ]
+        } as never
       }
       case 'science': {
         const o = this.d.science?.()

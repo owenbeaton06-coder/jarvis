@@ -108,6 +108,8 @@ export function App() {
         else if (e.target === 'view:looks') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: 'looks', looksFocus: e.tab ?? 'dashboard' })
         else if (e.target === 'view:web') useStore.setState({ centerView: 'web', workspace: null, financeOverlay: false, webFocus: e.tab ?? 'operator' })
         else if (e.target === 'view:tools') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: e.tab ?? null })
+        else if (e.target === 'view:engineering') useStore.setState({ centerView: 'engineering', workspace: null, financeOverlay: false, engFocus: e.tab ?? null })
+        else if (e.target === 'view:strategy') useStore.setState({ centerView: 'strategy', workspace: null, financeOverlay: false, stratFocus: e.tab ?? null })
         else if (e.target === 'view:science') useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false, scienceFocus: e.tab ?? null })
         else if (e.target === 'view:performance') useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false, performanceFocus: e.tab ?? null })
         else if (e.target === 'view:documents') useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false, documentsFocus: e.tab ? Number(e.tab) : null })
@@ -243,8 +245,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'tools' || centerView === 'web' || centerView === 'looks'} /> : layouts[mode]}
-          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks'} /> : layouts[mode]}
+          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && (
             <aside className="min-h-0">
               <Comms />
             </aside>

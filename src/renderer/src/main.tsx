@@ -122,6 +122,23 @@ function ArchivePreview({ arg }: { arg: string }) {
   )
 }
 
+const SoftwareEng = lazy(() => import('./engineering/SoftwareEngineering').then((m) => ({ default: m.SoftwareEngineering })))
+const StrategicIntel = lazy(() => import('./strategy/StrategicIntelligence').then((m) => ({ default: m.StrategicIntelligence })))
+// Development check surface: SOFTWARE ENGINEERING / STRATEGIC INTELLIGENCE (--intel-preview=<engineering|strategy>[/<tab[:id]>]).
+function IntelPreview({ view, focus }: { view: string; focus: string }) {
+  useEffect(() => {
+    void load.settings()
+    if (focus) useStore.setState(view === 'strategy' ? { stratFocus: focus } : { engFocus: focus })
+  }, [view, focus])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Suspense fallback={null}>{view === 'strategy' ? <StrategicIntel /> : <SoftwareEng />}</Suspense>
+      </section>
+    </div>
+  )
+}
+
 const LooksIntel = lazy(() => import('./looks/LooksIntelligence').then((m) => ({ default: m.LooksIntelligence })))
 // Development check surface: LOOKSMAXXING INTELLIGENCE at a module (--looks-preview=<module>).
 function LooksPreview({ mod }: { mod: string }) {
@@ -210,6 +227,8 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('intel-preview') ? (
+      <IntelPreview view={surface.split('/')[1] ?? 'engineering'} focus={decodeURIComponent(surface.split('/').slice(2).join('/'))} />
     ) : surface.startsWith('looks-preview') ? (
       <LooksPreview mod={decodeURIComponent(surface.split('/')[1] ?? '')} />
     ) : surface.startsWith('web-live/') ? (

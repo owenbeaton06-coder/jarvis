@@ -18,7 +18,7 @@ const LooksIntelligence = lazy(() => import('../looks/LooksIntelligence').then((
 const WebIntelligence = lazy(() => import('../web/WebIntelligence').then((m) => ({ default: m.WebIntelligence })))
 const ScientificIntelligence = lazy(() => import('../science/ScientificIntelligence').then((m) => ({ default: m.ScientificIntelligence })))
 /** The Intelligence family: Financial, Performance and Scientific Intelligence. */
-const INTEL = ['finance', 'performance', 'science', 'looks'] as const
+const INTEL = ['finance', 'performance', 'science'] as const
 
 const VIEWS = {
   system: { title: 'System Intelligence', icon: <Cpu size={14} /> },

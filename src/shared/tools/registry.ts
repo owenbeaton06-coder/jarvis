@@ -2,14 +2,14 @@
 // project system and the Brain read it, so adding a tool is a registry entry plus its workspace.
 // Tools that are not built yet are listed as planned, with no launch button.
 
-export type ToolId = 'design3d' | 'video' | 'graphic' | 'product' | 'architecture' | 'presentation' | 'document'
-export type ToolCategory = 'Design & 3D' | 'Video & Audio' | 'Graphics' | 'Documents'
+export type ToolId = 'design3d' | 'video' | 'looks' | 'graphic' | 'product' | 'architecture' | 'presentation' | 'document'
+export type ToolCategory = 'Design & 3D' | 'Video & Audio' | 'Graphics' | 'Documents' | 'Personal care'
 export interface ToolDef {
   id: ToolId
   name: string
   description: string
   /** lucide icon name (the dashboard maps it). */
-  icon: 'Box' | 'Clapperboard' | 'Palette' | 'Package' | 'Building2' | 'Presentation' | 'FileText'
+  icon: 'Box' | 'Clapperboard' | 'Sparkles' | 'Palette' | 'Package' | 'Building2' | 'Presentation' | 'FileText'
   category: ToolCategory
   status: 'available' | 'planned'
   /** Where projects are stored: the shared tool project system, or an existing JARVIS module. */
@@ -51,6 +51,19 @@ export const TOOLS: ToolDef[] = [
     exports: ['mp4 (720p–4K, 16:9 / 9:16 / 1:1 / 4:5)'],
     permissions: ['Video/image/voice provider keys (Runway, Gemini, OpenAI, ElevenLabs) — stored in the Keychain'],
     features: ['Idea → concept → script → storyboard', 'Provider-independent generation with spending limits', 'Multi-track timeline, transitions, captions', 'Audio studio and voiceover', 'Native rendering']
+  },
+  {
+    id: 'looks',
+    name: 'Looksmaxxing Intelligence',
+    description: 'Personal presentation and care: guided camera analysis and face-shape estimates for styling, hairstyles and barber instructions, skincare and ingredient checks, grooming and wellness routines, and your wardrobe and outfits. Never scores or judges appearance.',
+    icon: 'Sparkles',
+    category: 'Personal care',
+    status: 'available',
+    projects: null,
+    imports: ['jpg', 'png', 'heic', 'webp'],
+    exports: [],
+    permissions: ['Camera (only while you use Camera Analysis)', 'AI provider with vision and OpenAI Images — optional, only with your consent per use'],
+    features: ['Camera analysis with live on-device guidance', 'Face-shape estimate for hairstyles and eyewear', 'Hairstyle suggestions, barber instructions and simulated previews', 'Skin observation and ingredient analysis', 'Grooming, skincare and wellness routines', 'Digital wardrobe and outfit ideas', 'Private, encrypted, expiring photos']
   },
   { id: 'graphic', name: 'Graphic Design Studio', description: 'Logos, posters, social graphics, branding and infographics.', icon: 'Palette', category: 'Graphics', status: 'planned', projects: null, imports: [], exports: [], permissions: [], features: [], roadmap: ['Logos', 'Posters', 'Social media graphics', 'Branding', 'Illustrations', 'Infographics', 'Marketing materials'] },
   { id: 'product', name: 'Product Design Studio', description: 'Product concepts, 3D modelling, materials and renders.', icon: 'Package', category: 'Design & 3D', status: 'planned', projects: null, imports: [], exports: [], permissions: [], features: [], roadmap: ['Product concepts', '3D object modelling', 'Product visualization', 'Prototype concepts', 'Material selection', 'Product rendering'] },

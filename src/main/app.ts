@@ -613,7 +613,6 @@ export class JarvisApp {
         return { active: o.counts.active, atRisk: o.counts.atRisk, overdue: o.overdue.length, habits: this.performance.habits().length, running: !!o.timer, lastReport: this.performance.reports()[0]?.periodStart ?? null, calendar: (() => { try { this.calendar(); return true } catch { return false } })() }
       },
       science: () => ({ ...this.science.overview(), calibration: this.science.calibration() }),
-      looks: () => this.looks.dashboard(),
       documents: () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) }),
       studio: () => {
         const db = this.repos.db.$raw
@@ -1072,7 +1071,7 @@ export class JarvisApp {
   private toolsHandlers() {
     const T = this.toolsStudio
     const id = (v: unknown) => z.number().int().positive().parse(v)
-    const tool = (v: unknown) => z.enum(['design3d', 'video', 'graphic', 'product', 'architecture', 'presentation', 'document']).parse(v)
+    const tool = (v: unknown) => z.enum(['design3d', 'video', 'looks', 'graphic', 'product', 'architecture', 'presentation', 'document']).parse(v)
     const exts: Record<string, Electron.FileFilter[]> = { glb: [{ name: 'glTF binary', extensions: ['glb'] }], gltf: [{ name: 'glTF', extensions: ['gltf'] }], obj: [{ name: 'Wavefront OBJ', extensions: ['obj'] }], stl: [{ name: 'STL', extensions: ['stl'] }], png: [{ name: 'PNG image', extensions: ['png'] }], jpg: [{ name: 'JPEG image', extensions: ['jpg', 'jpeg'] }], jarvis3d: [{ name: 'JARVIS 3D project', extensions: ['jarvis3d'] }] }
     return {
       'tools.dashboard': () => T.dashboard(),

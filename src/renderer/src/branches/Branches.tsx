@@ -1,7 +1,7 @@
 // Branches: JARVIS's intelligence systems. Home-screen grid (live state from real health checks) and
 // the detail workspace (overview, capabilities, activity, connections, settings, logs, performance).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AudioLines, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Sparkles } from 'lucide-react'
+import { AudioLines, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import type { PermissionMode } from '@shared/types'
@@ -22,7 +22,6 @@ export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
   integrations: (s) => <Link2 size={s} />,
   learn: (s) => <GraduationCap size={s} />,
   science: (s) => <Telescope size={s} />,
-  looks: (s) => <Sparkles size={s} />,
   archive: (s) => <Images size={s} />,
   studio: (s) => <Wrench size={s} />,
   documents: (s) => <FolderTree size={s} />,
@@ -85,7 +84,7 @@ function useBranches(): BranchSummary[] | null {
 }
 
 export const openBranch = (id: BranchId) =>
-  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : id === 'looks' ? useStore.setState({ centerView: 'looks', workspace: null }) : id === 'intelligence' ? useStore.setState({ centerView: 'web', workspace: null, webFocus: 'operator' }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
+  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : id === 'intelligence' ? useStore.setState({ centerView: 'web', workspace: null, webFocus: 'operator' }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
 
 /** Home screen: the eight branches with their real state. */
 export function BranchGrid({ className = '' }: { className?: string }) {
@@ -110,7 +109,7 @@ export function BranchGrid({ className = '' }: { className?: string }) {
             <button key={b.id} onClick={() => openBranch(b.id)} title={`${b.description}\n\n${b.activity}`} className={`branch-card group flex min-w-0 items-center gap-2.5 rounded-sm border border-white/[0.07] bg-[rgba(var(--accent-rgb),0.025)] px-2.5 py-2 text-left transition hover:border-[rgba(var(--accent-rgb),0.4)]`}>
               <span className="shrink-0 text-accent drop-shadow-[0_0_6px_rgba(var(--accent-rgb),0.6)]">{BRANCH_ICON[b.id](24)}</span>
               <span className="min-w-0">
-                <span className="block truncate text-[13px] text-ink">{b.id === 'finance' ? 'Finance' : b.id === 'spatial' ? 'Spatial' : b.id === 'voice' ? 'Voice' : b.id === 'science' ? 'Science' : b.id === 'looks' ? 'Looksmaxxing' : b.id === 'learn' ? 'Learning' : b.name}</span>
+                <span className="block truncate text-[13px] text-ink">{b.id === 'finance' ? 'Finance' : b.id === 'spatial' ? 'Spatial' : b.id === 'voice' ? 'Voice' : b.id === 'science' ? 'Science' : b.id === 'learn' ? 'Learning' : b.name}</span>
                 <span className={`block font-display text-[10.5px] tracking-[0.08em] uppercase ${b.state === 'processing' ? 'animate-pulse' : ''}`} style={{ color: STATE[b.state].color }}>
                   {STATE[b.state].label}
                 </span>

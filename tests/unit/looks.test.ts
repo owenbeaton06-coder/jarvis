@@ -130,10 +130,10 @@ describe('responsible design', () => {
     expect(r[0].textures).toContain('coily')
     expect(JSON.stringify(ROUTINE_TEMPLATES)).not.toMatch(/calorie|weight loss|body fat|diet plan/i)
   })
-  it('routes personal-care requests to the Looksmaxxing branch', () => {
+  it('routes personal-care requests to Looksmaxxing (in the Tools branch)', () => {
     expect(routeGroups('what haircut should I get for my face shape', 'standby').has('looks')).toBe(true)
     expect(routeGroups('analyse the ingredients in my moisturiser', 'standby').has('looks')).toBe(true)
-    expect(branchOfTool('looks_routine', 'looks')).toBe('looks')
+    expect(branchOfTool('looks_routine', 'looks')).toBe('studio') // part of the Tools branch
     expect(looksTools.every((t) => t.category === 'looks')).toBe(true)
   })
 })

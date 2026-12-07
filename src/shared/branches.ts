@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'looks', 'archive', 'studio', 'documents', 'performance'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'archive', 'studio', 'documents', 'performance'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -123,15 +123,6 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     dependencies: ['NASA Exoplanet Archive (public)', 'MAST / TESS (public)', 'arXiv and NASA NTRS (public)', 'NASA ADS (optional, your token)', 'Memory (candidate notes)', 'On-device embedding model (semantic library search)', 'AI provider (optional plain-language report summaries)'],
     settings: [{ label: 'AI provider', section: 'providers' }]
   },
-  looks: {
-    id: 'looks',
-    name: 'Looksmaxxing Intelligence',
-    description: 'Personal presentation and care: hair, skincare routines, grooming, style and wardrobe, and healthy habits — with on-device camera guidance and face-shape estimates for styling. Never scores or judges appearance.',
-    responsibilities: ['Guided camera capture with live quality guidance (on device)', 'Face-shape estimates for hairstyle and eyewear suggestions', 'Hairstyle recommendations, barber instructions and simulated previews', 'Skin observation without diagnosis; ingredient analysis from labels', 'Grooming, skincare and wellness routines (Performance habits)', 'Digital wardrobe and outfit ideas', 'Product research (Web Intelligence)', 'Private, expiring, encrypted photos with consent for any cloud processing'],
-    groups: ['looks'],
-    dependencies: ['Camera permission', 'On-device Apple Vision (face outline, text recognition)', 'AI provider with vision (optional: hair/skin descriptions)', 'OpenAI Images (optional: hairstyle previews)', 'Performance Intelligence (routines)', 'Memory (preferences)', 'Web Intelligence (product research)'],
-    settings: [{ label: 'AI provider', section: 'providers' }]
-  },
   archive: {
     id: 'archive',
     name: 'Archive Centre',
@@ -145,10 +136,10 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
   studio: {
     id: 'studio',
     name: 'Tools',
-    description: 'JARVIS’s creation environment: the 3D Design Studio (rooms, homes, buildings and gardens as editable 3D scenes) and the Video Creation Studio (concept, script and storyboard with the Creative Director, AI footage from your providers, a multitrack editor and native rendering).',
-    responsibilities: ['3D design from descriptions, templates and floor plans', 'Interactive 3D editing, walkthroughs and exports', 'Design assistant and estimates', 'Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals'],
-    groups: ['studio', 'design'],
-    dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine'],
+    description: 'JARVIS’s creation environment: the 3D Design Studio (rooms, homes, buildings and gardens as editable 3D scenes) and the Video Creation Studio (concept, script and storyboard with the Creative Director, AI footage from your providers, a multitrack editor and native rendering), and Looksmaxxing Intelligence (personal presentation and care: camera analysis, hairstyles, skincare, grooming routines and wardrobe — never scoring appearance).',
+    responsibilities: ['3D design from descriptions, templates and floor plans', 'Interactive 3D editing, walkthroughs and exports', 'Design assistant and estimates', 'Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals', 'Personal care: camera analysis, hairstyles, skincare, grooming, wardrobe'],
+    groups: ['studio', 'design', 'looks'],
+    dependencies: ['AI provider (Creative Director)', 'Generation providers (Runway, Gemini, OpenAI Images, ElevenLabs; macOS voices are free)', 'Native renderer (AVFoundation via jarvis-native)', 'Archive Centre (asset storage)', 'Job engine', 'Camera and on-device Apple Vision (Looksmaxxing)', 'Performance habits (personal-care routines)'],
     settings: [{ label: 'Provider keys', section: 'plugins' }]
   },
   performance: {

@@ -8,9 +8,10 @@ import { TOOL, type ToolDef, type ToolId, type ToolsDashboard } from '@shared/to
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 
+const LooksIntelligence = lazy(() => import('../looks/LooksIntelligence').then((m) => ({ default: m.LooksIntelligence })))
 const Studio3D = lazy(() => import('./design/Studio3D').then((m) => ({ default: m.Studio3D })))
 const Studio = lazy(() => import('../studio/Studio').then((m) => ({ default: m.Studio })))
-const ICON = { Box, Clapperboard, Palette, Package, Building2, Presentation, FileText }
+const ICON = { Box, Clapperboard, Sparkles, Palette, Package, Building2, Presentation, FileText }
 
 export function ToolsView() {
   const focus = useStore((s) => s.toolsFocus)
@@ -27,6 +28,19 @@ export function ToolsView() {
       <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading 3D Design Studio…</div>}>
         <Studio3D key={open.projectId} projectId={open.projectId} onBack={back} />
       </Suspense>
+    )
+  if (open?.tool === 'looks')
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-3 py-1.5">
+          <button className="hud-btn flex items-center gap-1 !px-2" onClick={back}><ArrowLeft size={13} /> Tools</button>
+          <Sparkles size={14} className="text-accent" />
+          <span className="font-display text-[11px] tracking-[0.16em] text-accent uppercase">Looksmaxxing Intelligence</span>
+        </div>
+        <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading…</div>}>
+          <LooksIntelligence />
+        </Suspense>
+      </div>
     )
   if (open?.tool === 'video')
     return (
@@ -61,7 +75,7 @@ function Dashboard({ openTool }: { openTool: (t: ToolId, projectId?: number) => 
   const tools = d.tools.filter((t) => (!cat || t.category === cat) && (!q || `${t.name} ${t.description}`.toLowerCase().includes(q.toLowerCase())))
   const fav = d.tools.filter((t) => t.favorite)
   const recentTools = [...d.tools].filter((t) => t.lastUsed).sort((a, b) => (b.lastUsed ?? '').localeCompare(a.lastUsed ?? '')).slice(0, 4)
-  const launch = (t: ToolDef) => (t.id === 'video' ? openTool('video') : setCreating(true))
+  const launch = (t: ToolDef) => (t.id === 'video' || t.id === 'looks' ? openTool(t.id) : setCreating(true))
   const openProject = (p: { tool: ToolId; id: number }) => (p.tool === 'video' ? (useStore.setState({ studioFocus: { projectId: p.id, section: 'overview', at: Date.now() } }), openTool('video')) : openTool(p.tool, p.id))
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-5 scroll-thin">
@@ -82,7 +96,7 @@ function Dashboard({ openTool }: { openTool: (t: ToolId, projectId?: number) => 
       {creating && <NewProject onClose={() => setCreating(false)} onCreated={(id) => (setCreating(false), openTool('design3d', id))} openVideo={() => (setCreating(false), openTool('video'))} />}
       {(fav.length > 0 || recentTools.length > 0) && (
         <div className="mb-4 flex flex-wrap gap-2 text-[12px]">
-          {fav.map((t) => <button key={t.id} className="flex items-center gap-1 rounded-sm border border-amber/30 px-2 py-1 text-amber hover:bg-amber/[0.06]" onClick={() => t.status === 'available' && (t.id === 'video' ? openTool('video') : setCreating(true))}><Star size={11} /> {t.name}</button>)}
+          {fav.map((t) => <button key={t.id} className="flex items-center gap-1 rounded-sm border border-amber/30 px-2 py-1 text-amber hover:bg-amber/[0.06]" onClick={() => t.status === 'available' && (t.id === 'video' || t.id === 'looks' ? openTool(t.id) : setCreating(true))}><Star size={11} /> {t.name}</button>)}
           {recentTools.filter((t) => !t.favorite).map((t) => <span key={t.id} className="rounded-sm border border-white/10 px-2 py-1 text-muted">Recently used: {t.name}</span>)}
         </div>
       )}
@@ -102,7 +116,7 @@ function Dashboard({ openTool }: { openTool: (t: ToolId, projectId?: number) => 
               {ok ? (
                 <>
                   <div className="mt-2 text-[10.5px] text-faint">Exports: {t.exports.join(', ')}</div>
-                  <button className="hud-btn primary mt-3 self-start !text-[11px]" onClick={() => launch(t)}>{t.id === 'video' ? 'Open studio' : 'New design'}</button>
+                  <button className="hud-btn primary mt-3 self-start !text-[11px]" onClick={() => launch(t)}>{t.id === 'video' ? 'Open studio' : t.id === 'looks' ? 'Open' : 'New design'}</button>
                 </>
               ) : (
                 <div className="mt-3 text-[11px] text-faint">
@@ -149,7 +163,7 @@ function Dashboard({ openTool }: { openTool: (t: ToolId, projectId?: number) => 
           {d.recommended.length > 0 && (
             <div>
               <h2 className="hud-label mb-2">Recommended</h2>
-              {d.recommended.map((r, i) => <button key={i} className="mb-1 block w-full rounded-sm border border-white/[0.07] px-3 py-2 text-left text-[12px] hover:border-[rgba(var(--accent-rgb),0.4)]" onClick={() => (r.tool === 'video' ? openTool('video') : setCreating(true))}><span className="text-accent">{TOOL[r.tool].name}</span> — <span className="text-muted">{r.why}</span></button>)}
+              {d.recommended.map((r, i) => <button key={i} className="mb-1 block w-full rounded-sm border border-white/[0.07] px-3 py-2 text-left text-[12px] hover:border-[rgba(var(--accent-rgb),0.4)]" onClick={() => (r.tool === 'video' || r.tool === 'looks' ? openTool(r.tool) : setCreating(true))}><span className="text-accent">{TOOL[r.tool].name}</span> — <span className="text-muted">{r.why}</span></button>)}
             </div>
           )}
           <div>

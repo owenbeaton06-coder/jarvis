@@ -162,7 +162,7 @@ describe('3D design model', () => {
     }
     for (const cat of ['Beds', 'Sofas', 'Desks', 'Chairs', 'Tables', 'Wardrobes', 'Lighting', 'Electronics', 'Kitchen', 'Bathroom', 'Decor', 'Storage', 'Outdoor']) expect(OBJECTS.some((o) => o.category === cat), cat).toBe(true)
     for (const k of ['wood', 'marble', 'concrete', 'glass', 'metal', 'stone', 'fabric', 'paint', 'tile', 'flooring']) expect(MATERIALS.some((m) => m.kind === k), k).toBe(true)
-    expect(TOOLS.filter((t) => t.status === 'available').map((t) => t.id)).toEqual(['design3d', 'video'])
+    expect(TOOLS.filter((t) => t.status === 'available').map((t) => t.id)).toEqual(['design3d', 'video', 'looks'])
     expect(TOOLS.filter((t) => t.status === 'planned').every((t) => t.roadmap?.length)).toBe(true)
   })
 })
@@ -212,7 +212,7 @@ describe('Tools service', () => {
     svc.deleteProject(dup.id)
     expect(() => svc.project(dup.id)).toThrow(/no longer exists/)
     const dash = svc.dashboard()
-    expect(dash.tools).toHaveLength(7)
+    expect(dash.tools).toHaveLength(8)
     expect(dash.recentProjects.some((x) => x.tool === 'video')).toBe(true)
     expect(dash.activity.some((a) => a.kind === 'created')).toBe(true)
     svc.setFavorite('design3d', true)

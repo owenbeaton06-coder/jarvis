@@ -38,7 +38,9 @@ export function Tutor({ initialFen }: { initialFen?: string | null }) {
     const t = setTimeout(() => void call('chess.engineAnalyse', game.fen, { multipv: 3, depth: 16 }).then(setAn, () => undefined), 350)
     return () => clearTimeout(t)
   }, [game.fen, live, ready])
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: 'smooth' }), [msgs.length])
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [msgs.length])
 
   const ask = async (question: string) => {
     const text = question.trim()

@@ -290,6 +290,41 @@ export interface Rpc {
   'performance.estimateHistory': (entity: 'goal' | 'milestone' | 'task', id: number) => { minutes: number; kind: 'original' | 'revised'; at: string }[]
   'performance.explainForecast': (goalId: number) => { text: string; source: 'ai' | 'rules' }
   'performance.setAvailability': (weeklyHours: number[]) => number[]
+  'web.state': () => import('./web/types').WebState
+  'web.run': (objective: string, sessionId?: number | null) => { task: import('./web/types').WebTask; plan: string[] }
+  'web.task': (id: number) => import('./web/types').WebTask | null
+  'web.waitTask': (id: number, maxMs?: number) => import('./web/types').WebTask | null
+  'web.events': (id: number, after?: number) => import('./web/types').WebTaskEvent[]
+  'web.stop': (id: number) => void
+  'web.stopAll': () => number
+  'web.createSession': (name: string) => import('./web/types').WebSession
+  'web.renameSession': (id: number, name: string) => void
+  'web.restoreSession': (id: number) => import('./web/types').WebSession
+  'web.closeSession': (id: number) => void
+  'web.deleteSession': (id: number) => void
+  'web.authorizeSession': (id: number, on: boolean) => void
+  'web.focus': (id: number | null) => void
+  'web.control': (id: number, who: 'jarvis' | 'user') => void
+  'web.pause': (id: number, paused: boolean) => void
+  'web.restart': (id: number) => import('./web/types').WebSession
+  'web.popOut': (id: number) => void
+  'web.display': (id: number | null, bounds: { x: number; y: number; width: number; height: number } | null) => void
+  'web.navigate': (id: number, url: string) => void
+  'web.tab': (id: number, op: 'new' | 'switch' | 'close' | 'back' | 'forward' | 'reload', tabId?: number) => void
+  'web.shot': (name: string) => string | null
+  'web.export': (taskId: number, target: 'memory' | 'second_brain' | 'research' | 'documents' | 'learning' | 'chess_academy') => string
+  'web.audit': () => { at: string; sessionId: number | null; taskId: number | null; action: string; detail: string; url: string; decision: string }[]
+  'web.monitors': () => import('./web/types').WebMonitor[]
+  'web.addMonitor': (o: { url: string; label?: string; intervalMin?: number; notify?: 'all' | 'significant' | 'none'; selector?: string | null; briefing?: boolean }) => { monitor: import('./web/types').WebMonitor; baseline: string }
+  'web.updateMonitor': (id: number, patch: { label?: string; intervalMin?: number; notify?: 'all' | 'significant' | 'none'; briefing?: boolean; active?: boolean }) => import('./web/types').WebMonitor
+  'web.removeMonitor': (id: number) => void
+  'web.checkMonitor': (id: number) => { changed: boolean; summary: string; change: import('./web/types').WebMonitorChange | null }
+  'web.changes': (monitorId?: number | null) => import('./web/types').WebMonitorChange[]
+  'web.markChangesRead': (ids?: number[]) => void
+  'web.debugCrash': (id: number) => void
+  'web.debugTool': (name: string, input: unknown) => number
+  'web.debugToolResult': (key: number, waitMs?: number) => { status: string; content: string } | null
+  'web.input': (id: number, e: import('./web/types').UserInput) => void
   'tools.dashboard': () => import('./tools/registry').ToolsDashboard
   'tools.setFavorite': (tool: import('./tools/registry').ToolId, on: boolean) => import('./tools/registry').ToolId[]
   'tools.projects': (o?: { tool?: import('./tools/registry').ToolId; includeArchived?: boolean; q?: string }) => import('./tools/registry').ToolProjectSummary[]
@@ -609,6 +644,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'performance.addMilestone', 'performance.updateMilestone', 'performance.deleteMilestone', 'performance.createTask', 'performance.linkTask', 'performance.unlinkTask', 'performance.updateTask', 'performance.dependencies', 'performance.addDependency', 'performance.removeDependency',
   'performance.habits', 'performance.addHabit', 'performance.setHabitState', 'performance.checkHabit', 'performance.timer', 'performance.startTimer', 'performance.stopTimer', 'performance.timeEntries', 'performance.addTime', 'performance.editTime', 'performance.deleteTime',
   'performance.coach', 'performance.recommendations', 'performance.decide', 'performance.reports', 'performance.generateReport', 'performance.exportReport', 'performance.freeSlots', 'performance.proposeBlock', 'performance.forecast', 'performance.forecastInput', 'performance.forecastLog', 'performance.simulate', 'performance.accuracy', 'performance.estimateHistory', 'performance.explainForecast', 'performance.setAvailability',
+  'web.state', 'web.run', 'web.task', 'web.waitTask', 'web.events', 'web.stop', 'web.stopAll', 'web.createSession', 'web.renameSession', 'web.restoreSession', 'web.closeSession', 'web.deleteSession', 'web.authorizeSession', 'web.focus', 'web.control', 'web.pause', 'web.restart', 'web.popOut', 'web.display', 'web.navigate', 'web.tab', 'web.shot', 'web.export', 'web.audit', 'web.monitors', 'web.addMonitor', 'web.updateMonitor', 'web.removeMonitor', 'web.checkMonitor', 'web.changes', 'web.markChangesRead', 'web.debugCrash', 'web.input', 'web.debugTool', 'web.debugToolResult',
   'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',
   'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',
   'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',

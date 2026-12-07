@@ -586,7 +586,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'view:web' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }
@@ -624,6 +624,9 @@ export type MainEvent =
   | { type: 'studio-job'; job: import('./studio').StudioJob }
   | { type: 'studio-open'; projectId?: number; section?: string }
   | { type: 'browser-changed' }
+  | { type: 'web-changed' }
+  | { type: 'web-frame'; frame: { sessionId: number; tabId: number; data: string; width: number; height: number } }
+  | { type: 'web-event'; event: import('./web/types').WebTaskEvent }
   | { type: 'vision-open' }
   | { type: 'vision-close'; reason: string | null }
   | { type: 'vision-capture'; id: string; pair: boolean }

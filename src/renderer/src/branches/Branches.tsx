@@ -84,7 +84,7 @@ function useBranches(): BranchSummary[] | null {
 }
 
 export const openBranch = (id: BranchId) =>
-  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
+  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : id === 'intelligence' ? useStore.setState({ centerView: 'web', workspace: null, webFocus: 'operator' }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
 
 /** Home screen: the eight branches with their real state. */
 export function BranchGrid({ className = '' }: { className?: string }) {

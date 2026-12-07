@@ -73,7 +73,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     name: 'Intelligence',
     description: 'Web research, news, weather and reading pages, with sources.',
     responsibilities: ['Web research', 'Information gathering', 'Source evaluation', 'Research summaries', 'External information processing'],
-    groups: ['information'],
+    groups: ['information', 'web'],
     dependencies: ['Tavily web search key', 'AI provider', 'Open-Meteo weather', 'RSS news feeds'],
     settings: [{ label: 'Integrations (search key)', section: 'system' }]
   },

@@ -29,7 +29,7 @@ const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'profile', label: 'Profile', icon: <UserRound size={15} /> },
   { id: 'graph', label: 'Knowledge graph', icon: <Network size={15} /> },
   { id: 'library', label: 'Second Brain', icon: <BookOpenText size={15} /> },
-  { id: 'browser', label: 'Browser', icon: <Globe size={15} /> },
+  { id: 'browser', label: 'Web Intelligence', icon: <Globe size={15} /> },
   { id: 'system', label: 'System controls', icon: <Cpu size={15} /> }
 ]
 
@@ -43,7 +43,7 @@ export function Workspaces() {
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin" aria-label="Workspaces">
           <div className="hud-label mb-4 hidden px-2 pt-1 md:block">Workspaces</div>
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => (t.id === 'finance' || t.id === 'archive' || t.id === 'studio' || t.id === 'documents' || t.id === 'performance' ? useStore.setState({ workspace: null, centerView: t.id }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
+            <button key={t.id} onClick={() => (t.id === 'browser' ? useStore.setState({ workspace: null, centerView: 'web', webFocus: 'operator' }) : t.id === 'finance' || t.id === 'archive' || t.id === 'studio' || t.id === 'documents' || t.id === 'performance' ? useStore.setState({ workspace: null, centerView: t.id }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
               {t.icon}
               {t.label}
             </button>

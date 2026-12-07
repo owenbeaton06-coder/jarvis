@@ -2,7 +2,7 @@ import { DocumentCentre } from './documents/DocumentCentre'
 import { Performance } from './performance/Performance'
 import { PerformanceWidget } from './performance/Widget'
 import { Studio } from './studio/Studio'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { ArchiveCentre } from './archive/ArchiveCentre'
 import { load, useStore } from './state/store'
 import { StrictMode } from 'react'
@@ -122,6 +122,26 @@ function ArchivePreview({ arg }: { arg: string }) {
   )
 }
 
+const WebLive = lazy(() => import('./web/WebIntelligence').then((m) => ({ default: m.WebLiveWindow })))
+const WebIntel = lazy(() => import('./web/WebIntelligence').then((m) => ({ default: m.WebIntelligence })))
+// Development check surface: WEB INTELLIGENCE at a tab (--web-preview=<tab>).
+function WebPreview({ tab }: { tab: string }) {
+  useEffect(() => {
+    void load.settings()
+    void load.reports()
+    useStore.setState({ webFocus: tab || 'operator' })
+  }, [tab])
+  return (
+    <div className="backdrop flex h-full p-3" data-mode="standby">
+      <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Suspense fallback={null}>
+          <WebIntel />
+        </Suspense>
+      </section>
+    </div>
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {surface.startsWith('core-preview') ? (
@@ -133,6 +153,12 @@ createRoot(document.getElementById('root')!).render(
       // Development check surface: ARCHIVE CENTRE alone (used by --archive-preview), optionally with
       // the viewer open on an item (archive-preview/<id>) or a search (archive-preview/q:<text>).
       <ArchivePreview arg={decodeURIComponent(surface.split('/')[1] ?? '')} />
+    ) : surface.startsWith('web-live/') ? (
+      <Suspense fallback={null}>
+        <WebLive sessionId={Number(surface.split('/')[1])} />
+      </Suspense>
+    ) : surface.startsWith('web-preview') ? (
+      <WebPreview tab={surface.split('/')[1] ?? ''} />
     ) : surface.startsWith('tools-preview') ? (
       <ToolsPreview focus={decodeURIComponent(surface.split('/').slice(1).join('/'))} />
     ) : surface.startsWith('science-preview') ? (

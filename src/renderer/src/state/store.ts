@@ -119,7 +119,7 @@ interface State {
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'tools' | 'web' | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -129,6 +129,10 @@ interface State {
   scienceFocus: string | null
   /** Tools deep link (tool[:projectId]). */
   toolsFocus: string | null
+  /** Web Intelligence: the tab to open and the task shown in the Operator. */
+  webFocus: string | null
+  webTask: number | null
+  webTick: number
   /** Document Centre: a batch to open (from chat). */
   documentsFocus: number | null
   /** Video Creation Centre: which project and section to show (from chat or other views). */
@@ -227,6 +231,9 @@ export const useStore = create<State>(() => ({
   chessFocus: null,
   scienceFocus: null,
   toolsFocus: null,
+  webFocus: null,
+  webTask: null,
+  webTick: 0,
   financeOverlay: false,
   memoryUniverse: false,
   deckExpanded: false,
@@ -467,6 +474,9 @@ export function handleEvent(e: MainEvent): void {
       break
     case 'vision-open':
       set({ visionOpen: true })
+      break
+    case 'web-changed':
+      set((st) => ({ webTick: st.webTick + 1 }))
       break
     case 'browser-changed':
       set((st) => ({ browserTick: st.browserTick + 1 }))

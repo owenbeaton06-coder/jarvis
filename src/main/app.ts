@@ -42,6 +42,9 @@ import { PerformanceService } from './performance/service'
 import { ChessService } from './chess/service'
 import { ScienceService } from './science/service'
 import { ToolsService } from './tools-studio/service'
+import { OPERATOR_PROMPT, WebService } from './web/service'
+import { ElectronProvider } from './web/electronProvider'
+import { Tavily } from './integrations/tavily'
 import { cpus as osCpus, loadavg } from 'node:os'
 import { readDocument } from './tools/desktop'
 import { StudioService } from './studio/service'
@@ -136,6 +139,14 @@ export class JarvisApp {
   readonly chess: ChessService
   readonly science: ScienceService
   readonly toolsStudio: ToolsService
+  readonly web: WebService
+  private webPopouts = new Map<number, BrowserWindow>()
+  private debugTools = new Map<number, Promise<{ status: string; content: string }>>()
+  private debugConversation: number | null = null
+  /** Extra windows that receive live browser frames (development check windows). */
+  readonly frameSinks = new Set<Electron.WebContents>()
+  /** Opens a JARVIS window at a renderer route (set by the window manager in index.ts). */
+  openRoute?: (route: string, o: { title: string; width: number; height: number }) => BrowserWindow
   readonly browser: BrowserService
   readonly vision: VisionService
   readonly mac: MacSystemController
@@ -489,6 +500,9 @@ export class JarvisApp {
         chess: this.chess,
         science: this.science,
         toolsStudio: this.toolsStudio,
+        get web() {
+          return app.web
+        },
         // Created after Google auth (below); read lazily when a plugin tool runs.
         get plugins() {
           return app.plugins
@@ -626,6 +640,87 @@ export class JarvisApp {
       stored: () => this.emit({ type: 'data-changed', entity: 'notifications' }),
       line: (kind, vars) => this.personality.line(kind, vars)
     })
+    this.web = new WebService({
+      db: this.repos.db.$raw,
+      provider: new ElectronProvider({
+        frame: (frame) => {
+          for (const w of [this.window, ...this.webPopouts.values()]) if (w && !w.isDestroyed()) w.webContents.send('event', { type: 'web-frame', frame })
+          for (const wc of this.frameSinks) if (!wc.isDestroyed()) wc.send('event', { type: 'web-frame', frame })
+        },
+        openPopout: (sessionId, title, onClosed) => {
+          const w = this.openRoute?.(`web-live/${sessionId}`, { title: `JARVIS browser — ${title}`, width: 1280, height: 860 })
+          if (!w) return onClosed()
+          this.webPopouts.set(sessionId, w)
+          w.on('closed', () => {
+            this.webPopouts.delete(sessionId)
+            onClosed()
+          })
+        }
+      }),
+      emit,
+      approvals: this.registry.approvals,
+      mode: () => this.settings.browser.mode,
+      dataDir: paths.dataDir,
+      log: this.log,
+      notify: (title, body, level) => this.notifier.notify(title, body, 'web-monitor', level),
+      look: async (jpeg, question, signal) => (await this.vision.analyze([{ data: jpeg.toString('base64'), mediaType: 'image/jpeg', label: 'web page screenshot' }], question, signal, 'screen')).answer,
+      searchApi: (q, n, signal) => {
+        const key = this.vault.get('tavily')
+        return key ? new Tavily(key).search(q, { maxResults: n }, signal).then((r) => r.map((x) => ({ title: x.title, url: x.url }))) : null
+      },
+      compose: (p) => this.provider().complete(p),
+      aiReady: () => this.providers.canSend(),
+      stockfish: () => {
+        const e = this.chess.engine
+        if (!e.ready) return null
+        return {
+          ready: true,
+          name: e.status().name ?? 'Stockfish',
+          best: async (fen, signal) => {
+            const a = await e.analyse(fen, { depth: 12, signal })
+            if (!a.bestmove || !a.bestSan) throw new Error('Stockfish returned no move.')
+            const sc = a.lines[0]?.score as { cp?: number | null; mate?: number | null } | undefined
+            return { uci: a.bestmove, san: a.bestSan, score: sc?.mate != null ? `mate in ${Math.abs(sc.mate)}` : sc?.cp != null ? (sc.cp / 100).toFixed(2) : '?' }
+          }
+        }
+      },
+      runAgent: async ({ title, prompt, signal, bind }) => {
+        const conversationId = this.repos.conversations.create(title).id
+        bind(conversationId)
+        const allowed = (n: string) => n.startsWith('web_') && !['web_task', 'web_sessions', 'web_monitor', 'web_save'].includes(n)
+        const o = new Orchestrator({ repos: this.repos, registry: this.registry, provider: () => this.provider(), settings: () => this.settings, emit: () => undefined, speech: () => null, gate: () => this.providers.canSend(), log: this.log, memory: this.memory, toolFilter: (n) => (allowed(n) ? null : 'the web operator may only use the browser tools'), systemExtra: OPERATOR_PROMPT, alwaysGroups: () => ['web'], origin: 'web-operator' })
+        signal.addEventListener('abort', () => o.cancel(), { once: true })
+        await o.send(prompt, { conversationId }).done
+        const last = o.history(conversationId).at(-1)
+        return last && last.role === 'assistant' ? last.text : ''
+      },
+      reports: {
+        create: (title, query, body, citations) => {
+          const r = this.repos.reports.create({ title, kind: 'web', query })
+          this.repos.reports.finish(r.id, { status: 'done', body, citations })
+          this.emit({ type: 'data-changed', entity: 'reports' })
+          return r.id
+        }
+      },
+      notes: {
+        add: (n) => {
+          const note = this.repos.notes.add(n)
+          this.emit({ type: 'data-changed', entity: 'notes' })
+          return note.id
+        }
+      },
+      remember: async (text, explicit) => {
+        const r = await this.memory.save(text, { category: 'research', source: explicit ? 'user' : 'extracted', importance: explicit ? 0.6 : 0.4 })
+        this.emit({ type: 'data-changed', entity: 'memories' })
+        return r.status === 'saved' ? 'Saved to memory.' : r.status === 'duplicate' ? 'Memory already has this.' : r.status === 'pending' ? `Saved for your review in Memory (${r.reason}).` : `Not saved: ${r.reason}`
+      },
+      chessImport: (pgn) => {
+        const r = this.chess.importPgn(pgn, { userName: 'JARVIS' })
+        this.emit({ type: 'data-changed', entity: 'chess' })
+        return r.imported.length ? `Imported into Chess Academy (game “${r.imported[0].white} – ${r.imported[0].black}”). Open Chess Academy → Library to analyse it.` : `Chess Academy could not import it: ${r.errors.join('; ')}`
+      }
+    })
+    this.web.start()
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -691,6 +786,14 @@ export class JarvisApp {
   }
 
   /** Briefing lines from Performance Intelligence: the top priorities and any goal at risk. */
+  private webBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
+    try {
+      return this.web.monitors.briefingItems()
+    } catch {
+      return []
+    }
+  }
+
   private scienceBriefing(): { level: 'info' | 'warn' | 'critical'; text: string }[] {
     try {
       return this.science.briefingItems()
@@ -769,6 +872,79 @@ export class JarvisApp {
   }
 
   /** DOCUMENT CENTRE RPCs. Folders are added only through the macOS folder picker. */
+  private webHandlers() {
+    const W = this.web
+    const id = (v: unknown) => z.number().int().positive().parse(v)
+    const rect = z.object({ x: z.number(), y: z.number(), width: z.number().min(0).max(10000), height: z.number().min(0).max(10000) }).nullable()
+    return {
+      'web.state': () => W.state(),
+      'web.run': async (objective: string, sessionId?: number | null) => {
+        const r = await W.run(z.string().min(2).max(1500).parse(objective), { sessionId: sessionId ? id(sessionId) : null })
+        return { task: r.task, plan: r.plan }
+      },
+      'web.task': (tid: number) => W.op.task(id(tid)),
+      'web.waitTask': async (tid: number, maxMs?: number) => {
+        await Promise.race([W.op.wait(id(tid)), new Promise((r) => setTimeout(r, Math.min(600000, Number(maxMs) || 120000)))])
+        return W.op.task(id(tid))
+      },
+      'web.events': (tid: number, after?: number) => W.op.events(id(tid), Number(after) || 0),
+      'web.stop': (tid: number) => W.op.stop(id(tid)),
+      'web.stopAll': () => W.op.stopAll(),
+      'web.createSession': (name: string) => W.op.createSession(z.string().max(80).parse(name ?? 'Browser')),
+      'web.renameSession': (sid: number, name: string) => W.op.rename(id(sid), z.string().min(1).max(80).parse(name)),
+      'web.restoreSession': (sid: number) => W.op.restore(id(sid)),
+      'web.closeSession': (sid: number) => W.op.close(id(sid)),
+      'web.deleteSession': (sid: number) => W.op.remove(id(sid)),
+      'web.authorizeSession': (sid: number, on: boolean) => W.op.authorize(id(sid), !!on),
+      'web.focus': (sid: number | null) => W.op.focus(sid ? id(sid) : null),
+      'web.control': (sid: number, who: 'jarvis' | 'user') => W.op.setController(id(sid), z.enum(['jarvis', 'user']).parse(who)),
+      'web.pause': (sid: number, paused: boolean) => W.op.setPaused(id(sid), !!paused),
+      'web.restart': (sid: number) => W.op.restart(id(sid)),
+      'web.popOut': (sid: number) => W.op.popOut(id(sid)),
+      'web.display': (sid: number | null, bounds: { x: number; y: number; width: number; height: number } | null) => W.op.display(sid ? id(sid) : null, rect.parse(bounds ?? null)),
+      'web.navigate': (sid: number, url: string) => W.op.userNavigate(id(sid), z.string().min(1).max(2000).parse(url)),
+      'web.tab': (sid: number, op: 'new' | 'switch' | 'close' | 'back' | 'forward' | 'reload', tabId?: number) => W.op.userTab(id(sid), z.enum(['new', 'switch', 'close', 'back', 'forward', 'reload']).parse(op), tabId ? id(tabId) : undefined),
+      'web.shot': async (name: string) => {
+        const p = W.op.shotPath(z.string().max(80).parse(name))
+        if (!p) return null
+        const { readFileSync } = await import('node:fs')
+        return readFileSync(p).toString('base64')
+      },
+      'web.export': (tid: number, target: 'memory' | 'second_brain' | 'research' | 'documents' | 'learning' | 'chess_academy') => W.export(id(tid), z.enum(['memory', 'second_brain', 'research', 'documents', 'learning', 'chess_academy']).parse(target)),
+      'web.audit': () => W.op.auditLog(100),
+      'web.monitors': () => W.monitors.list(),
+      'web.addMonitor': (o: { url: string; label?: string; intervalMin?: number; notify?: 'all' | 'significant' | 'none'; selector?: string | null; briefing?: boolean }) =>
+        W.monitors.add({ url: z.string().min(3).max(2000).parse(o?.url), label: o?.label ? String(o.label).slice(0, 120) : undefined, intervalMin: o?.intervalMin ? Number(o.intervalMin) : undefined, notify: o?.notify ? z.enum(['all', 'significant', 'none']).parse(o.notify) : undefined, selector: o?.selector ? String(o.selector).slice(0, 200) : null, briefing: o?.briefing }),
+      'web.updateMonitor': (mid: number, patch: { label?: string; intervalMin?: number; notify?: 'all' | 'significant' | 'none'; briefing?: boolean; active?: boolean }) => W.monitors.update(id(mid), patch ?? {}),
+      'web.removeMonitor': (mid: number) => W.monitors.remove(id(mid)),
+      'web.checkMonitor': (mid: number) => W.monitors.check(id(mid)),
+      'web.changes': (mid?: number | null) => W.monitors.changes(mid ? id(mid) : undefined, 60),
+      'web.markChangesRead': (ids?: number[]) => W.monitors.markRead(Array.isArray(ids) ? ids.map((x) => id(x)) : undefined),
+      // Reliability checks in isolated test profiles only: crash the session's page on purpose.
+      'web.input': (sid: number, e: import('@shared/web/types').UserInput) => W.op.userInput(id(sid), e),
+      // Test profiles only: run a web_* tool through the real registry (approvals included) in the background.
+      'web.debugTool': (name: string, input: unknown) => {
+        if (!process.env.JARVIS_USER_DATA) throw new Error('Only available in test profiles.')
+        if (!/^web_/.test(String(name))) throw new Error('Only web tools.')
+        const key = this.debugTools.size + 1
+        if (!this.debugConversation) this.debugConversation = this.repos.conversations.create('Web Intelligence checks').id
+        this.debugTools.set(key, this.registry.execute(String(name), input, { conversationId: this.debugConversation }))
+        return key
+      },
+      'web.debugToolResult': async (key: number, waitMs?: number) => {
+        if (!process.env.JARVIS_USER_DATA) throw new Error('Only available in test profiles.')
+        const p = this.debugTools.get(Number(key))
+        if (!p) return null
+        const r = await Promise.race([p, new Promise<null>((res) => setTimeout(() => res(null), Math.min(120000, Number(waitMs) || 5000)))])
+        return r ? { status: r.status, content: r.content.slice(0, 3000) } : { status: 'pending', content: '' }
+      },
+      'web.debugCrash': (sid: number) => {
+        if (!process.env.JARVIS_USER_DATA) throw new Error('Only available in test profiles.')
+        W.op.crashForTest(id(sid))
+      }
+    }
+  }
+
   private toolsHandlers() {
     const T = this.toolsStudio
     const id = (v: unknown) => z.number().int().positive().parse(v)
@@ -1279,7 +1455,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing()] })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing()] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -1679,6 +1855,7 @@ export class JarvisApp {
     this.awareness.stop()
     await this.chess.stop().catch(() => undefined)
     this.science.stop()
+    await this.web.shutdown().catch(() => undefined)
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -2204,7 +2381,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing()] })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing()] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -2463,6 +2640,7 @@ export class JarvisApp {
       ...this.chessHandlers(),
       ...this.scienceHandlers(),
       ...this.toolsHandlers(),
+      ...this.webHandlers(),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

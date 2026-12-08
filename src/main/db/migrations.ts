@@ -1425,6 +1425,18 @@ CREATE INDEX IF NOT EXISTS memories_status_idx ON memories(status);
 CREATE INDEX IF NOT EXISTS memories_expires_idx ON memories(expires_at) WHERE expires_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS memories_unembedded_idx ON memories(id) WHERE embedding IS NULL;
 `
+  },
+  {
+    id: 26,
+    name: 'conversation_origin',
+    // Who a conversation belongs to: the user ('user') or JARVIS's own work ('agent': background jobs,
+    // the web operator, the engineering developer, Intel reports, diagnostics). Agent conversations
+    // never appear in the chat list and never become "the current conversation". Device-only (not synced).
+    sql: `
+ALTER TABLE conversations ADD COLUMN origin TEXT NOT NULL DEFAULT 'user';
+UPDATE conversations SET origin = 'agent' WHERE title LIKE 'Background · %' OR title LIKE 'Intel: %' OR title LIKE 'Diagnostics:%' OR title = 'Web Intelligence checks';
+CREATE INDEX conversations_origin_idx ON conversations(origin, updated_at);
+`
   }
 ]
 

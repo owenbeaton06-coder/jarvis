@@ -22,7 +22,9 @@ export const conversations = sqliteTable('conversations', {
   extractedThrough: integer('extracted_through').notNull().default(0),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
-  bookmarked: integer('bookmarked', { mode: 'boolean' }).notNull().default(false)
+  bookmarked: integer('bookmarked', { mode: 'boolean' }).notNull().default(false),
+  /** 'user' (the user's chats) or 'agent' (JARVIS's own work). */
+  origin: text('origin').notNull().default('user')
 })
 
 export const messages = sqliteTable(

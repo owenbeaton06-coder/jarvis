@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, notLike } from 'drizzle-orm'
+import { and, asc, desc, eq, gt } from 'drizzle-orm'
 import type { ConversationSummary } from '@shared/types'
 import { conversations, messages } from '../schema'
 import { now, type Db } from '../client'
@@ -12,9 +12,11 @@ export const BACKGROUND_PREFIX = 'Background · '
 export class ConversationRepo {
   constructor(private db: Db) {}
 
-  create(title = 'New session'): StoredConversation {
+  /** origin 'agent': JARVIS's own work, kept out of the chat list and never the current conversation. */
+  create(title = 'New session', o: { origin?: 'user' | 'agent' } = {}): StoredConversation {
     const ts = now()
-    return this.db.insert(conversations).values({ title, createdAt: ts, updatedAt: ts }).returning().get()
+    const origin = o.origin ?? (title.startsWith(BACKGROUND_PREFIX) || title.startsWith('Diagnostics:') || title.startsWith('Intel: ') ? 'agent' : 'user')
+    return this.db.insert(conversations).values({ title, createdAt: ts, updatedAt: ts, origin }).returning().get()
   }
 
   get(id: number): StoredConversation | null {
@@ -28,7 +30,7 @@ export class ConversationRepo {
       this.db
         .select()
         .from(conversations)
-        .where(and(notLike(conversations.title, `${BACKGROUND_PREFIX}%`), notLike(conversations.title, 'Diagnostics:%')))
+        .where(eq(conversations.origin, 'user'))
         .orderBy(desc(conversations.updatedAt))
         .limit(1)
         .get() ?? null
@@ -39,6 +41,7 @@ export class ConversationRepo {
     return this.db
       .select({ id: conversations.id, title: conversations.title, createdAt: conversations.createdAt, updatedAt: conversations.updatedAt, bookmarked: conversations.bookmarked })
       .from(conversations)
+      .where(eq(conversations.origin, 'user'))
       .orderBy(desc(conversations.updatedAt))
       .limit(limit)
       .all()

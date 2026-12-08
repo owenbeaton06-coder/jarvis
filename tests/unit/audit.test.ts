@@ -318,3 +318,24 @@ describe('REPAIR agent isolation', () => {
     expect(seen[1]).toMatch(/12 Secret Lane/)
   })
 })
+
+describe('REPAIR conversation ownership', () => {
+  it('agent conversations never appear in the chat list and never become the current conversation', async () => {
+    const h = harness()
+    const mine = h.repos.conversations.create('Planning the trip')
+    h.repos.conversations.addMessage(mine.id, { role: 'user', text: 'hi', content: [{ type: 'text', text: 'hi' }] })
+    await new Promise((r) => setTimeout(r, 5))
+    const agent = h.repos.conversations.create('Web: find a USB-C cable', { origin: 'agent' })
+    h.repos.conversations.addMessage(agent.id, { role: 'user', text: 'agent prompt', content: [{ type: 'text', text: 'agent prompt' }] })
+    h.repos.conversations.create('Background · Morning research')
+    expect(h.repos.conversations.list().map((c) => c.title)).toEqual(['Planning the trip'])
+    expect(h.repos.conversations.latest()!.id).toBe(mine.id)
+    // A message without an explicit conversation (e.g. voice) continues the user's own chat, not the agent's.
+    const p = new SlowProvider()
+    const o = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, speech: () => null })
+    const turn = o.send('and book the hotel too')
+    await turn.done
+    expect(turn.conversationId).toBe(mine.id)
+    expect(h.repos.conversations.messages(agent.id).map((m) => m.text)).toEqual(['agent prompt'])
+  })
+})

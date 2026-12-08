@@ -25,7 +25,84 @@ function engine(runners: Partial<Record<Job['kind'], Runner>>, autonomy: Partial
 const never = () => new Promise<never>(() => undefined)
 
 describe('AUDIT job engine', () => {
-  it.fails('a reminder still fires while long-running jobs occupy every slot (concurrency is shared by all kinds)', async () => {
+  it('after a real restart, an interrupted job is requeued exactly once and runs again', async () => {
+    let starts = 0
+    const t = engine({ engineering: () => (starts++, never()) })
+    t.e.create({ kind: 'engineering', title: 'Long task', maxAttempts: 3 })
+    await t.settle()
+    expect(starts).toBe(1)
+    // "Quit": a new engine (new process) on the same database; the old runner is gone.
+    t.e.stop()
+    let now = new Date(2026, 11, 4, 10, 10)
+    let restarted = 0
+    const e2 = new JobEngine({ repos: t.h.repos, owner: 'test', runsTargets: ['mac', 'any', 'cloud'], runners: { engineering: async () => (restarted++, { result: 'done' }) }, autonomy: () => ({ level: 3, paused: false, dailyAgentRuns: 20, concurrency: 2 }), log: () => undefined, changed: () => undefined, now: () => now })
+    await e2.tick() // lease (3 min) has expired: recovered and requeued
+    await new Promise((r) => setTimeout(r, 10))
+    await e2.tick()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(restarted).toBe(1)
+    expect(t.h.repos.jobs.list()[0].status).toBe('completed')
+    now = new Date(now.getTime() + 60 * 60_000)
+    await e2.tick()
+    expect(restarted).toBe(1)
+  })
+
+  it('keeps a live job leased while it runs (heartbeat), so another tick never steals it', async () => {
+    let starts = 0
+    let release!: () => void
+    const t = engine({ engineering: () => (starts++, new Promise((r) => (release = () => r({ result: 'ok' })))) })
+    const j = t.e.create({ kind: 'engineering', title: 'Long task' })
+    await t.settle()
+    for (let i = 0; i < 10; i++) {
+      t.advance(2 * 60_000)
+      await t.settle()
+    }
+    expect(starts).toBe(1)
+    expect(t.h.repos.jobs.get(j.id)!.status).toBe('running')
+    release()
+    await t.settle()
+    expect(t.h.repos.jobs.get(j.id)!.status).toBe('completed')
+  })
+
+  it('a runner that ignores its timeout is failed (not retried) and its slot is freed', async () => {
+    const { vi } = await import('vitest')
+    vi.useFakeTimers()
+    try {
+      let starts = 0
+      let reminded = 0
+      const t = engine({ agent: () => (starts++, never()), reminder: async () => (reminded++, { result: 'ok' }) }, { concurrency: 1 })
+      const j = t.e.create({ kind: 'agent', title: 'Stuck agent', maxAttempts: 3 })
+      await t.e.tick()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(starts).toBe(1)
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 61_000) // timeout (10 min) + stop grace
+      const failed = t.h.repos.jobs.get(j.id)!
+      expect(failed.status).toBe('failed')
+      expect(failed.lastError).toMatch(/did not stop/)
+      t.e.create({ kind: 'agent', title: 'Next agent job' })
+      await t.e.tick()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(starts).toBe(2) // the slot was freed for new work
+      await t.e.tick()
+      expect(t.h.repos.jobs.get(j.id)!.status).toBe('failed') // never requeued
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a heavy job cannot starve the briefing either, and the work lane still respects the user limit', async () => {
+    let started = 0
+    let briefed = 0
+    const t = engine({ studio: () => (started++, never()), briefing: async () => (briefed++, { result: 'ok' }) }, { concurrency: 1 })
+    t.e.create({ kind: 'studio', title: 'Render 1' })
+    t.e.create({ kind: 'studio', title: 'Render 2' })
+    await t.settle()
+    expect(started).toBe(1) // concurrency 1 for work
+    t.e.create({ kind: 'briefing', title: 'Morning briefing' })
+    await t.settle()
+    expect(briefed).toBe(1)
+  })
+  it('a reminder still fires while long-running jobs occupy every slot (concurrency is shared by all kinds)', async () => {
     let reminded = 0
     const t = engine({ engineering: never, reminder: async () => (reminded++, { result: 'ok' }) })
     t.e.create({ kind: 'engineering', title: 'Develop feature A' })
@@ -36,7 +113,7 @@ describe('AUDIT job engine', () => {
     expect(reminded).toBe(1)
   })
 
-  it.fails('a job whose lease expired while its runner is still executing is not started a second time', async () => {
+  it('a job whose lease expired while its runner is still executing is not started a second time', async () => {
     // Realistic trigger: the Mac sleeps during a long job. Wall-clock time passes (the lease expires)
     // but the in-process runner is still awaiting; recover() requeues it and tick() runs it again.
     let starts = 0

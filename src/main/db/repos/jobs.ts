@@ -104,6 +104,11 @@ export class JobRepo {
     )
   }
 
+  /** Extend the lease of a job this runner still owns (heartbeat). False if it is no longer ours. */
+  renew(id: string, owner: string, leaseUntil: string, now: string): boolean {
+    return this.db.$raw.prepare("UPDATE jobs SET lease_until = ?, updated_at = ? WHERE id = ? AND status = 'running' AND lease_owner = ?").run(leaseUntil, now, id, owner).changes === 1
+  }
+
   /** Jobs whose time has come, most important first. */
   due(now: string, limit: number): Job[] {
     return (this.db.$raw.prepare("SELECT * FROM jobs WHERE status IN ('scheduled', 'queued', 'waiting_external') AND (run_at IS NULL OR run_at <= ?) ORDER BY priority ASC, run_at ASC LIMIT ?").all(now, limit) as Row[]).map(toJob)

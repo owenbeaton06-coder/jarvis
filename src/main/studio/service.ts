@@ -541,6 +541,10 @@ export class StudioService {
     let outputs: Output[] = []
     let providerId = j.providerJobId
     let cost: number | null = null
+    // Interrupted while submitting (JARVIS quit or crashed mid-request): the provider may already have
+    // accepted — and charged for — the generation. Never resubmit on our own; the user decides.
+    if (!providerId && j.status === 'submitting')
+      throw Object.assign(new Error('Interrupted while sending the request to the provider. It may or may not have been accepted (and charged); check the provider before trying again.'), { permanent: true })
     if (!providerId) {
       const images: { bytes: Buffer; mime: string }[] = []
       for (const id of r.referenceIds.slice(0, 3)) {

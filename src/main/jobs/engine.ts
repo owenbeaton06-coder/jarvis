@@ -60,12 +60,26 @@ const MAX_EXTERNAL_WAITS = 12
 
 const TIMEOUT_MS: Record<JobKind, number> = { reminder: 30_000, briefing: 120_000, agent: 10 * 60_000, system: 5 * 60_000, studio: 30 * 60_000, engineering: 60 * 60_000, discovery: 15 * 60_000, workflow: 30 * 60_000 }
 const BREAKER = { failures: 3, openMs: 30 * 60_000 }
+/**
+ * Concurrency lanes. Time-critical jobs (reminders, the briefing) and housekeeping never wait behind
+ * long work (engineering tasks, video generation): each lane has its own limit. The user's
+ * `autonomy.concurrency` setting governs the work lane.
+ */
+const LANE: Record<JobKind, 'instant' | 'maintenance' | 'work'> = { reminder: 'instant', briefing: 'instant', system: 'maintenance', agent: 'work', studio: 'work', engineering: 'work', discovery: 'work', workflow: 'work' }
+const LANE_LIMIT = { instant: 4, maintenance: 1 } as const
+/** A running job's lease: renewed by a heartbeat while its runner is alive in this process. */
+const LEASE_MS = 3 * 60_000
+const HEARTBEAT_MS = 60_000
+/** After a timeout, how long a runner may take to stop before the job is failed (without retry). */
+const STOP_GRACE_MS = 60_000
 /** One-off jobs more than this late are skipped rather than run at a meaningless time. */
 const STALE_MS: Partial<Record<JobKind, number>> = { briefing: 6 * 3600e3, reminder: 12 * 3600e3 }
 
 export class JobEngine {
   private timer: NodeJS.Timeout | null = null
   private running = new Map<string, AbortController>()
+  /** Kind of each running job (for per-lane limits). */
+  private runningKind = new Map<string, JobKind>()
   private breaker = new Map<JobKind, { fails: number; openUntil: number }>()
   private ticking = false
 
@@ -87,7 +101,27 @@ export class JobEngine {
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
     for (const c of this.running.values()) c.abort()
+  }
+
+  private heartbeat: NodeJS.Timeout | null = null
+  /** Renew the leases of every job this process is still running. */
+  private renewLeases(): void {
+    const now = this.now()
+    for (const id of this.running.keys()) this.d.repos.jobs.renew(id, this.d.owner, new Date(now.getTime() + LEASE_MS).toISOString(), now.toISOString())
+  }
+
+  private laneCount(lane: 'instant' | 'maintenance' | 'work'): number {
+    let n = 0
+    for (const k of this.runningKind.values()) if (LANE[k] === lane) n++
+    return n
+  }
+
+  private laneFull(kind: JobKind, a: AutonomySettings): boolean {
+    const lane = LANE[kind]
+    return this.laneCount(lane) >= (lane === 'work' ? a.concurrency : LANE_LIMIT[lane])
   }
 
   private event(job: Job | string, status: JobStatus | 'note', message: string): void {
@@ -187,7 +221,10 @@ export class JobEngine {
 
   /** Jobs interrupted by a crash, quit or sleep: back to the queue (or failed when out of attempts). */
   recover(): void {
+    // Our own runners are still alive (e.g. the Mac slept and wall-clock time passed): renew, never requeue.
+    this.renewLeases()
     for (const j of this.d.repos.jobs.expired(this.iso())) {
+      if (this.running.has(j.id)) continue
       if (j.attempts >= j.maxAttempts) this.set(j.id, { status: 'failed', lastError: 'Interrupted too many times', leaseOwner: null, leaseUntil: null, completedAt: this.iso() }, 'Failed: interrupted too many times')
       else this.set(j.id, { status: 'queued', leaseOwner: null, leaseUntil: null }, 'Interrupted (JARVIS stopped or the Mac slept); queued again')
     }
@@ -217,11 +254,11 @@ export class JobEngine {
     try {
       this.recover()
       const a = this.d.autonomy()
-      const free = Math.max(0, a.concurrency - this.running.size)
-      if (!free || a.paused) return
+      if (a.paused) return
       const now = this.now()
       for (const j of this.d.repos.jobs.due(now.toISOString(), 50)) {
-        if (this.running.size >= a.concurrency) break
+        if (this.running.has(j.id)) continue
+        if (this.laneFull(j.kind, a)) continue
         // Too late to be useful: skip this occurrence (a recurring job moves to its next one).
         const stale = STALE_MS[j.kind]
         if (stale && j.runAt && now.getTime() - Date.parse(j.runAt) > stale) {
@@ -238,7 +275,7 @@ export class JobEngine {
           continue
         }
         if (why) continue
-        if (!this.d.repos.jobs.claim(j.id, this.d.owner, new Date(now.getTime() + TIMEOUT_MS[j.kind] + 60_000).toISOString(), now.toISOString())) continue
+        if (!this.d.repos.jobs.claim(j.id, this.d.owner, new Date(now.getTime() + LEASE_MS).toISOString(), now.toISOString())) continue
         void this.execute(this.d.repos.jobs.get(j.id)!)
       }
     } catch (e) {
@@ -251,11 +288,29 @@ export class JobEngine {
   private async execute(j: Job): Promise<void> {
     const ctrl = new AbortController()
     this.running.set(j.id, ctrl)
+    this.runningKind.set(j.id, j.kind)
+    if (!this.heartbeat) this.heartbeat = setInterval(() => this.renewLeases(), HEARTBEAT_MS)
     this.event(j, 'running', `Started (attempt ${j.attempts} of ${j.maxAttempts})`)
     this.d.changed()
-    const timeout = setTimeout(() => ctrl.abort(new Error('timeout')), TIMEOUT_MS[j.kind])
+    let abandoned = false
+    let stopTimer: NodeJS.Timeout | null = null
+    const timeout = setTimeout(() => {
+      ctrl.abort(new Error('timeout'))
+      // A runner that ignores the abort must not hold its slot forever, and must never be started a
+      // second time while it may still be working: fail it (no retry) and free the slot.
+      stopTimer = setTimeout(() => {
+        if (!this.running.has(j.id)) return
+        abandoned = true
+        this.running.delete(j.id)
+        this.runningKind.delete(j.id)
+        const failed = this.set(j.id, { status: 'failed', lastError: `Timed out after ${Math.round(TIMEOUT_MS[j.kind] / 60000) || 1} min and did not stop`, leaseOwner: null, leaseUntil: null, completedAt: this.iso() }, 'Failed: timed out and did not stop; not retried automatically in case it is still running')
+        if (failed) this.d.outcome?.(failed, 'failed')
+        void this.tick()
+      }, STOP_GRACE_MS)
+    }, TIMEOUT_MS[j.kind])
     try {
       const out = await this.d.runners[j.kind]!(j, { signal: ctrl.signal, note: (m) => (this.event(j, 'note', m), this.d.changed()) })
+      if (abandoned) return
       if (ctrl.signal.aborted) throw ctrl.signal.reason ?? new Error('cancelled')
       this.breaker.delete(j.kind)
       if (out.status === 'waiting_external') {
@@ -269,6 +324,7 @@ export class JobEngine {
         if (parked && out.status === 'awaiting_approval') this.d.outcome?.(parked, 'awaiting_approval')
       } else this.finish(this.mustGet(j.id), out)
     } catch (e) {
+      if (abandoned) return
       const cur = this.d.repos.jobs.get(j.id)
       if (!cur || cur.status === 'cancelled') return // cancelled while running: stays cancelled
       const msg = (e as Error)?.message === 'timeout' ? `Timed out after ${Math.round(TIMEOUT_MS[j.kind] / 60000) || 1} min` : e instanceof Error ? e.message : String(e)
@@ -290,8 +346,18 @@ export class JobEngine {
       }
     } finally {
       clearTimeout(timeout)
-      this.running.delete(j.id)
+      if (stopTimer) clearTimeout(stopTimer)
+      if (!abandoned) {
+        this.running.delete(j.id)
+        this.runningKind.delete(j.id)
+      }
+      if (!this.running.size && this.heartbeat) {
+        clearInterval(this.heartbeat)
+        this.heartbeat = null
+      }
       this.d.changed()
+      // A slot freed up: start whatever is waiting without waiting for the next timer tick.
+      if (!abandoned) queueMicrotask(() => void this.tick())
     }
   }
 

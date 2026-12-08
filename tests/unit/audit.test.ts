@@ -150,7 +150,7 @@ class SlowProvider implements LLMProvider {
 }
 
 describe('AUDIT chat turn supersession', () => {
-  it.fails('a second message sent immediately supersedes the first: only one reply is produced', async () => {
+  it('a second message sent immediately supersedes the first: only one reply is produced', async () => {
     const h = harness()
     const p = new SlowProvider()
     const o = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, speech: () => null })
@@ -159,6 +159,46 @@ describe('AUDIT chat turn supersession', () => {
     await Promise.all([first.done, second.done])
     const replies = h.repos.conversations.messages(first.conversationId).filter((m) => m.role === 'assistant')
     expect(replies.map((r) => r.text)).toHaveLength(1)
+    // Both things the user said are kept, in order; the reply answers the second.
+    const users = h.repos.conversations.messages(first.conversationId).filter((m) => m.role === 'user').map((m) => m.text)
+    expect(users).toEqual(['first question', 'actually, second question'])
+    expect(p.runs).toBe(1)
+    // The next turn's history is valid (alternating roles) and contains both questions.
+    const next = new SlowProvider()
+    const o2 = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => next, settings: () => h.repos.settings.get(), emit: h.emit, speech: () => null })
+    const captured: string[] = []
+    const orig = next.run.bind(next)
+    next.run = async (params) => {
+      const roles = params.messages.map((m) => m.role)
+      for (let i = 1; i < roles.length; i++) expect(roles[i]).not.toBe(roles[i - 1])
+      captured.push(JSON.stringify(params.messages))
+      return orig(params)
+    }
+    await o2.send('third', { conversationId: first.conversationId }).done
+    expect(captured[0]).toMatch(/first question/)
+    expect(captured[0]).toMatch(/second question/)
+  })
+
+  it('a voice interruption mid-reply stops the speech of the previous reply and speaks only the new one', async () => {
+    const h = harness()
+    const spoken: string[] = []
+    const cancelled: number[] = []
+    let n = 0
+    const speech = (voice: boolean) => {
+      if (!voice) return null
+      const id = ++n
+      return { begin: () => undefined, feed: (t: string) => spoken.push(`${id}:${t}`), end: () => undefined, cancel: () => cancelled.push(id) } as never
+    }
+    const p = new SlowProvider()
+    const o = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, speech })
+    const first = o.send('tell me a long story', { voice: true })
+    await new Promise((r) => setTimeout(r, 15)) // the first reply is now being generated
+    const second = o.send('stop, what time is it', { voice: true, conversationId: first.conversationId })
+    await Promise.all([first.done, second.done])
+    expect(cancelled).toContain(1)
+    expect(spoken.every((s) => s.startsWith('2:'))).toBe(true)
+    const replies = h.repos.conversations.messages(first.conversationId).filter((m) => m.role === 'assistant')
+    expect(replies).toHaveLength(1)
   })
 })
 

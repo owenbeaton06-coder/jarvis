@@ -77,6 +77,8 @@ interface RowMeta {
 export class Orchestrator {
   private active: { controller: AbortController; conversationId: number; speech: SpeechSink | null } | null = null
   private background: Promise<unknown> = Promise.resolve()
+  /** User messages are stored strictly in the order they were sent, even when a turn is superseded. */
+  private persistChain: Promise<unknown> = Promise.resolve()
 
   private memory: MemoryService
 
@@ -128,7 +130,23 @@ export class Orchestrator {
     }
     this.cancel() // a new request (e.g. voice barge-in) supersedes the current one
     const conversationId = this.resolveConversation(opts.conversationId)
-    const done = this.persistUser(conversationId, text.trim(), !!opts.voice, opts.attachments).then((userRow) => this.runTurn(conversationId, userRow, !!opts.voice))
+    // The turn is active from this moment (not only once memory recall has finished), so a message or
+    // interruption that arrives while this one is still being prepared cancels it.
+    const controller = new AbortController()
+    this.active = { controller, conversationId, speech: null }
+    const persisted = this.persistChain.then(() => this.persistUser(conversationId, text.trim(), !!opts.voice, opts.attachments))
+    this.persistChain = persisted.catch(() => undefined)
+    const done = persisted.then(
+      // Superseded before it started: the user's message is kept, but no reply is generated or spoken.
+      (userRow) => (controller.signal.aborted ? undefined : this.runTurn(conversationId, userRow, !!opts.voice, controller)),
+      (err) => {
+        if (this.active?.controller === controller) {
+          this.active = null
+          this.d.emit({ type: 'assistant-state', state: 'idle' })
+        }
+        throw err
+      }
+    )
     return { conversationId, done }
   }
 
@@ -171,10 +189,10 @@ export class Orchestrator {
     return row
   }
 
-  private async runTurn(conversationId: number, userRow: StoredMessage, voice: boolean): Promise<void> {
+  private async runTurn(conversationId: number, userRow: StoredMessage, voice: boolean, controller = new AbortController()): Promise<void> {
     const { emit } = this.d
     const settings = this.d.settings()
-    const controller = new AbortController()
+    if (controller.signal.aborted) return
     const speech = this.d.speech(voice)
     this.active = { controller, conversationId, speech }
     const messageId = randomUUID()
@@ -242,6 +260,8 @@ export class Orchestrator {
           signal: controller.signal,
           onRetry: (r) => emit({ type: 'activity-line', text: r.delayMs ? `Provider ${r.reason} — retrying in ${(r.delayMs / 1000).toFixed(1)} s` : `Retrying (${r.reason})` }),
           onText: (delta) => {
+            // A superseded turn may still deliver buffered chunks: never show or speak them.
+            if (controller.signal.aborted) return
             if (firstToken) {
               firstToken = false
               emit({ type: 'activity-line', text: 'Responding' })

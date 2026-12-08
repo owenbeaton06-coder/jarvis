@@ -12,7 +12,7 @@ import { frameToRepo, parseDiff, parseStack, parseTestOutput, reviewDiff, type F
 import { isTestFile } from '@shared/engineering/parse'
 import { ENG_AGENTS, type Bug, type CheckCommand, type EngEvent, type EngProject, type EngStage, type EngTask, type EngTaskKind, type FileNode, type RepoSummary } from '@shared/engineering/types'
 import { dependentsOf, link, listFiles, parseFile, relevantTests, summarize, type FileRecord } from './analyzer'
-import { BRANCH_PREFIX, commit, createWorktree, diff, git, isRepo, mergeInto, removeWorktree, runSandboxed, slugify, type Worktree } from './workspace'
+import { BRANCH_PREFIX, commit, createWorktree, diff, git, isRepo, mergeInto, overlayWorkingChanges, removeWorktree, runSandboxed, slugify, type Worktree } from './workspace'
 import type { AutonomyService } from '../autonomy/service'
 
 export interface EngDeps {
@@ -490,10 +490,22 @@ export class EngineeringService {
     return { summary, output: r.output, code: r.code, timedOut: r.timedOut }
   }
 
-  /** A throwaway worktree of HEAD for running checks without touching your working copy. */
+  /**
+   * A throwaway copy of the repository as it is now — HEAD plus your uncommitted edits and new files —
+   * for running checks. Your working copy is only read, never changed.
+   */
   private async scratchWorktree(taskId: number, root: string): Promise<Worktree> {
     const dir = join(this.d.dataDir, 'engineering', 'worktrees', `check-${taskId}-${Date.now()}`)
-    return createWorktree(root, dir, `${BRANCH_PREFIX}check-${taskId}-${Date.now().toString(36)}`)
+    const wt = await createWorktree(root, dir, `${BRANCH_PREFIX}check-${taskId}-${Date.now().toString(36)}`)
+    try {
+      const o = await overlayWorkingChanges(root, wt.dir)
+      if (o.tracked || o.untracked) this.ev(taskId, 'note', `Testing your current code: ${o.tracked} uncommitted change(s) and ${o.untracked} new file(s) included.`, { agent: 'Testing Agent' })
+      if (o.skipped.length) this.ev(taskId, 'note', `Not copied (over 20 MB): ${o.skipped.slice(0, 5).join(', ')}`, { agent: 'Testing Agent' })
+    } catch (e) {
+      await removeWorktree(root, wt).catch(() => undefined)
+      throw new Error(`Could not copy your uncommitted changes into the test copy: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    return wt
   }
 
   private async runTests(t: EngTask, input: Record<string, unknown>, signal: AbortSignal): Promise<string> {
@@ -503,7 +515,7 @@ export class EngineeringService {
     if (!checks.length) throw new Error('No test command was detected for this repository (Vitest, Jest, npm test, pytest, go test or cargo test).')
     const files = (input.files as string[] | undefined) ?? []
     const tests = files.length ? relevantTests(this.ensureGraph(t.projectId), files) : []
-    this.stage(t.id, 'branching', 'Creating a clean copy of the repository (your working copy is untouched)', 'Testing Agent')
+    this.stage(t.id, 'branching', 'Creating a copy of your current code to test (your working copy is untouched)', 'Testing Agent')
     const wt = input.worktree ? ({ dir: String(input.worktree), branch: String(input.branch), base: '' } as Worktree) : await this.scratchWorktree(t.id, p.root)
     try {
       this.stage(t.id, 'testing', files.length ? `Running ${tests.length} test file(s) affected by ${files.length} changed file(s)` : 'Running the test suite', 'Testing Agent')

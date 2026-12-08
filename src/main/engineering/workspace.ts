@@ -4,14 +4,15 @@
 // temporary folders, no reading of credentials, keychains, mail or personal documents, and an
 // environment without secrets. Only detected check commands run — never arbitrary shell.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
-export function git(cwd: string, args: string[], o: { timeoutMs?: number; maxBuffer?: number } = {}): Promise<string> {
-  return new Promise((resolve, reject) =>
-    execFile('git', ['-C', cwd, ...args], { timeout: o.timeoutMs ?? 60000, maxBuffer: o.maxBuffer ?? 64 * 1024 * 1024, env: { ...cleanEnv(), GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).toString().trim().slice(0, 600))) : resolve(stdout.toString())))
-  )
+export function git(cwd: string, args: string[], o: { timeoutMs?: number; maxBuffer?: number; input?: string | Buffer } = {}): Promise<string> {
+  return new Promise((ok, fail) => {
+    const child = execFile('git', ['-C', cwd, ...args], { timeout: o.timeoutMs ?? 60000, maxBuffer: o.maxBuffer ?? 64 * 1024 * 1024, env: { ...cleanEnv(), GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => (err ? fail(new Error((stderr || err.message).toString().trim().slice(0, 600))) : ok(stdout.toString())))
+    if (o.input !== undefined) child.stdin?.end(o.input)
+  })
 }
 
 export async function isRepo(root: string): Promise<boolean> {
@@ -44,6 +45,44 @@ export async function createWorktree(root: string, dir: string, branch: string):
     for (const e of readdirSync(nm)) if (!e.startsWith('.') || e === '.bin') symlinkSync(join(nm, e), join(dir, 'node_modules', e))
   }
   return { dir, branch, base }
+}
+
+/** Untracked files larger than this are not copied into a test copy. */
+const MAX_UNTRACKED_BYTES = 20 * 1024 * 1024
+
+/**
+ * Bring the user's uncommitted work (staged and unstaged edits, deletions, and new untracked files that
+ * are not ignored) into a scratch worktree, so checks test the code as it is now. Read-only on the
+ * user's repository: `--no-optional-locks` stops git from even refreshing the index there.
+ */
+export async function overlayWorkingChanges(root: string, dir: string): Promise<{ tracked: number; untracked: number; skipped: string[] }> {
+  const ro = ['--no-optional-locks']
+  const names = (await git(root, [...ro, 'diff', 'HEAD', '--name-only'])).split('\n').filter(Boolean)
+  if (names.length) {
+    const patch = await git(root, [...ro, 'diff', 'HEAD', '--binary', '--no-color', '--no-ext-diff'])
+    if (patch.trim()) await git(dir, ['apply', '--binary', '--whitespace=nowarn', '-'], { input: patch })
+  }
+  const skipped: string[] = []
+  let untracked = 0
+  const others = (await git(root, [...ro, 'ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+  const base = resolve(dir)
+  for (const f of others) {
+    if (/(^|\/)node_modules(\/|$)/.test(f)) continue
+    const src = join(root, f)
+    const dst = resolve(dir, f)
+    if (relative(base, dst).startsWith('..')) continue
+    const st = lstatSync(src, { throwIfNoEntry: false })
+    // Regular files only: never follow a symlink out of the repository.
+    if (!st || !st.isFile()) continue
+    if (st.size > MAX_UNTRACKED_BYTES) {
+      skipped.push(f)
+      continue
+    }
+    mkdirSync(dirname(dst), { recursive: true })
+    copyFileSync(src, dst)
+    untracked++
+  }
+  return { tracked: names.length, untracked, skipped }
 }
 
 /** Remove JARVIS's worktree and branch (the rollback). Never touches other branches. */

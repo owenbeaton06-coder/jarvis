@@ -342,7 +342,7 @@ describe('opportunity discovery', () => {
 
 // ---- JARVIS Engineering Audit evidence (intended behaviour; `.fails` = confirmed defect) ----
 describe('AUDIT engineering', () => {
-  it.fails('“Run tests” tests the code as it is now, including uncommitted edits', async () => {
+  it('“Run tests” tests the code as it is now, including uncommitted edits', async () => {
     const root = fixtureRepo() // committed src/math.js has the bug (a - b); its test fails
     writeFileSync(join(root, 'src/math.js'), readFileSync(join(root, 'src/math.js'), 'utf8').replace('return a - b // TODO: wrong operator', 'return a + b'))
     const r = engRig()
@@ -352,5 +352,25 @@ describe('AUDIT engineering', () => {
     await r.run(t.id)
     // The user fixed the bug in their working copy, so the tests should pass.
     expect(r.svc.task(t.id)!.tests).toMatchObject({ failed: 0, ok: true })
+  })
+
+  it('includes new untracked files and deletions, and never changes the user’s repository', async () => {
+    const root = fixtureRepo()
+    // A new (untracked) test that fails, plus a staged edit; record the repository state first.
+    writeFileSync(join(root, 'tests/extra.test.js'), "import { test, expect } from 'vitest'\ntest('new untracked test', () => expect(1).toBe(2))\n")
+    sh(root, 'add', 'src/report.js')
+    const before = { status: sh(root, 'status', '--porcelain'), index: readFileSync(join(root, '.git/index')), head: sh(root, 'rev-parse', 'HEAD'), branches: sh(root, 'branch', '--list') }
+    const r = engRig()
+    const p = await r.svc.connect(root)
+    await r.run(r.svc.createTask(p.id, 'analyze', 'Analyse').id)
+    const t = r.svc.createTask(p.id, 'test', 'Run tests')
+    await r.run(t.id)
+    const res = r.svc.task(t.id)!.tests!
+    expect(res.failed).toBe(2) // the committed bug + the new untracked failing test
+    expect(r.svc.events(t.id).some((e) => /1 new file/.test(e.text))).toBe(true)
+    expect(sh(root, 'status', '--porcelain')).toBe(before.status)
+    expect(readFileSync(join(root, '.git/index')).equals(before.index)).toBe(true)
+    expect(sh(root, 'rev-parse', 'HEAD')).toBe(before.head)
+    expect(sh(root, 'branch', '--list')).toBe(before.branches) // the scratch branch was removed
   })
 })

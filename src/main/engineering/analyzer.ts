@@ -320,3 +320,20 @@ export function relevantTests(records: FileRecord[], changed: string[]): string[
   const affected = new Set([...changed, ...dependentsOf(records, changed)])
   return [...affected].filter((p) => isTestFile(p) && CODE_LANGS.includes(langOf(p))).sort()
 }
+
+/** The whole (re)analysis: list, parse what changed since `prev`, link and summarise. Pure: no database. */
+export function analyzeRepo(root: string, prev: FileRecord[]): { recs: FileRecord[]; summary: RepoSummary; parsed: number; files: number } {
+  const old = new Map(prev.map((r) => [r.path, r]))
+  const paths = listFiles(root)
+  const recs: FileRecord[] = []
+  let parsed = 0
+  for (const path of paths) {
+    const before = old.get(path)
+    const r = parseFile(root, path, before)
+    if (!r) continue
+    if (r !== before) parsed++
+    recs.push(r)
+  }
+  link(root, recs)
+  return { recs, summary: summarize(root, recs), parsed, files: paths.length }
+}

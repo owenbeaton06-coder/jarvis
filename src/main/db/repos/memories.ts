@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or, gt, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or, gt, sql } from 'drizzle-orm'
 import type { Memory, MemoryRevision } from '@shared/types'
 import { memories } from '../schema'
 import { ftsQuery, now, type Db } from '../client'
@@ -142,6 +142,20 @@ export class MemoryRepo {
       .where(live())
       .all()
       .map((r) => ({ ...toMemory(r), embedding: r.embedding ?? null }))
+  }
+
+  /** What recall needs to rank every retrievable memory — not the memories themselves (fast). */
+  rankingMeta(): { id: number; importance: number; useCount: number; lastUsedAt: string | null; updatedAt: string }[] {
+    return this.db.$raw
+      .prepare("SELECT id, importance, use_count AS useCount, last_used_at AS lastUsedAt, updated_at AS updatedAt FROM memories WHERE status = 'active' AND (expires_at IS NULL OR expires_at > ?)")
+      .all(now()) as { id: number; importance: number; useCount: number; lastUsedAt: string | null; updatedAt: string }[]
+  }
+
+  /** Stored vectors for these memories (null when not embedded yet). */
+  embeddingsFor(ids: number[]): { id: number; embedding: Buffer | null }[] {
+    const out: { id: number; embedding: Buffer | null }[] = []
+    for (let i = 0; i < ids.length; i += 500) out.push(...this.db.select({ id: memories.id, embedding: memories.embedding }).from(memories).where(inArray(memories.id, ids.slice(i, i + 500))).all().map((r) => ({ id: r.id, embedding: (r.embedding as Buffer | null) ?? null })))
+    return out
   }
 
   missingEmbeddings(limit = 200): { id: number; content: string }[] {

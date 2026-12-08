@@ -279,21 +279,27 @@ export class MemoryService {
     const now = Date.now()
 
     const kw = new Map(this.repos.memories.search(q, 20).map((m, i) => [m.id, 1 - i / 20]))
-    const scored = this.repos.memories
-      .retrievable()
-      .map(({ embedding, ...m }) => {
-        const e = v ? fromBlob(embedding) : null
+    // Rank from lightweight rows; build full memories only for the few that are returned.
+    const metas = this.repos.memories.rankingMeta()
+    if (v) this.refreshVectors(metas)
+    const scored = metas
+      .map((m) => {
+        const e = v ? (this.vectors.get(m.id)?.v ?? null) : null
         const sem = e ? cosine(v!, e) : 0
         const k = kw.get(m.id) ?? 0
         const relevant = (v ? sem >= 0.2 : false) || k > 0
         const ageDays = (now - Date.parse(m.lastUsedAt ?? m.updatedAt)) / 86400_000
-        const score = (v ? 0.65 * sem + 0.25 * k : k) + 0.04 * (m.importance - 2) + 0.03 * Math.exp(-ageDays / 60) + 0.03 * (Math.min(m.useCount, 10) / 10)
-        return { ...m, score, relevant }
+        const imp = Math.min(3, Math.max(1, m.importance))
+        const score = (v ? 0.65 * sem + 0.25 * k : k) + 0.04 * (imp - 2) + 0.03 * Math.exp(-ageDays / 60) + 0.03 * (Math.min(m.useCount, 10) / 10)
+        return { id: m.id, score, relevant }
       })
       .filter((m) => m.relevant)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
-      .map(({ relevant: _r, ...m }) => m)
+      .flatMap(({ id, score }) => {
+        const m = this.repos.memories.get(id)
+        return m ? [{ ...m, score }] : []
+      })
 
     let episodes: Recall['episodes'] = []
     const nEp = o.episodes ?? 2
@@ -315,6 +321,28 @@ export class MemoryService {
     }
     if (o.touch !== false) this.repos.memories.touch(scored.map((m) => m.id))
     return { memories: scored, episodes }
+  }
+
+  /** Decoded memory vectors, keyed by id and valid while the memory's updatedAt is unchanged. */
+  private vectors = new Map<number, { stamp: string; v: Float32Array }>()
+
+  /** Load vectors only for memories that are new or changed since they were cached. */
+  private refreshVectors(metas: { id: number; updatedAt: string }[]): void {
+    const live = new Set<number>()
+    const stale: number[] = []
+    for (const m of metas) {
+      live.add(m.id)
+      if (this.vectors.get(m.id)?.stamp !== m.updatedAt) stale.push(m.id)
+    }
+    if (stale.length) {
+      const stamps = new Map(metas.map((m) => [m.id, m.updatedAt]))
+      for (const r of this.repos.memories.embeddingsFor(stale)) {
+        const v = fromBlob(r.embedding)
+        if (v) this.vectors.set(r.id, { stamp: stamps.get(r.id)!, v })
+        else this.vectors.delete(r.id)
+      }
+    }
+    if (this.vectors.size > live.size) for (const id of this.vectors.keys()) if (!live.has(id)) this.vectors.delete(id)
   }
 
   /** Lines for the per-turn context block. */

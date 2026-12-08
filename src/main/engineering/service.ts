@@ -11,11 +11,13 @@ import type { WorkflowTrigger } from '@shared/autonomy'
 import { frameToRepo, parseDiff, parseStack, parseTestOutput, reviewDiff, type Finding, type TestSummary } from '@shared/engineering/review'
 import { isTestFile } from '@shared/engineering/parse'
 import { ENG_AGENTS, type Bug, type CheckCommand, type EngEvent, type EngProject, type EngStage, type EngTask, type EngTaskKind, type FileNode, type RepoSummary } from '@shared/engineering/types'
-import { dependentsOf, link, listFiles, parseFile, relevantTests, summarize, type FileRecord } from './analyzer'
+import { analyzeRepo, dependentsOf, relevantTests, type FileRecord } from './analyzer'
 import { BRANCH_PREFIX, commit, createWorktree, diff, git, isRepo, mergeInto, overlayWorkingChanges, removeWorktree, runSandboxed, slugify, type Worktree } from './workspace'
 import { ApprovalPending, type AutonomyService } from '../autonomy/service'
 
 export interface EngDeps {
+  /** Run repository analysis in a worker thread (keeps the main process responsive). */
+  analyzeOffThread?: (root: string, prev: FileRecord[]) => Promise<ReturnType<typeof analyzeRepo>>
   db: Database.Database
   dataDir: string
   emit: (e: MainEvent) => void
@@ -235,20 +237,10 @@ export class EngineeringService {
   /** (Re)build the knowledge graph; only changed files are parsed again. */
   async analyze(id: number, onNote?: (m: string) => void): Promise<RepoSummary> {
     const p = this.project(id)
-    const prev = new Map(this.load(id).map((r) => [r.path, r]))
-    const paths = listFiles(p.root)
-    onNote?.(`Listing files: ${paths.length}`)
-    let parsed = 0
-    const recs: FileRecord[] = []
-    for (const path of paths) {
-      const old = prev.get(path)
-      const r = parseFile(p.root, path, old)
-      if (!r) continue
-      if (r !== old) parsed++
-      recs.push(r)
-    }
-    link(p.root, recs)
-    const summary = summarize(p.root, recs)
+    const prev = this.load(id)
+    // Off the main thread when a worker is available (the app); inline otherwise (tests, fallback).
+    const { recs, summary, parsed, files } = this.d.analyzeOffThread ? await this.d.analyzeOffThread(p.root, prev).catch((e) => (this.d.log('analysis worker failed; analysing inline', e), analyzeRepo(p.root, prev))) : analyzeRepo(p.root, prev)
+    onNote?.(`Listed ${files} files`)
     const branch = (await git(p.root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim() || null
     const tx = this.d.db.transaction(() => {
       this.d.db.prepare('DELETE FROM eng_files WHERE project_id = ?').run(id)

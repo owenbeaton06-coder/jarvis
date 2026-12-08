@@ -5,6 +5,8 @@ import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { UserPaths } from './security/userPaths'
+import { AnalyzerPool } from './engineering/analyzerPool'
+import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
 import { SecretVault } from './secrets'
@@ -184,6 +186,7 @@ export class JarvisApp {
   private grantedPaths = new Set<string>()
   /** Files and folders the user dropped/picked in the window, or chose in a JARVIS dialog. */
   private userPaths = new UserPaths(this.grantedPaths)
+  private analyzerPool!: AnalyzerPool
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -873,7 +876,9 @@ export class JarvisApp {
       this.emit({ type: 'data-changed', entity: 'projects' })
       return p.id
     }
+    this.analyzerPool = new AnalyzerPool(() => createAnalyzerWorker({}))
     this.engineering = new EngineeringService({
+      analyzeOffThread: (root, prev) => this.analyzerPool.analyze(root, prev),
       db: this.repos.db.$raw,
       dataDir: paths.dataDir,
       emit,
@@ -2233,6 +2238,7 @@ export class JarvisApp {
     await this.web.shutdown().catch(() => undefined)
     this.looks.stop()
     this.engineering.stop()
+    void this.analyzerPool?.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {

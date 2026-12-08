@@ -1,0 +1,22 @@
+[
+  ["The app crashes when I click save, can you investigate the code?", ["engineering"]],
+  ["My unit tests broke after the last commit, what happened?", ["engineering"]],
+  ["Note down that the wifi password changed", ["productivity"]],
+  ["Cancel my 4pm meeting", ["calendar"]],
+  ["Any replies from the bank?", ["email"]],
+  ["How tall is Mount Everest?", ["information"]],
+  ["Make the screen brighter", ["system"]],
+  ["Am I saving enough for retirement?", ["finance"]],
+  ["Animate how a heart pumps blood", ["visual"]],
+  ["Launch Visual Studio Code", ["desktop"]],
+  ["Where's my CV file?", ["files"]],
+  ["Find the clip from Emma's birthday", ["archive"]],
+  ["How many hours did I put into the thesis this week?", ["performance"]],
+  ["What should I wear for a job interview?", ["looks"]],
+  ["Book me a table at an Italian restaurant online", ["web"]],
+  ["Which startups ideas look most promising right now?", ["strategy"]],
+  ["Plan a garden layout with a patio in 3D", ["design"]],
+  ["What's this lump of code doing in my repository's auth folder?", ["engineering"]],
+  ["Scroll down on the page I have open in Safari", ["browser"]],
+  ["Show me the endgame lesson again", ["chess"]]
+]

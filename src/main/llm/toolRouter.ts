@@ -9,7 +9,7 @@ import type { ToolSpec } from './provider'
 export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design', 'web', 'looks', 'engineering', 'strategy'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
-const GROUP_INFO: Record<ToolGroup, string> = {
+export const GROUP_INFO: Record<ToolGroup, string> = {
   memory: 'remember, recall, update or forget things about the user',
   productivity: 'tasks, to-dos, notes and projects',
   calendar: 'calendar events, schedule, conflicts and reminders',
@@ -66,12 +66,21 @@ const RULES: [ToolGroup, RegExp][] = [
   ['files', /\b(file|files|folder|folders|document|documents|docs|pdf|docx|downloads|desktop folder|finder|read (?:the|this|my)|spreadsheet|trash|move|rename|second brain|library|everything (?:about|on|related)|related to|knowledge)\b/i]
 ]
 
+/** The user means the page/tab they already have open in their own browser. */
+const USER_PAGE = /\b(safari|my (?:browser|tabs?)|this (?:page|tab|site|website|webpage)|the page i'?m on|current (?:page|tab)|open tabs?|front ?most (?:page|tab))\b/i
+
+/** Website monitoring is a Web Intelligence feature, even for "this page". */
+const MONITOR = /\b(monitor|watch|track)\b.{0,40}\b(changes?|updates?|price|prices|drops?)\b/i
+
 /** Groups for this request: always memory, plus what the text, mode and recent tool use suggest. */
 export function routeGroups(text: string, mode: OperatingMode, recent: Iterable<ToolGroup> = [], always: Iterable<ToolGroup> = []): Set<ToolGroup> {
   const g = new Set<ToolGroup>(['memory', ...recent, ...always])
   for (const [group, re] of RULES) if (re.test(text)) g.add(group)
   if (mode === 'command') ['desktop', 'files', 'system', 'browser', 'accessibility'].forEach((x) => g.add(x as ToolGroup))
   if (mode === 'intelligence') g.add('information')
+  // One browser per request. The user's own Safari only when they mean the page or tab they have open;
+  // otherwise JARVIS's own browser (Web Intelligence). Never both near-identical tool sets at once.
+  if (g.has('browser') && g.has('web') && mode !== 'command') g.delete(USER_PAGE.test(text) && !MONITOR.test(text) ? 'web' : 'browser')
   // Very short follow-ups ("yes", "do it", "and tomorrow?") rely on recent groups; give a general set
   // when there is nothing recent to go on.
   if (g.size === 1 && text.trim().split(/\s+/).length <= 3) ['productivity', 'information'].forEach((x) => g.add(x as ToolGroup))

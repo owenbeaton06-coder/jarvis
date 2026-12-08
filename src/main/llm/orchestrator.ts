@@ -27,6 +27,8 @@ export interface OrchestratorDeps {
    * untrusted content (the web operator, the engineering developer): they get only their task.
    */
   recall?: boolean
+  /** Semantic tool-group suggestions (added to the keyword routing). */
+  semanticGroups?: (text: string) => Promise<ToolGroup[]>
   registry: ToolRegistry
   provider: () => LLMProvider // throws ProviderError('config') when not configured
   settings: () => Settings
@@ -219,6 +221,13 @@ export class Orchestrator {
     const system = jarvisSystemPrompt(settings) + (this.d.systemExtra ? `\n\n${this.d.systemExtra}` : '')
     // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
     const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.() ?? [])
+    // Semantic layer (on-device): adds a group the keyword rules missed. Never removes any; best effort.
+    if (this.d.semanticGroups && userRow.text.trim()) {
+      const extra = await Promise.race([this.d.semanticGroups(userRow.text).catch(() => [] as ToolGroup[]), new Promise<ToolGroup[]>((r) => setTimeout(() => r([]), 400))])
+      if (controller.signal.aborted) return
+      // Same one-browser rule as the keywords: never offer both browser tool sets.
+      for (const x of extra) if (!((x === 'web' && groups.has('browser')) || (x === 'browser' && groups.has('web')))) groups.add(x)
+    }
     // The Brain's plan: the branches behind these groups. Their availability goes with this request
     // only (not stored), so the model says "Gmail isn't connected" instead of trying and failing.
     const runId = this.d.trace?.start({ conversationId, groups, origin: this.d.origin ?? (voice ? 'voice' : 'chat') })

@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { UserPaths } from './security/userPaths'
 import { AnalyzerPool } from './engineering/analyzerPool'
+import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
@@ -609,7 +610,9 @@ export class JarvisApp {
         return s ? { cpu: s.cpuLoad, apps: s.apps?.length ?? null } : null
       }
     })
+    const semantic = new SemanticRouter(() => this.memory.embeddingModel())
     this.orchestrator = new Orchestrator({
+      semanticGroups: (text) => semantic.suggest(text),
       repos: this.repos,
       registry: this.registry,
       provider: () => this.provider(),

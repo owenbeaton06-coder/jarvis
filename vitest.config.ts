@@ -6,7 +6,8 @@ import { defineConfig } from 'vitest/config'
 // else. They run as a second group, one file at a time, after the ordinary tests finish.
 const SYSTEM = ['systemControl', 'groq-fish', 'stt', 'tts', 'voice', 'wakeword', 'archive', 'studio', 'integrations'].map((n) => `tests/unit/${n}.test.ts`)
 
-const shared = { environment: 'node' as const, testTimeout: 60000 }
+// Setup hooks start real services (e.g. PGlite, a WebAssembly Postgres) that can exceed 10 s on a heavily loaded Mac.
+const shared = { environment: 'node' as const, testTimeout: 60000, hookTimeout: 60000 }
 
 export default defineConfig({
   resolve: { alias: { '@shared': resolve('src/shared') } },

@@ -347,7 +347,9 @@ export class MemoryService {
 
   /** Lines for the per-turn context block. */
   async contextFor(text: string, conversationId: number): Promise<string[]> {
-    const r = await this.recall(text, { excludeConversation: conversationId })
+    // Automatic per-message recall is not "use": counting it would keep boosting whatever was recalled
+    // before (self-reinforcing ranking). Explicit recall (the memory search tool) still counts.
+    const r = await this.recall(text, { excludeConversation: conversationId, touch: false })
     return [
       // Provenance travels with the memory: JARVIS must not present an inference as a confirmed fact.
       ...r.memories.map((m) => `${m.content}${m.expiresAt ? ' (temporary)' : ''}${m.verified ? '' : ' (unconfirmed: inferred from an earlier conversation)'}${m.projectId ? ` [project: ${this.repos.projects.get(m.projectId)?.name ?? m.projectId}]` : ''}`),

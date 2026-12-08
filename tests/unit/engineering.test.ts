@@ -306,6 +306,23 @@ describe('opportunity discovery', () => {
     expect(rep).toContain('https://github.com/x/y/issues/1')
   })
 
+  it('REPAIR: research JARVIS starts on its own is capped per day; the user’s own requests are not', async () => {
+    const r = engRig({ ai: false })
+    let started = 0
+    const s = new StrategyService({ db: (r.svc as unknown as { d: { db: never } }).d.db, emit: () => undefined, log: () => undefined, jobs: { create: () => ({ id: 'j' }) }, aiReady: () => ({ ok: false, reason: 'none' }), research: async () => ({ taskId: ++started }), createJarvisProject: () => 77, engineering: () => r.svc })
+    const store = (xs: Evidence[]) => (s as unknown as { storeEvidence: (x: unknown[]) => number }).storeEvidence(xs.map(({ id: _id, ...x }) => x))
+    store([ev(11, 'Ask HN: Is there a tool to sync Obsidian notes with Notion?', 'I wish Obsidian notes could sync to Notion automatically.'), ev(12, 'Ask HN: Syncing Obsidian and Notion notes', 'Looking for a tool to sync notes between Obsidian and Notion.')])
+    const id = (await s.synthesize()).created[0]
+    expect(s.config().maxAutoResearchPerDay).toBe(3)
+    for (let i = 0; i < 3; i++) expect(await s.autoResearch(id)).not.toBeNull()
+    expect(await s.autoResearch(id)).toBeNull() // budget used: nothing started
+    expect(started).toBe(3)
+    await s.researchFurther(id) // the user asked: not limited
+    expect(started).toBe(4)
+    s.setConfig({ maxAutoResearchPerDay: 0 })
+    expect(s.config().maxAutoResearchPerDay).toBe(0)
+  })
+
   it('stores evidence once, updates instead of duplicating, and converts an approved opportunity into a project', async () => {
     const r = engRig({ ai: false })
     const s = new StrategyService({ db: (r.svc as unknown as { d: { db: never } }).d.db, emit: () => undefined, log: () => undefined, jobs: { create: () => ({ id: 'j' }) }, aiReady: () => ({ ok: false, reason: 'none' }), createJarvisProject: () => 77, engineering: () => r.svc })

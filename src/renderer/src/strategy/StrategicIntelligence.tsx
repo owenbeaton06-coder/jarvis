@@ -542,7 +542,7 @@ function Config() {
             </label>
           ))}
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-[12px] text-muted">
+        <div className="mt-3 grid grid-cols-4 gap-2 text-[12px] text-muted">
           <label>
             Items per source
             <input type="number" min={5} max={100} className="hud-input mt-1 w-full !py-1" defaultValue={cfg.maxItemsPerSource} onBlur={(e) => save({ maxItemsPerSource: Number(e.target.value) })} />
@@ -550,6 +550,10 @@ function Config() {
           <label>
             Min. evidence
             <input type="number" min={1} max={10} className="hud-input mt-1 w-full !py-1" defaultValue={cfg.minEvidence} onBlur={(e) => save({ minEvidence: Number(e.target.value) })} />
+          </label>
+          <label title="Research JARVIS may start on its own per day (0 = never). Your own requests are not limited.">
+            Auto research / day
+            <input type="number" min={0} max={20} className="hud-input mt-1 w-full !py-1" defaultValue={cfg.maxAutoResearchPerDay} onBlur={(e) => save({ maxAutoResearchPerDay: Number(e.target.value) })} />
           </label>
           <label>
             Notify at rank ≥

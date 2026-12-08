@@ -106,6 +106,8 @@ export interface DiscoveryConfig {
   /** Minimum evidence items before something becomes an opportunity. */
   minEvidence: number
   notifyMinPriority: number
+  /** Research runs JARVIS may start ON ITS OWN per day (rules); 0 = never. Your own requests are not limited. */
+  maxAutoResearchPerDay: number
 }
 
 export const DISCOVERY_AGENTS: { id: string; name: string; does: string }[] = [

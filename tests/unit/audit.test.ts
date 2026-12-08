@@ -339,3 +339,15 @@ describe('REPAIR conversation ownership', () => {
     expect(h.repos.conversations.messages(agent.id).map((m) => m.text)).toEqual(['agent prompt'])
   })
 })
+
+describe('REPAIR memory ranking', () => {
+  it('automatic per-message recall does not inflate a memory’s use count; explicit recall does', async () => {
+    const h = harness()
+    await h.memory.save('User decided to use PostgreSQL for the Atlas project', { source: 'user', category: 'decision' })
+    const id = h.repos.memories.retrievable()[0].id
+    for (let i = 0; i < 5; i++) expect((await h.memory.contextFor('which database for Atlas?', 999)).join(' ')).toMatch(/PostgreSQL/)
+    expect(h.repos.memories.get(id)!.useCount).toBe(0)
+    await h.memory.recall('which database for Atlas?')
+    expect(h.repos.memories.get(id)!.useCount).toBe(1)
+  })
+})

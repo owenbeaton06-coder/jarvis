@@ -57,7 +57,9 @@ export function createIntelligenceModule(h: IntelligenceHost): IntelligenceModul
     actions: {
       'investigate-opportunity': async (_r, d) => {
         const id = Number(d.opportunityId)
-        return id ? `Research task #${(await strategy.researchFurther(id)).taskId} started for opportunity #${id}.` : 'No opportunity given.'
+        if (!id) return 'No opportunity given.'
+        const r = await strategy.autoResearch(id)
+        return r ? `Research task #${r.taskId} started for opportunity #${id}.` : `Not started: today's budget for research JARVIS starts on its own (${strategy.config().maxAutoResearchPerDay}) is used up.`
       },
       'run-relevant-tests': async (_r, d) => {
         const pid = Number(d.projectId)

@@ -48,7 +48,7 @@ const SOURCES: Omit<SourceInfo, 'enabled' | 'lastRunAt' | 'lastError' | 'lastCou
   { id: 'patents', name: 'Patents (PatentsView)', categories: ['technology', 'market'], needs: 'Needs a free PatentsView API key (not configured) — this source is not used until one is added.', minIntervalMin: 1440 }
 ]
 
-const DEFAULT_CONFIG: DiscoveryConfig = { enabled: true, categories: ['technology', 'business', 'science', 'software', 'productivity', 'market'], maxItemsPerSource: 30, minEvidence: 2, notifyMinPriority: 3.5 }
+const DEFAULT_CONFIG: DiscoveryConfig = { enabled: true, categories: ['technology', 'business', 'science', 'software', 'productivity', 'market'], maxItemsPerSource: 30, minEvidence: 2, notifyMinPriority: 3.5, maxAutoResearchPerDay: 3 }
 
 export class StrategyService {
   readonly agents = DISCOVERY_AGENTS
@@ -74,13 +74,15 @@ export class StrategyService {
   }
 
   config(): DiscoveryConfig {
-    return this.kv('config', DEFAULT_CONFIG)
+    // Stored configs from before a field existed get its default.
+    return { ...DEFAULT_CONFIG, ...this.kv('config', DEFAULT_CONFIG) }
   }
 
   setConfig(patch: Partial<DiscoveryConfig>): DiscoveryConfig {
     const c = { ...this.config(), ...patch }
     c.maxItemsPerSource = Math.max(5, Math.min(60, Math.round(c.maxItemsPerSource)))
     c.minEvidence = Math.max(1, Math.min(10, Math.round(c.minEvidence)))
+    c.maxAutoResearchPerDay = Math.max(0, Math.min(20, Math.round(Number(c.maxAutoResearchPerDay) || 0)))
     c.categories = c.categories.filter((x) => CATEGORIES.some((k) => k.id === x))
     this.setKv('config', c)
     this.changed()
@@ -284,6 +286,18 @@ export class StrategyService {
   }
 
   /** Deeper, cited research (Web Intelligence), linked to the opportunity's history. */
+  /**
+   * Research started by JARVIS itself (a rule), within the daily budget. Returns null when the budget
+   * for today is used up (nothing is started). Requests from the user are not limited.
+   */
+  async autoResearch(id: number): Promise<{ taskId: number } | null> {
+    const day = this.now().toISOString().slice(0, 10)
+    const used = this.kv<{ n: number }>(`autoResearch:${day}`, { n: 0 }).n
+    if (used >= this.config().maxAutoResearchPerDay) return null
+    this.setKv(`autoResearch:${day}`, { n: used + 1 })
+    return this.researchFurther(id)
+  }
+
   async researchFurther(id: number): Promise<{ taskId: number }> {
     if (!this.d.research) throw new Error('Research needs Web Intelligence (Mac app).')
     const o = this.opportunity(id)

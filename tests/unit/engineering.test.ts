@@ -339,3 +339,18 @@ describe('opportunity discovery', () => {
     expect(branchOfTool('opp_list', 'strategy')).toBe('strategy')
   })
 })
+
+// ---- JARVIS Engineering Audit evidence (intended behaviour; `.fails` = confirmed defect) ----
+describe('AUDIT engineering', () => {
+  it.fails('“Run tests” tests the code as it is now, including uncommitted edits', async () => {
+    const root = fixtureRepo() // committed src/math.js has the bug (a - b); its test fails
+    writeFileSync(join(root, 'src/math.js'), readFileSync(join(root, 'src/math.js'), 'utf8').replace('return a - b // TODO: wrong operator', 'return a + b'))
+    const r = engRig()
+    const p = await r.svc.connect(root)
+    await r.run(r.svc.createTask(p.id, 'analyze', 'Analyse').id)
+    const t = r.svc.createTask(p.id, 'test', 'Run tests')
+    await r.run(t.id)
+    // The user fixed the bug in their working copy, so the tests should pass.
+    expect(r.svc.task(t.id)!.tests).toMatchObject({ failed: 0, ok: true })
+  })
+})

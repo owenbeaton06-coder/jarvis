@@ -5,10 +5,23 @@
 import type Database from 'better-sqlite3'
 import type { MainEvent } from '@shared/types'
 import { assessRisk, ruleMatches, type ActionDescriptor, type AuditEntry, type RiskAssessment, type WorkflowAction, type WorkflowRule, type WorkflowTrigger } from '@shared/autonomy'
-import type { ApprovalNeed } from '../tools/registry'
+import { createHash, randomUUID } from 'node:crypto'
+import type { ApprovalNeed, ApprovalOutcome } from '../tools/registry'
 
+/** The user said no. */
 export class ActionDeclined extends Error {}
 export class ActionBlocked extends Error {}
+/** Nobody answered (or the request was cancelled): nothing was done. */
+export class ActionNotApproved extends Error {}
+/** A background job's high-risk action is parked until the user approves that job. */
+export class ApprovalPending extends Error {
+  constructor(
+    message: string,
+    readonly jobId: string
+  ) {
+    super(message)
+  }
+}
 
 const SECRETISH = /\b(sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9]{12,}|ghp_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/g
 /** Redact anything that looks like a credential before it is logged. */
@@ -16,7 +29,7 @@ export const redact = (s: string) => s.replace(SECRETISH, '[redacted]')
 
 export interface AutonomyDeps {
   db: Database.Database
-  approvals: { request(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<boolean> }
+  approvals: { request(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<boolean>; decide?(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<ApprovalOutcome> }
   emit: (e: MainEvent) => void
   log: (m: string, e?: unknown) => void
   /** Run a workflow action (registered by the modules). */
@@ -56,7 +69,7 @@ export class AutonomyService {
    * Perform one autonomous action under its risk level. `rollback` describes how to undo it (required
    * for MEDIUM). Approval of this action does not carry over to any other.
    */
-  async perform<T>(o: { module: AuditEntry['module']; action: ActionDescriptor; what: string; why: string; rollback?: string | null; signal?: AbortSignal; consequences?: string }, fn: () => Promise<{ value: T; detail?: string; files?: string[]; tests?: string | null }>): Promise<T> {
+  async perform<T>(o: { module: AuditEntry['module']; action: ActionDescriptor; what: string; why: string; rollback?: string | null; signal?: AbortSignal; consequences?: string; /** The background job doing this: lets an unanswered HIGH-risk request park the job instead of failing. */ jobId?: string | null }, fn: () => Promise<{ value: T; detail?: string; files?: string[]; tests?: string | null }>): Promise<T> {
     const r = assessRisk(o.action)
     const base = { module: o.module, action: o.action.kind, level: r.level, what: o.what, why: o.why, target: o.action.target ?? null, files: o.action.files ?? [], tests: null, detail: r.reasons.join('; '), rollback: o.rollback ?? null }
     if (r.level === 'medium' && !o.rollback) {
@@ -64,24 +77,35 @@ export class AutonomyService {
       throw new ActionBlocked(`Not done: “${o.what}” is medium risk and has no rollback point.`)
     }
     if (r.needsApproval) {
-      for (let i = 0; i < r.confirmations; i++) {
-        const ok = await this.d.approvals.request(
-          `autonomy:${o.action.kind}`,
-          {
+      // Bound to this exact action: approval of one action never authorizes another.
+      const key = createHash('sha256').update(JSON.stringify([o.module, o.action.kind, o.action.target ?? null, o.what, o.action.files ?? []])).digest('hex')
+      const parkable = !!o.jobId && r.level === 'high' // CRITICAL actions are never parked: they always need two live confirmations.
+      const grant = parkable ? (this.d.db.prepare("SELECT id FROM approvals WHERE action_key = ? AND job_id = ? AND status = 'granted'").get(key, o.jobId) as { id: string } | undefined) : undefined
+      if (grant) this.d.db.prepare("UPDATE approvals SET status = 'used', resolved_at = ? WHERE id = ?").run(this.now(), grant.id)
+      else
+        for (let i = 0; i < r.confirmations; i++) {
+          const need: ApprovalNeed = {
             title: i === 0 ? `${r.level === 'critical' ? 'CRITICAL' : 'High-risk'} action: ${o.what}` : `Confirm again — ${o.what} cannot be undone`,
             detail: `${o.what}\n\nWhy: ${o.why}\nRisk: ${r.reasons.join('; ')}${o.consequences ? `\nWhat could go wrong: ${o.consequences}` : ''}${o.rollback ? `\nUndo: ${o.rollback}` : '\nUndo: not possible'}`,
             danger: true,
             why: o.why,
             level: 3,
             reversible: o.rollback ?? 'No'
-          },
-          o.signal
-        )
-        if (!ok) {
-          this.write({ ...base, result: 'declined' })
-          throw new ActionDeclined(`You declined: ${o.what}.`)
+          }
+          const outcome: ApprovalOutcome = this.d.approvals.decide ? await this.d.approvals.decide(`autonomy:${o.action.kind}`, need, o.signal) : (await this.d.approvals.request(`autonomy:${o.action.kind}`, need, o.signal)) ? 'approved' : 'declined'
+          if (outcome === 'approved') continue
+          if (outcome === 'declined') {
+            this.write({ ...base, result: 'declined' })
+            throw new ActionDeclined(`You declined: ${o.what}.`)
+          }
+          if (outcome === 'expired' && parkable && i === 0) {
+            this.d.db.prepare("INSERT INTO approvals (id, tool, request, status, action_key, job_id, created_at) VALUES (?, ?, ?, 'awaiting', ?, ?, ?)").run(randomUUID(), `autonomy:${o.action.kind}`, JSON.stringify(need), key, o.jobId, this.now())
+            this.write({ ...base, result: 'awaiting-approval', detail: `${base.detail}. Nobody answered; the job is waiting for your approval.` })
+            throw new ApprovalPending(`Waiting for your approval: ${o.what}`, o.jobId!)
+          }
+          this.write({ ...base, result: outcome === 'expired' ? 'expired' : 'cancelled', detail: `${base.detail}. ${outcome === 'expired' ? 'Nobody answered within 5 minutes' : 'Cancelled before an answer'}; nothing was done.` })
+          throw new ActionNotApproved(`Not done: ${outcome === 'expired' ? 'nobody approved' : 'the approval request was cancelled for'} “${o.what}”.`)
         }
-      }
     }
     const id = this.write({ ...base, result: 'running' })
     try {
@@ -92,6 +116,16 @@ export class AutonomyService {
       this.finish(id, { result: 'failed', detail: `${base.detail}. ${e instanceof Error ? e.message : String(e)}` })
       throw e
     }
+  }
+
+  /** The user approved a parked job: its waiting action may now run (once). */
+  grantForJob(jobId: string): number {
+    return Number(this.d.db.prepare("UPDATE approvals SET status = 'granted', resolved_at = ? WHERE job_id = ? AND status = 'awaiting'").run(this.now(), jobId).changes)
+  }
+
+  /** The user cancelled a parked job: its waiting action is declined. */
+  declineForJob(jobId: string): number {
+    return Number(this.d.db.prepare("UPDATE approvals SET status = 'declined', resolved_at = ? WHERE job_id = ? AND status IN ('awaiting', 'granted')").run(this.now(), jobId).changes)
   }
 
   /** Record a low-risk action that has already happened (reading, analysis). */

@@ -109,6 +109,11 @@ export class JobRepo {
     return this.db.$raw.prepare("UPDATE jobs SET lease_until = ?, updated_at = ? WHERE id = ? AND status = 'running' AND lease_owner = ?").run(leaseUntil, now, id, owner).changes === 1
   }
 
+  /** At startup: leases held by this runner's previous process are dead (single instance); expire them now. */
+  expireOwner(owner: string, now: string): number {
+    return Number(this.db.$raw.prepare("UPDATE jobs SET lease_until = ? WHERE status = 'running' AND lease_owner = ?").run(new Date(Date.parse(now) - 1000).toISOString(), owner).changes)
+  }
+
   /** Jobs whose time has come, most important first. */
   due(now: string, limit: number): Job[] {
     return (this.db.$raw.prepare("SELECT * FROM jobs WHERE status IN ('scheduled', 'queued', 'waiting_external') AND (run_at IS NULL OR run_at <= ?) ORDER BY priority ASC, run_at ASC LIMIT ?").all(now, limit) as Row[]).map(toJob)

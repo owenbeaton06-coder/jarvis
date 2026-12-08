@@ -1400,6 +1400,20 @@ CREATE INDEX autonomy_audit_idx ON autonomy_audit(module, id);
 CREATE TABLE autonomy_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, trigger TEXT NOT NULL, schedule TEXT, action TEXT NOT NULL, conditions TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, runs INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE autonomy_rule_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id INTEGER NOT NULL, at TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT NOT NULL);
 `
+  },
+  {
+    id: 24,
+    name: 'durable_approvals',
+    // Every approval request is recorded with how it ended (approved / declined by the user / expired
+    // unanswered / cancelled / interrupted by a restart). High-risk actions of background jobs that
+    // nobody answered are PARKED: the job waits in awaiting_approval and resumes only after the user
+    // approves that job; the grant is bound to that exact action and used once.
+    sql: `
+CREATE TABLE approvals (id TEXT PRIMARY KEY, tool TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL, action_key TEXT, job_id TEXT, created_at TEXT NOT NULL, resolved_at TEXT);
+CREATE INDEX approvals_status_idx ON approvals(status);
+CREATE INDEX approvals_key_idx ON approvals(action_key, status);
+CREATE INDEX approvals_job_idx ON approvals(job_id, status);
+`
   }
 ]
 

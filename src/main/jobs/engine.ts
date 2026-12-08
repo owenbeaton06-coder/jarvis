@@ -93,6 +93,8 @@ export class JobEngine {
   }
 
   start(intervalMs = 30_000): void {
+    // Only one JARVIS runs per profile: anything "running" under our name belongs to a previous process.
+    this.d.repos.jobs.expireOwner(this.d.owner, this.iso())
     this.recover()
     this.timer = setInterval(() => void this.tick(), intervalMs)
     void this.tick()

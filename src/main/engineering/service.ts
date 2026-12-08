@@ -3,8 +3,8 @@
 // merge, scaffold — each with a live timeline (stages, files read and written, real terminal output,
 // test results, review findings). Development happens only in JARVIS's own worktree and branch;
 // repository code runs only in the sandbox; merging into your branch needs your approval.
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
-import { dirname, join, normalize, relative, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { dirname, join, normalize, relative, resolve as resolvePath, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { MainEvent } from '@shared/types'
 import type { WorkflowTrigger } from '@shared/autonomy'
@@ -13,7 +13,7 @@ import { isTestFile } from '@shared/engineering/parse'
 import { ENG_AGENTS, type Bug, type CheckCommand, type EngEvent, type EngProject, type EngStage, type EngTask, type EngTaskKind, type FileNode, type RepoSummary } from '@shared/engineering/types'
 import { dependentsOf, link, listFiles, parseFile, relevantTests, summarize, type FileRecord } from './analyzer'
 import { BRANCH_PREFIX, commit, createWorktree, diff, git, isRepo, mergeInto, overlayWorkingChanges, removeWorktree, runSandboxed, slugify, type Worktree } from './workspace'
-import type { AutonomyService } from '../autonomy/service'
+import { ApprovalPending, type AutonomyService } from '../autonomy/service'
 
 export interface EngDeps {
   db: Database.Database
@@ -150,6 +150,76 @@ export class EngineeringService {
     } catch (e) {
       this.d.log('cannot watch repository', e)
     }
+  }
+
+  // ======================= recovery =======================
+
+  /**
+   * After a restart: settle tasks whose job can no longer run (they would otherwise show a spinner
+   * forever) and remove worktrees nothing refers to. Never merges, approves or deletes the user's work:
+   * a development branch that was ready for review, or can still be rolled back, is kept.
+   */
+  async recover(jobStatus: (jobId: string) => string | null): Promise<{ settled: number; removed: number }> {
+    const live = ['scheduled', 'queued', 'running', 'waiting_external', 'waiting_mac', 'awaiting_approval']
+    let settled = 0
+    const rows = this.d.db.prepare("SELECT id FROM eng_tasks WHERE stage NOT IN ('completed', 'failed', 'cancelled')").all() as { id: number }[]
+    for (const { id } of rows) {
+      const t = this.task(id)
+      if (!t) continue
+      const js = t.jobId ? jobStatus(t.jobId) : null
+      // A development result waiting for your review is finished work, not an interrupted task.
+      if (t.stage === 'awaiting-approval' && t.kind === 'develop') continue
+      if (js && live.includes(js)) continue
+      const merge = t.kind === 'merge'
+      this.update(id, { stage: 'failed', error: merge ? 'Interrupted: JARVIS stopped before the merge was approved. Nothing was merged; start the merge again when you are ready.' : 'Interrupted: JARVIS stopped while this task was running. Nothing was merged into your branch.', finished_at: this.now() })
+      this.ev(id, 'error', merge ? 'Interrupted before approval; nothing was merged.' : `Interrupted at stage “${t.stage}”; nothing was merged into your branch.${t.rollbackAvailable ? ' Its JARVIS branch is kept so you can inspect or discard it.' : ''}`)
+      settled++
+    }
+    const removed = await this.removeOrphanWorktrees()
+    if (settled || removed) this.changed()
+    return { settled, removed }
+  }
+
+  /** Delete JARVIS worktrees (in its own data folder) that no task needs any more. */
+  async removeOrphanWorktrees(): Promise<number> {
+    const base = join(this.d.dataDir, 'engineering', 'worktrees')
+    if (!existsSync(base)) return 0
+    const real = (p: string) => {
+      try {
+        return realpathSync(p)
+      } catch {
+        return resolvePath(p)
+      }
+    }
+    const keep = new Set(
+      (this.d.db.prepare("SELECT worktree FROM eng_tasks WHERE worktree IS NOT NULL AND (stage NOT IN ('completed', 'failed', 'cancelled') OR rollback_available = 1)").all() as { worktree: string }[]).map((r) => real(r.worktree))
+    )
+    // Which repository each worktree belongs to (and its branch), from git itself.
+    const owners = new Map<string, { root: string; branch: string | null }>()
+    for (const p of this.projects()) {
+      const out = await git(p.root, ['worktree', 'list', '--porcelain']).catch(() => '')
+      for (const block of out.split('\n\n')) {
+        const dir = block.match(/^worktree (.+)$/m)?.[1]
+        if (!dir) continue
+        owners.set(real(dir), { root: p.root, branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? null })
+      }
+    }
+    let removed = 0
+    for (const e of readdirSync(base)) {
+      const dir = real(join(base, e))
+      if (keep.has(dir) || !dir.startsWith(real(base))) continue
+      const o = owners.get(dir)
+      try {
+        if (o && o.branch?.startsWith(BRANCH_PREFIX)) await removeWorktree(o.root, { dir, branch: o.branch })
+        else if (o) await git(o.root, ['worktree', 'remove', '--force', dir])
+        else rmSync(dir, { recursive: true, force: true }) // not registered with any repository: only our folder
+        removed++
+      } catch (err) {
+        this.d.log(`could not remove orphaned worktree ${dir}`, err)
+      }
+    }
+    for (const p of this.projects()) await git(p.root, ['worktree', 'prune']).catch(() => undefined)
+    return removed
   }
 
   // ======================= knowledge graph =======================
@@ -376,7 +446,7 @@ export class EngineeringService {
   private aborts = new Map<number, AbortController>()
 
   /** The job-engine runner. */
-  async run(taskId: number, ctx: { signal: AbortSignal; note: (m: string) => void }): Promise<{ result: string; verified: boolean | null }> {
+  async run(taskId: number, ctx: { signal: AbortSignal; note: (m: string) => void }): Promise<{ result: string; verified: boolean | null; status?: 'awaiting_approval' }> {
     const t = this.task(taskId)
     if (!t) throw new Error(`Engineering task ${taskId} no longer exists.`)
     if (['completed', 'failed', 'cancelled'].includes(t.stage)) return { result: `Task #${taskId} already ${t.stage}.`, verified: true }
@@ -416,6 +486,13 @@ export class EngineeringService {
       this.ev(taskId, 'stage', final.stage === 'awaiting-approval' ? 'Ready for your review' : 'Completed')
       return { result, verified: final.tests ? final.tests.ok : null }
     } catch (e) {
+      // Nobody answered a high-risk approval: the task (and its job) wait for you; nothing was done.
+      if (e instanceof ApprovalPending) {
+        this.update(taskId, { stage: 'awaiting-approval', error: null })
+        this.ev(taskId, 'stage', `${e.message}. Approve it in the Task Center (Intelligence) when you are ready; nothing has been changed.`)
+        this.d.notify?.('Engineering: waiting for your approval', e.message.slice(0, 200), 'warn')
+        return { result: e.message, verified: null, status: 'awaiting_approval' }
+      }
       const cancelled = ac.signal.aborted
       const msg = cancelled ? 'Stopped.' : e instanceof Error ? e.message : String(e)
       this.update(taskId, { stage: cancelled ? 'cancelled' : 'failed', error: msg, finished_at: this.now() })
@@ -805,8 +882,11 @@ export class EngineeringService {
     const p = this.project(target.projectId)
     this.stage(t.id, 'awaiting-approval', `Asking you to approve merging ${target.branch}`, 'Deployment Preparation Agent')
     const msg = await this.d.autonomy.perform(
-      { module: 'engineering', action: { kind: 'merge', target: target.branch, files: target.filesChanged }, what: `Merge ${target.branch} into your current branch of ${p.name}`, why: target.objective.split('\n')[0], signal, consequences: `${target.filesChanged.length} file(s) change in your working copy${target.tests && !target.tests.ok ? '; tests were NOT all passing' : ''}.`, rollback: 'git reset --hard HEAD~1 (before other commits) or revert the merge commit' },
-      async () => ({ value: await mergeInto(p.root, target.branch!), files: target.filesChanged, tests: target.tests ? `${target.tests.passed} passed, ${target.tests.failed} failed` : null })
+      { module: 'engineering', action: { kind: 'merge', target: target.branch, files: target.filesChanged }, what: `Merge ${target.branch} into your current branch of ${p.name}`, why: target.objective.split('\n')[0], signal, jobId: t.jobId, consequences: `${target.filesChanged.length} file(s) change in your working copy${target.tests && !target.tests.ok ? '; tests were NOT all passing' : ''}.`, rollback: 'git reset --hard HEAD~1 (before other commits) or revert the merge commit' },
+      async () => {
+        this.stage(t.id, 'reporting', `Approved: merging ${target.branch}`, 'Deployment Preparation Agent')
+        return { value: await mergeInto(p.root, target.branch!), files: target.filesChanged, tests: target.tests ? `${target.tests.passed} passed, ${target.tests.failed} failed` : null }
+      }
     )
     this.update(target.id, { stage: 'completed', finished_at: this.now() })
     void this.analyze(p.id).catch(() => undefined)

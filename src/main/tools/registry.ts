@@ -151,32 +151,56 @@ export function toSpec(tool: Tool): ToolSpec {
   return { name: tool.name, description: tool.description, inputSchema: schema }
 }
 
-/** Pending approval prompts, resolved from the UI (click) or by voice ("yes"/"no"). */
+/** How an approval request ended. Only `approved` authorizes anything. */
+export type ApprovalOutcome = 'approved' | 'declined' | 'expired' | 'cancelled'
+/** How long a live approval prompt waits for an answer. */
+export const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
+
+type ApprovalDb = import('better-sqlite3').Database
+
+/**
+ * Pending approval prompts, resolved from the UI (click) or by voice ("yes"/"no"). With a database,
+ * every request and how it ended is recorded, so "expired unanswered" is never reported as "declined",
+ * and prompts that were open when JARVIS quit are marked interrupted (never approved) on the next start.
+ */
 export class ApprovalBroker {
-  private pending = new Map<string, { resolve: (ok: boolean) => void; request: ApprovalRequest; timer: NodeJS.Timeout }>()
-  constructor(private emit: (e: MainEvent) => void) {}
+  private pending = new Map<string, { resolve: (o: ApprovalOutcome) => void; request: ApprovalRequest; timer: NodeJS.Timeout }>()
+  constructor(
+    private emit: (e: MainEvent) => void,
+    private db?: ApprovalDb,
+    private timeoutMs = APPROVAL_TIMEOUT_MS
+  ) {
+    db?.prepare("UPDATE approvals SET status = 'interrupted', resolved_at = ? WHERE status = 'pending'").run(new Date().toISOString())
+  }
 
   request(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<boolean> {
+    return this.decide(tool, need, signal).then((o) => o === 'approved')
+  }
+
+  /** Ask the user; resolves with how it ended. */
+  decide(tool: string, need: ApprovalNeed, signal?: AbortSignal): Promise<ApprovalOutcome> {
     const id = randomUUID()
     const request: ApprovalRequest = { id, tool, title: need.title, detail: need.detail, danger: !!need.danger, why: need.why, setting: need.setting, reversible: need.reversible, level: need.level }
+    this.db?.prepare("INSERT INTO approvals (id, tool, request, status, created_at) VALUES (?, ?, ?, 'pending', ?)").run(id, tool, JSON.stringify(request), new Date().toISOString())
     return new Promise((resolve) => {
-      const done = (ok: boolean) => {
+      const done = (o: ApprovalOutcome) => {
         const p = this.pending.get(id)
         if (!p) return
         clearTimeout(p.timer)
         this.pending.delete(id)
+        this.db?.prepare('UPDATE approvals SET status = ?, resolved_at = ? WHERE id = ?').run(o, new Date().toISOString(), id)
         this.emit({ type: 'approval-resolved', id })
-        resolve(ok)
+        resolve(o)
       }
-      const timer = setTimeout(() => done(false), 5 * 60 * 1000)
+      const timer = setTimeout(() => done('expired'), this.timeoutMs)
       this.pending.set(id, { resolve: done, request, timer })
-      signal?.addEventListener('abort', () => done(false), { once: true })
+      signal?.addEventListener('abort', () => done('cancelled'), { once: true })
       this.emit({ type: 'approval-request', request })
     })
   }
 
   respond(id: string, approved: boolean): void {
-    this.pending.get(id)?.resolve(approved)
+    this.pending.get(id)?.resolve(approved ? 'approved' : 'declined')
   }
 
   /** Resolve the oldest pending approval (used for spoken yes/no). Returns false if none pending. */
@@ -286,11 +310,16 @@ export class ToolRegistry {
         repos.activity.finish(entry.id, 'error', msg)
         return { content: `Error: ${msg}`, isError: true, status: 'error' }
       }
-      const ok = await this.approvals.request(name, need, ctxExtra.signal)
-      if (!ok) {
-        repos.activity.finish(entry.id, 'denied', 'Declined by user', 'user')
+      const outcome = await this.approvals.decide(name, need, ctxExtra.signal)
+      if (outcome !== 'approved') {
+        const why = outcome === 'declined' ? 'Declined by user' : outcome === 'expired' ? 'Not answered within 5 minutes (not done)' : 'Cancelled before an answer (not done)'
+        repos.activity.finish(entry.id, 'denied', why, outcome === 'declined' ? 'user' : null)
         this.services.emit({ type: 'data-changed', entity: 'activity' })
-        return { content: 'The user declined this action. Do not retry it unless they ask again.', isError: false, status: 'denied' }
+        return {
+          content: outcome === 'declined' ? 'The user declined this action. Do not retry it unless they ask again.' : outcome === 'expired' ? 'Nobody answered the approval request within 5 minutes, so nothing was done. Tell the user it is waiting for them; do not retry on your own.' : 'The approval request was cancelled before an answer, so nothing was done.',
+          isError: false,
+          status: 'denied'
+        }
       }
       approvedBy = 'user'
     }

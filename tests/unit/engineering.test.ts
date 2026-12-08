@@ -207,10 +207,10 @@ describe('analyzer, worktrees and sandbox (real git)', () => {
   })
 })
 
-function engRig(o: { approve?: boolean; ai?: boolean } = {}) {
+function engRig(o: { approve?: boolean; ai?: boolean; decide?: () => Promise<'approved' | 'declined' | 'expired' | 'cancelled'> } = {}) {
   const db = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-engsvc-')), 'db.sqlite')).db.$raw
   const dataDir = realpathSync(mkdtempSync(join(tmpdir(), 'jarvis-engdata-')))
-  const autonomy = new AutonomyService({ db, approvals: { request: async () => o.approve ?? false }, emit: () => undefined, log: () => undefined })
+  const autonomy = new AutonomyService({ db, approvals: { request: async () => o.approve ?? false, ...(o.decide ? { decide: o.decide } : {}) }, emit: () => undefined, log: () => undefined })
   const queued: number[] = []
   let svc!: EngineeringService
   svc = new EngineeringService({
@@ -232,7 +232,7 @@ function engRig(o: { approve?: boolean; ai?: boolean } = {}) {
     }
   })
   const run = (id: number) => svc.run(id, { signal: new AbortController().signal, note: () => undefined })
-  return { svc, autonomy, run, queued, dataDir }
+  return { svc, autonomy, run, queued, dataDir, db }
 }
 
 describe('engineering service end to end', () => {
@@ -372,5 +372,57 @@ describe('AUDIT engineering', () => {
     expect(readFileSync(join(root, '.git/index')).equals(before.index)).toBe(true)
     expect(sh(root, 'rev-parse', 'HEAD')).toBe(before.head)
     expect(sh(root, 'branch', '--list')).toBe(before.branches) // the scratch branch was removed
+  })
+})
+
+describe('REPAIR approvals and recovery (engineering)', () => {
+  it('an unanswered merge parks the task; approving its job merges exactly once, later', async () => {
+    const root = fixtureRepo()
+    let answer: 'expired' | 'approved' = 'expired'
+    const r = engRig({ ai: true, decide: async () => answer })
+    const p = await r.svc.connect(root)
+    await r.run(r.svc.createTask(p.id, 'analyze', 'Analyse').id)
+    const dev = r.svc.createTask(p.id, 'develop', 'Fix add()')
+    await r.run(dev.id)
+    expect(r.svc.task(dev.id)!.stage).toBe('awaiting-approval')
+    const m = r.svc.createTask(p.id, 'merge', 'Merge', { taskRef: dev.id })
+    const out = await r.run(m.id)
+    expect(out.status).toBe('awaiting_approval')
+    expect(r.svc.task(m.id)!.stage).toBe('awaiting-approval')
+    expect(readFileSync(join(root, 'src/math.js'), 'utf8')).toMatch(/a - b/) // nothing merged
+    // The user approves the waiting job (jobs.approve → grantForJob), then the engine re-runs it.
+    answer = 'approved' // (not used: the grant applies without asking again)
+    expect(r.autonomy.grantForJob(r.svc.task(m.id)!.jobId!)).toBe(1)
+    const again = await r.run(m.id)
+    expect(again.status).toBeUndefined()
+    expect(r.svc.task(m.id)!.stage).toBe('completed') // was stuck in awaiting-approval before the repair
+    expect(readFileSync(join(root, 'src/math.js'), 'utf8')).toMatch(/a \+ b/)
+    expect(r.autonomy.audit().filter((a) => a.action === 'merge').map((a) => a.result)).toEqual(['done', 'awaiting-approval'])
+  })
+
+  it('after a restart: settles interrupted tasks, keeps work awaiting review, removes orphaned worktrees', async () => {
+    const root = fixtureRepo()
+    const r = engRig({ ai: true })
+    const p = await r.svc.connect(root)
+    await r.run(r.svc.createTask(p.id, 'analyze', 'Analyse').id)
+    const dev = r.svc.createTask(p.id, 'develop', 'Fix add()')
+    await r.run(dev.id) // awaiting review, with a worktree and branch
+    const devTask = r.svc.task(dev.id)!
+    // A test task that was mid-run when JARVIS quit (its scratch worktree left behind).
+    const t = r.svc.createTask(p.id, 'test', 'Run tests')
+    const orphan = await createWorktree(root, join(r.dataDir, 'engineering', 'worktrees', `check-${t.id}-1`), `jarvis/check-${t.id}-x`)
+    ;(r.svc as unknown as { update: (id: number, patch: Record<string, unknown>) => void }).update(t.id, { stage: 'testing' })
+    const stray = join(r.dataDir, 'engineering', 'worktrees', 'leftover')
+    mkdirSync(stray, { recursive: true })
+    const res = await r.svc.recover((jobId) => (jobId === t.jobId ? 'failed' : 'completed'))
+    expect(res).toEqual({ settled: 1, removed: 2 })
+    expect(r.svc.task(t.id)).toMatchObject({ stage: 'failed', error: expect.stringMatching(/Interrupted/) })
+    expect(r.svc.task(dev.id)!.stage).toBe('awaiting-approval') // finished work is kept
+    expect(existsSync(devTask.worktree!)).toBe(true)
+    expect(existsSync(orphan.dir)).toBe(false)
+    expect(existsSync(stray)).toBe(false)
+    expect(sh(root, 'branch', '--list', 'jarvis/check-*').trim()).toBe('')
+    expect(sh(root, 'branch', '--list', devTask.branch!)).toMatch(/jarvis\//)
+    expect(readFileSync(join(root, 'src/math.js'), 'utf8')).toMatch(/a - b/) // nothing merged by recovery
   })
 })

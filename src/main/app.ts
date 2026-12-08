@@ -492,7 +492,8 @@ export class JarvisApp {
         importImage: (id, png, name) => this.studio.importBytes(id, png, name, 'footage', { generated: true })
       }
     })
-    const approvals = new ApprovalBroker(emit)
+    // Durable: every request and how it ended is recorded; prompts open at quit are marked interrupted.
+    const approvals = new ApprovalBroker(emit, this.repos.db.$raw)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const app = this
     this.registry = new ToolRegistry(
@@ -935,6 +936,12 @@ export class JarvisApp {
     this.jobs.ensure('system:archive-scan', { kind: 'system', title: 'Archive indexing', objective: 'Imports new media from the folders you set to auto-import, and finishes thumbnails and on-device analysis.', recur: 'every:1h', payload: { task: 'archive.scan' }, priority: 5 }, true)
     this.jobs.ensure('system:finance-snapshot', { kind: 'system', title: 'Net worth snapshot', objective: 'Records today’s net worth for the history chart.', recur: 'daily@23:50', payload: { task: 'finance.snapshot' }, priority: 4 }, true)
     this.jobs.start()
+    // After the engine has recovered its jobs: settle engineering tasks that can no longer run and
+    // clean up worktrees nothing needs (never merges or approves anything).
+    void this.engineering
+      .recover((id) => this.repos.jobs.get(id)?.status ?? null)
+      .then((r) => (r.settled || r.removed) && this.log(`engineering recovery: ${r.settled} interrupted task(s) settled, ${r.removed} orphaned worktree(s) removed`))
+      .catch((e) => this.log('engineering recovery failed', e))
   }
 
   private docWatchers: import('node:fs').FSWatcher[] = []
@@ -3012,8 +3019,15 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
-      'jobs.approve': (id) => this.jobs.approve(id),
-      'jobs.cancel': (id) => this.jobs.cancel(id),
+      'jobs.approve': (id) => {
+        // Approving a parked job grants the one high-risk action it is waiting on (used once).
+        this.autonomy.grantForJob(id)
+        return this.jobs.approve(id)
+      },
+      'jobs.cancel': (id) => {
+        this.autonomy.declineForJob(id)
+        return this.jobs.cancel(id)
+      },
       'jobs.runNow': (id) => this.jobs.runNow(id),
       'visual.session': () => this.visual.session,
       'visual.create': (spec) => this.visual.create(spec),

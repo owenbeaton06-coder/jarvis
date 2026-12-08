@@ -47,6 +47,18 @@ describe('AUDIT job engine', () => {
     expect(restarted).toBe(1)
   })
 
+  it('at startup, jobs left running by the previous process are recovered immediately (no lease wait)', async () => {
+    const t = engine({ engineering: () => never() })
+    const j = t.e.create({ kind: 'engineering', title: 'Long task', maxAttempts: 1 })
+    await t.settle()
+    t.e.stop()
+    const e2 = new JobEngine({ repos: t.h.repos, owner: 'test', runsTargets: ['mac', 'any', 'cloud'], runners: {}, autonomy: () => ({ level: 3, paused: false, dailyAgentRuns: 20, concurrency: 2 }), log: () => undefined, changed: () => undefined, now: () => new Date(2026, 11, 4, 10, 0) })
+    e2.start(60_000)
+    e2.stop()
+    // maxAttempts 1: it is failed (not silently re-run), so an engineering task is never duplicated.
+    expect(t.h.repos.jobs.get(j.id)!).toMatchObject({ status: 'failed', lastError: 'Interrupted too many times' })
+  })
+
   it('keeps a live job leased while it runs (heartbeat), so another tick never steals it', async () => {
     let starts = 0
     let release!: () => void
@@ -204,14 +216,14 @@ describe('AUDIT chat turn supersession', () => {
 
 import { vi } from 'vitest'
 import { ApprovalBroker } from '../../src/main/tools/registry'
-import { AutonomyService } from '../../src/main/autonomy/service'
+import { ActionDeclined, ActionNotApproved, ApprovalPending, AutonomyService } from '../../src/main/autonomy/service'
 import { createRepos } from '../../src/main/db'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 describe('AUDIT approvals', () => {
-  it.fails('an approval nobody answered is not recorded as “declined by you”', async () => {
+  it('an approval nobody answered is not recorded as “declined by you”', async () => {
     vi.useFakeTimers()
     try {
       const db = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-audit-')), 'db.sqlite')).db.$raw
@@ -221,9 +233,70 @@ describe('AUDIT approvals', () => {
       await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000) // the user is away; nobody answers
       const msg = await p
       expect(msg).not.toMatch(/You declined/)
-      expect(a.audit()[0].result).not.toBe('declined')
+      expect(a.audit()[0].result).toBe('expired')
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  const rig = (timeoutMs = 30) => {
+    const db = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-audit-')), 'db.sqlite')).db.$raw
+    const answers: ('yes' | 'no' | 'silent')[] = []
+    const asked: string[] = []
+    const broker = new ApprovalBroker((e) => {
+      if (e.type !== 'approval-request') return
+      asked.push(e.request.title)
+      const a = answers.shift() ?? 'silent'
+      if (a !== 'silent') setTimeout(() => broker.respond(e.request.id, a === 'yes'), 1)
+    }, db, timeoutMs)
+    const auto = new AutonomyService({ db, approvals: broker, emit: () => undefined, log: () => undefined })
+    return { db, broker, auto, answers, asked }
+  }
+  const merge = { module: 'engineering' as const, action: { kind: 'merge' as const, target: 'jarvis/x', external: false }, what: 'Merge jarvis/x into main', why: 'test', rollback: 'git revert' }
+
+  it('records every request and how it ended, and marks prompts open at a restart as interrupted (never approved)', async () => {
+    const t = rig(50)
+    t.answers.push('yes', 'no')
+    expect(await t.broker.request('shell_run', { title: 'a', detail: 'a' })).toBe(true)
+    expect(await t.broker.decide('shell_run', { title: 'b', detail: 'b' })).toBe('declined')
+    expect(await t.broker.decide('shell_run', { title: 'c', detail: 'c' })).toBe('expired')
+    const ac = new AbortController()
+    const p = t.broker.decide('shell_run', { title: 'd', detail: 'd' }, ac.signal)
+    ac.abort()
+    expect(await p).toBe('cancelled')
+    void t.broker.decide('shell_run', { title: 'e', detail: 'e' }) // still open when JARVIS "quits"
+    const rows = () => (t.db.prepare('SELECT status FROM approvals ORDER BY created_at, rowid').all() as { status: string }[]).map((r) => r.status)
+    expect(rows()).toEqual(['approved', 'declined', 'expired', 'cancelled', 'pending'])
+    new ApprovalBroker(() => undefined, t.db) // next start
+    expect(rows()).toEqual(['approved', 'declined', 'expired', 'cancelled', 'interrupted'])
+  })
+
+  it('parks a background job’s unanswered HIGH-risk action; approving that job runs exactly that action once', async () => {
+    const t = rig()
+    let runs = 0
+    const go = () => t.auto.perform({ ...merge, jobId: 'job-1' }, async () => (runs++, { value: 'merged' }))
+    await expect(go()).rejects.toBeInstanceOf(ApprovalPending)
+    expect(runs).toBe(0)
+    expect(t.auto.audit()[0].result).toBe('awaiting-approval')
+    // Another job (or another action) cannot use this job's approval.
+    expect(t.auto.grantForJob('job-2')).toBe(0)
+    expect(t.auto.grantForJob('job-1')).toBe(1)
+    const asked = t.asked.length
+    await expect(t.auto.perform({ ...merge, what: 'Merge jarvis/OTHER into main', jobId: 'job-1' }, async () => ({ value: 'x' }))).rejects.toBeInstanceOf(ApprovalPending) // different action: asks (and parks) anew
+    expect(t.asked.length).toBe(asked + 1)
+    expect(await go()).toBe('merged') // the approved action: runs without asking again
+    expect(runs).toBe(1)
+    expect(t.asked.length).toBe(asked + 1)
+    await expect(go()).rejects.toBeInstanceOf(ApprovalPending) // the grant was used once
+    expect(runs).toBe(1)
+  })
+
+  it('never parks a CRITICAL action and never parks without a job: unanswered means not done', async () => {
+    const t = rig()
+    await expect(t.auto.perform({ ...merge, action: { kind: 'destructive-db', target: '/x', external: false }, jobId: 'job-1' }, async () => ({ value: 1 }))).rejects.toBeInstanceOf(ActionNotApproved)
+    await expect(t.auto.perform(merge, async () => ({ value: 1 }))).rejects.toBeInstanceOf(ActionNotApproved)
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE status IN ('awaiting','granted')").get()).toEqual({ n: 0 })
+    t.answers.push('no')
+    await expect(t.auto.perform({ ...merge, jobId: 'job-9' }, async () => ({ value: 1 }))).rejects.toBeInstanceOf(ActionDeclined)
   })
 })

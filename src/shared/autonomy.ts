@@ -112,7 +112,8 @@ export interface AuditEntry {
   target: string | null
   files: string[]
   tests: string | null
-  result: 'done' | 'failed' | 'declined' | 'blocked' | 'running'
+  /** declined = the user said no; expired = nobody answered in time; awaiting-approval = a background job is parked until the user approves it. */
+  result: 'done' | 'failed' | 'declined' | 'blocked' | 'running' | 'expired' | 'cancelled' | 'awaiting-approval'
   detail: string
   rollback: string | null
 }

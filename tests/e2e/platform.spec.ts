@@ -128,7 +128,8 @@ test('Mac sync is enforced by plan on the server: Free is refused, the comped ac
 test('the Mac app signs in to the same account and receives everything', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'jarvis-platform-mac-'))
   mac = await electron.launch({ args: [join(root, 'out/main/index.js')], env: cleanEnv({ JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_SERVER_URL: SITE }) })
-  macPage = await mac.firstWindow()
+  for (let i = 0; i < 120 && !mac.windows().some((w) => !/#(orb|command)\b/.test(w.url()) && w.url() !== 'about:blank'); i++) await new Promise((r) => setTimeout(r, 250))
+  macPage = mac.windows().find((w) => !/#(orb|command)\b/.test(w.url()) && w.url() !== 'about:blank') ?? (await mac.firstWindow())
   await macPage.waitForSelector('text=J.A.R.V.I.S.')
   // The Mac opens on the sign-in screen, and the main process refuses everything else until then.
   await expect(macPage.getByText('Sign in to your JARVIS account to continue.')).toBeVisible()
@@ -145,7 +146,7 @@ test('the Mac app signs in to the same account and receives everything', async (
   await macCall('notes.add', { title: 'Written on the Mac', body: 'mac note' })
   if (await macPage.getByText('System config').isVisible()) await macPage.keyboard.press('Escape')
   await macPage.getByRole('button', { name: 'Settings (⌘,)' }).click()
-  await macPage.getByRole('button', { name: 'Account' }).first().click()
+  await macPage.locator('nav', { hasText: 'System config' }).getByRole('button', { name: 'Account', exact: true }).click()
   await expect(macPage.getByText('Synced', { exact: true })).toBeVisible({ timeout: 20000 })
   await expect.poll(async () => ((await macCall('tasks.list', 'open')) as { title: string }[]).map((t) => t.title), { timeout: 15000 }).toContain('Write the launch post')
   const projects = (await macCall('projects.list')) as { name: string; openTasks: number }[]

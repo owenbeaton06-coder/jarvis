@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree, Target, Telescope, Wrench } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Newspaper } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
-import { openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
+import { load, openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { TRANSPARENCY_LEVELS } from '@shared/appearance'
 import { providerChip, serviceChip } from '../lib/status'
@@ -93,6 +93,7 @@ export function TopBar() {
           <BatIcon size={14} /> {b ? `${b.percent}%` : 'AC'}
         </button>
         <span className="data mx-1.5 shrink-0 text-[16px] text-ink/90">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
+        <IconChip icon={<Newspaper size={15} />} tone="off" title="Daily briefing: weather, calendar, tasks, reminders and news" onClick={() => void load.briefing()} />
         <IconChip icon={<Target size={15} />} tone="off" title="Performance Intelligence: goals, habits, time" onClick={() => useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false })} />
         <IconChip icon={<Telescope size={15} />} tone="off" title="Scientific Intelligence: Planet Discovery" onClick={() => useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false })} />
         <IconChip icon={<FolderTree size={15} />} tone="off" title="Document Centre: organize your files" onClick={() => useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false })} />

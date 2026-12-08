@@ -3,6 +3,24 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+/** The main window (the floating companion orb opens first and is not it). */
+async function mainWindow(a: ElectronApplication): Promise<Page> {
+  for (let i = 0; i < 120; i++) {
+    const w = a.windows().find((p) => !/#(orb|command)\b/.test(p.url()) && p.url() !== 'about:blank')
+    if (w) return w
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  throw new Error('The main JARVIS window never opened')
+}
+/** The home deck: main sections are tabs; Notes, Memory, Alerts and Activity live under "More sections". */
+async function openSection(p: Page, name: 'Tasks' | 'Notes' | 'Memory' | 'Activity') {
+  if (name === 'Tasks') return p.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  await p.getByRole('button', { name: 'More sections' }).click()
+  await p.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click()
+}
+/** The AI status chip in the top bar (its accessible name is the provider status message). */
+const aiChip = (p: Page, name: RegExp) => p.locator('header').getByRole('button', { name })
+
 let app: ElectronApplication
 let page: Page
 const dataDir = mkdtempSync(join(tmpdir(), 'jarvis-e2e-'))
@@ -17,7 +35,7 @@ const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (
 
 test.beforeAll(async () => {
   app = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
-  page = await app.firstWindow()
+  page = await mainWindow(app)
   await page.setViewportSize({ width: 1520, height: 940 })
   await page.waitForSelector('text=J.A.R.V.I.S.')
 })
@@ -33,7 +51,7 @@ test('boots, opens AI Providers when unconfigured, and every indicator agrees th
   await expect(page.getByText('System config')).toBeVisible()
   await expect(page.getByText('AI Providers').first()).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: /AI not connected/i })).toBeVisible()
+  await expect(aiChip(page, /No GroqCloud API key is configured/)).toBeVisible()
   await expect(page.getByText('AI provider not connected')).toBeVisible()
   const st = await call('provider.status')
   expect(st.state).toBe('unconfigured')
@@ -46,8 +64,10 @@ test('sending without a provider shows ONE persistent banner, never repeated err
     await input.press('Enter')
   }
   await page.waitForTimeout(500)
-  await expect(page.getByText('AI provider not connected')).toHaveCount(1)
-  await expect(page.locator('text=/No GroqCloud API key/')).toHaveCount(1)
+  // One banner in the chat, never one error bubble per attempt.
+  const chat = page.locator('section.surface-conversation')
+  await expect(chat.getByText('AI provider not connected')).toHaveCount(1)
+  await expect(chat.locator('text=/No GroqCloud API key/')).toHaveCount(1)
   expect((await call('memory.stats')).messages).toBe(0) // nothing persisted
   await expect(input).toHaveValue('Hello?') // the unsent text is restored
   await input.fill('')
@@ -59,7 +79,7 @@ test('a stored key never reaches the renderer; a rejected Groq key turns the sta
   expect(JSON.stringify(status)).not.toContain('TESTKEY')
   expect(status.find((s: any) => s.name === 'groq')).toMatchObject({ configured: true, hint: '0000' })
   await expect(call('nonexistent.method')).rejects.toThrow()
-  await expect(page.getByRole('button', { name: /AI error/i })).toBeVisible({ timeout: 20000 })
+  await expect(aiChip(page, /rejected/i)).toBeVisible({ timeout: 20000 })
   const st = await call('provider.status')
   expect(st.state).toBe('error')
   expect(st.message).toMatch(/rejected/)
@@ -68,7 +88,7 @@ test('a stored key never reaches the renderer; a rejected Groq key turns the sta
   expect(svc.state).toBe('error')
   expect(svc.fallback).toBe('On-device Whisper')
   await call('secrets.clear', 'groq')
-  await expect(page.getByRole('button', { name: /AI not connected/i })).toBeVisible()
+  await expect(aiChip(page, /No GroqCloud API key is configured/)).toBeVisible()
 })
 
 test('modes switch layouts', async () => {
@@ -85,7 +105,7 @@ test('modes switch layouts', async () => {
 })
 
 test('tasks: add to a list, search, complete', async () => {
-  await page.getByRole('button', { name: /^Tasks/ }).click()
+  await openSection(page, 'Tasks')
   await page.getByPlaceholder(/New task/).fill('Recalibrate the repulsors')
   await page.getByTitle('List / project').fill('Workshop')
   await page.getByPlaceholder(/New task/).press('Enter')
@@ -101,19 +121,19 @@ test('tasks: add to a list, search, complete', async () => {
 })
 
 test('notes: create in a category, filter, preview', async () => {
-  await page.getByRole('button', { name: /^Notes/ }).click()
+  await openSection(page, 'Notes')
   await page.getByTitle('New note').click()
   await page.getByPlaceholder('Title').fill('Mark VII flight log')
   await page.getByPlaceholder('Category').fill('Workshop')
   await page.getByPlaceholder('Markdown…').fill('# Results\nIcing resolved at **45,000 ft**.')
-  await page.getByTitle('Save').click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Mark VII flight log')).toBeVisible()
   await page.getByText('Mark VII flight log').click()
   await expect(page.getByText('45,000 ft')).toBeVisible()
 })
 
 test('memory: add with a category, filter, edit and delete', async () => {
-  await page.getByRole('button', { name: /^Memory/ }).click()
+  await openSection(page, 'Memory')
   const add = page.getByPlaceholder('Add a memory or preference…')
   await add.fill('User prefers flat whites')
   await add.press('Enter')
@@ -131,7 +151,7 @@ test('memory: add with a category, filter, edit and delete', async () => {
 })
 
 test('memory: temporary items, semantic search, importance and the review queue', async () => {
-  await page.getByRole('button', { name: /^Memory/ }).click()
+  await openSection(page, 'Memory')
   await page.getByRole('button', { name: 'All', exact: true }).first().click()
   const add = page.getByPlaceholder('Add a memory or preference…')
   await page.getByLabel('today only').check()
@@ -159,12 +179,12 @@ test('memory: temporary items, semantic search, importance and the review queue'
 })
 
 test('activity: audit trail records manual actions with filters', async () => {
-  await page.getByRole('button', { name: /^Activity/ }).click()
+  await openSection(page, 'Activity')
   await expect(page.getByRole('button', { name: /^All \(/ })).toBeVisible()
 })
 
 test('briefing panel shows real sections and marks missing integrations unavailable', async () => {
-  await page.getByRole('button', { name: /^Briefing$/ }).click()
+  await page.locator('header').getByRole('button', { name: /^Daily briefing/ }).click()
   await expect(page.getByText('Daily briefing')).toBeVisible()
   await expect(page.getByText(/Unavailable — No location set/)).toBeVisible({ timeout: 20000 })
   await expect(page.getByText(/Apple Calendar|Calendar access/).first()).toBeVisible()
@@ -257,7 +277,7 @@ test.describe('upgrade migration', () => {
       const dir = mkdtempSync(join(tmpdir(), 'jarvis-mig-'))
       // First run: create an old-style profile (Anthropic + macOS voice + on-device STT).
       let a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
-      let p = await a.firstWindow()
+      let p = await mainWindow(a)
       await p.waitForSelector('text=J.A.R.V.I.S.')
       await p.evaluate(async (k) => {
         const j = (window as any).jarvis
@@ -273,7 +293,7 @@ test.describe('upgrade migration', () => {
       db.prepare("DELETE FROM settings WHERE key = 'migration.groq-fish'").run()
       db.close()
       a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
-      p = await a.firstWindow()
+      p = await mainWindow(a)
       await p.waitForSelector('text=J.A.R.V.I.S.')
       const s = await p.evaluate(() => (window as any).jarvis.call('settings.get'))
       expect(s.provider).toBe(withKey ? 'anthropic' : 'groq')
@@ -288,14 +308,14 @@ test.describe('gmail', () => {
   test('mail panel and Google settings are honest about connection state', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'jarvis-gmail-'))
     const a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
-    const p = await a.firstWindow()
+    const p = await mainWindow(a)
     await p.setViewportSize({ width: 1520, height: 940 })
     await p.waitForSelector('text=J.A.R.V.I.S.')
     if (await p.getByText('System config').isVisible()) await p.keyboard.press('Escape')
-    // Not configured: chip + panel say so, nothing is fabricated.
-    await p.locator('button[title*="Gmail"], button[title*="Google"]').first().click()
-    await expect(p.getByText('Connect Gmail')).toBeVisible()
-    await p.getByRole('button', { name: 'Open Google settings' }).click()
+    // Not configured: no mail chip claims unread mail, and Settings says so; nothing is fabricated.
+    await expect(p.locator('header button[title*="unread email"]')).toHaveCount(0)
+    await p.locator('button[title^="Settings"]').click()
+    await p.locator('nav', { hasText: 'System config' }).getByRole('button', { name: 'System', exact: true }).click()
     await expect(p.getByText(/Gmail · unconfigured/)).toBeVisible()
     await expect(p.getByText(/Google Calendar · unconfigured/)).toBeVisible()
     // The buttons always respond: without a client they explain exactly what to do.

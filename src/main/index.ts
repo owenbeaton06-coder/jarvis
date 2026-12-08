@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, protocol, session, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { RPC_METHODS, type RpcMethod } from '@shared/api'
+import { RPC_METHODS, TEST_ONLY_RPC, type RpcMethod } from '@shared/api'
 import type { MainEvent } from '@shared/types'
 import { JarvisApp, resolvePaths } from './app'
 import { Companion } from './desktop/companion'
@@ -479,9 +479,15 @@ app.whenReady().then(async () => {
   trace(`core constructed in ${Date.now() - tApp} ms`)
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
   const allowed = new Set<string>(RPC_METHODS)
+  // Test-only methods exist only in isolated test profiles; a normal JARVIS refuses them outright.
+  if (!process.env.JARVIS_USER_DATA) for (const m of TEST_ONLY_RPC) allowed.delete(m)
+  const trusted = (sender: Electron.WebContents) => (companion?.windows.some((w) => w.webContents === sender) ?? false) || checkWindows.has(sender) || (!!win && sender === win.webContents)
+  // A file the user dropped or picked (the preload derives its path from the real File object).
+  ipcMain.on('grant-file', (event, path: unknown) => {
+    event.returnValue = trusted(event.sender) && !jarvis?.locked ? !!jarvis?.grantDropped(path) : false
+  })
   ipcMain.handle('rpc', async (event, method: string, args: unknown[]) => {
-    const fromCompanion = companion?.windows.some((w) => w.webContents === event.sender) ?? false
-    if (!fromCompanion && !checkWindows.has(event.sender) && (!win || event.sender !== win.webContents)) throw new Error('Unauthorized sender')
+    if (!trusted(event.sender)) throw new Error('Unauthorized sender')
     if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
     const a = Array.isArray(args) ? args : []
     // Signed out: only signing in works (enforced here, not just hidden behind the login screen).

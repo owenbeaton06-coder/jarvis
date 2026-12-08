@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** The main window (the floating companion orb opens first and is not it). */
@@ -190,6 +190,24 @@ test('briefing panel shows real sections and marks missing integrations unavaila
   await expect(page.getByText(/Apple Calendar|Calendar access/).first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText('Daily briefing')).toBeHidden()
+})
+
+test('security: files attached through the picker are accepted; paths the page makes up are refused', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'jarvis-attach-'))
+  const file = join(dir, 'brief.txt')
+  writeFileSync(file, 'Quarterly brief: revenue up.')
+  // The real paperclip picker (a disk-backed File): the preload registers it, so JARVIS may read it.
+  await page.locator('section.surface-conversation input[type="file"]').setInputFiles(file)
+  await expect(page.locator('section.surface-conversation').getByText('brief.txt')).toBeVisible()
+  // A page that invents a path gets nothing: neither as a chat attachment nor as an Archive import.
+  await expect(call('chat.send', 'read this', { attachments: [{ kind: 'document', name: 'id', path: join(homedir(), '.ssh', 'id_ed25519') }] })).rejects.toThrow(/dropping it on JARVIS or with the paperclip/)
+  const imported = (await call('archive.import', ['/etc/hosts'])) as { added?: number; ids?: number[] }
+  expect(JSON.stringify(imported)).not.toMatch(/hosts/)
+  // The picked file itself is accepted (the send then stops only because no AI provider is set up).
+  const r = (await call('chat.send', 'read this', { attachments: [{ kind: 'document', name: 'brief.txt', path: file }] })) as { blocked?: string }
+  expect(r.blocked).toMatch(/GroqCloud/)
+  await expect(call('app.grantPath' as never, '/etc')).rejects.toThrow(/Unknown method/)
 })
 
 test('settings: permissions grouped by capability; always-ask tools cannot be allowed', async () => {

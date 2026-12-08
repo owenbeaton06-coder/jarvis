@@ -22,6 +22,11 @@ export interface SpeechSink {
 
 export interface OrchestratorDeps {
   repos: Repos
+  /**
+   * Recall the user's personal memories into each turn (default true). Off for agents that handle
+   * untrusted content (the web operator, the engineering developer): they get only their task.
+   */
+  recall?: boolean
   registry: ToolRegistry
   provider: () => LLMProvider // throws ProviderError('config') when not configured
   settings: () => Settings
@@ -171,12 +176,13 @@ export class Orchestrator {
     const settings = this.d.settings()
     // Volatile context goes in the user turn (kept verbatim) so the system prompt stays a stable prefix.
     let memories: string[] = []
-    try {
-      memories = text ? await this.memory.contextFor(text, conversationId) : []
-    } catch (e) {
-      this.d.log?.('memory recall failed', e)
-      memories = repos.memories.search(text, 6).map((m) => m.content)
-    }
+    if (this.d.recall !== false)
+      try {
+        memories = text ? await this.memory.contextFor(text, conversationId) : []
+      } catch (e) {
+        this.d.log?.('memory recall failed', e)
+        memories = repos.memories.search(text, 6).map((m) => m.content)
+      }
     const tz = settings.location?.timezone ?? this.d.timezone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice, surface: this.d.surface, desktop: this.d.desktop?.() ?? null })
     const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]

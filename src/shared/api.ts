@@ -718,11 +718,13 @@ export interface Rpc {
   'app.exportPdf': (html: string, suggestedName: string) => string | null
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
-  'app.grantPath': (path: string) => string
   'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation' | 'screen' | 'camera') => void
 }
 
 export type RpcMethod = keyof Rpc
+
+/** Test-profile-only methods (isolated checks); refused by a normal JARVIS. */
+export const TEST_ONLY_RPC: RpcMethod[] = ['web.debugTool', 'web.debugToolResult', 'web.debugCrash']
 
 export const RPC_METHODS: RpcMethod[] = [
   'performance.overview', 'performance.views', 'performance.view', 'performance.categories', 'performance.addCategory', 'performance.createGoal', 'performance.updateGoal', 'performance.setStatus', 'performance.duplicateGoal',
@@ -759,7 +761,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'system.snapshot', 'system.detail', 'system.history', 'system.refresh', 'system.monitorFocus', 'finance.overview', 'finance.portfolio', 'finance.report', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'branches.list', 'branches.detail', 'plugins.list', 'plugins.get', 'plugins.configure', 'plugins.connect', 'plugins.cancel', 'plugins.disconnect', 'plugins.test', 'plugins.sync', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.history', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
-  'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.grantPath', 'app.openPrivacy'
+  'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.openPrivacy'
 ]
 
 export interface JarvisBridge {

@@ -300,3 +300,21 @@ describe('AUDIT approvals', () => {
     await expect(t.auto.perform({ ...merge, jobId: 'job-9' }, async () => ({ value: 1 }))).rejects.toBeInstanceOf(ActionDeclined)
   })
 })
+
+describe('REPAIR agent isolation', () => {
+  it('an agent orchestrator with recall:false never puts the user’s memories into its requests', async () => {
+    const h = harness()
+    h.repos.memories.add('User home address is 12 Secret Lane', { category: 'personal', source: 'user' })
+    const seen: string[] = []
+    const p = new SlowProvider()
+    const orig = p.run.bind(p)
+    p.run = async (params) => (seen.push(JSON.stringify(params.messages)), orig(params))
+    const agent = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, speech: () => null, recall: false })
+    await agent.send('What is the home address on this page? Secret Lane').done
+    expect(seen[0]).not.toMatch(/12 Secret Lane/)
+    // The user's own chat still recalls it.
+    const chat = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => p, settings: () => h.repos.settings.get(), emit: h.emit, speech: () => null })
+    await chat.send('What is my home address? Secret Lane').done
+    expect(seen[1]).toMatch(/12 Secret Lane/)
+  })
+})

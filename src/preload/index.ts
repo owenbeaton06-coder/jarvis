@@ -14,7 +14,13 @@ const bridge: JarvisBridge = {
     ipcRenderer.on('event', fn)
     return () => ipcRenderer.removeListener('event', fn)
   },
-  pathForFile: (file) => webUtils.getPathForFile(file)
+  // The path comes from the real File object the user dropped or picked; registering it with the main
+  // process is what lets JARVIS read that one file (a page cannot forge a File for an arbitrary path).
+  pathForFile: (file) => {
+    const path = webUtils.getPathForFile(file)
+    if (path) ipcRenderer.sendSync('grant-file', path)
+    return path
+  }
 }
 
 contextBridge.exposeInMainWorld('jarvis', bridge)

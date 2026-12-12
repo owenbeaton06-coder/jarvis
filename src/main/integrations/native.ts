@@ -49,6 +49,18 @@ export class NativeBridge {
   mediaAnalyze(items: { path: string; kind: 'photo' | 'video'; ocr: boolean }[]): Promise<{ items: import('../archive/service').Analysis[] }> {
     return this.call('media-analyze', { items }, 90000 + items.length * 30000)
   }
+  /** Video watching: frames at the given times (JPEG, with on-device text recognition). */
+  videoFrames(path: string, times: number[], outDir: string, max = 768): Promise<{ duration: number; frames: { t: number; actual: number; path: string; text?: string }[]; error?: string }> {
+    return this.call('video-frames', { path, times, outDir, max, ocr: true }, 60000 + times.length * 8000)
+  }
+  /** Video watching: a scene-change scan (difference between thumbnails every `step` seconds). */
+  videoScan(path: string, step: number): Promise<{ duration: number; samples: { t: number; diff: number }[]; error?: string }> {
+    return this.call('video-scan', { path, step }, 15 * 60000)
+  }
+  /** Video watching: 16 kHz mono WAV of the audio (optionally a range) for speech-to-text. */
+  audioWav(path: string, out: string, start?: number, end?: number): Promise<{ path: string; seconds: number; error?: string }> {
+    return this.call('audio-wav', { path, out, ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) }, 10 * 60000)
+  }
   /** On-device face outline landmarks and head pose (Apple Vision) for styling; nothing is stored. */
   faceLandmarks(path: string): Promise<{ width: number; height: number; brightness: number; faces: { box: [number, number, number, number]; roll: number; yaw: number; pitch: number; quality: number | null; contour: [number, number][]; leftBrow: [number, number][]; rightBrow: [number, number][] }[] }> {
     return this.call('face-landmarks', { path }, 30000)

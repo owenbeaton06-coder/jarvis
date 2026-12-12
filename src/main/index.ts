@@ -171,6 +171,18 @@ app.on('second-instance', (_e, argv) => {
   const ask = argv.find((a) => a.startsWith('--ask='))?.slice('--ask='.length).trim()
   // `--ask-extract=<question>`: same, then runs memory extraction on the turn and reports what was learned.
   const askExtract = argv.find((a) => a.startsWith('--ask-extract='))?.slice('--ask-extract='.length).trim()
+  // `--learn=<text|path|URL>`: something shared through Claude Code becomes JARVIS's knowledge (learn.json).
+  const learn = argv.find((a) => a.startsWith('--learn='))?.slice('--learn='.length).trim()
+  if (learn) {
+    void jarvis?.learnToFile(learn).then((f) => console.log(`[jarvis] learn result written to ${f}`))
+    return
+  }
+  // `--watch=<URL or path>[|question]`: watch a video in the running app (watch.json).
+  const watch = argv.find((a) => a.startsWith('--watch='))?.slice('--watch='.length).trim()
+  if (watch) {
+    void jarvis?.watchToFile(watch).then((f) => console.log(`[jarvis] watch result written to ${f}`))
+    return
+  }
   if (ask || askExtract) {
     void jarvis?.askToFile((ask || askExtract)!, { extract: !!askExtract }).then((f) => console.log(`[jarvis] ask result written to ${f}`))
     return

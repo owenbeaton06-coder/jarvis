@@ -116,8 +116,115 @@ private func analyze(_ cg: CGImage, ocr: Bool) -> [String: Any] {
     return out
 }
 
+// ---------------------------------------------------------------- video watching
+// Frames at requested times (with on-device text recognition), a cheap scene scan, and 16 kHz mono
+// WAV audio for transcription — all with AVFoundation, so no ffmpeg is needed.
+
+private func videoFrames(_ args: [String: Any]) -> [String: Any] {
+    guard let path = args["path"] as? String, let outDir = args["outDir"] as? String else { return ["error": "path and outDir are required"] }
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    let dur = CMTimeGetSeconds(asset.duration)
+    guard dur.isFinite, dur > 0, !asset.tracks(withMediaType: .video).isEmpty else { return ["error": "No readable video track (unsupported format or damaged file)"] }
+    let maxSide = (args["max"] as? Int) ?? 768
+    let ocr = (args["ocr"] as? Bool) ?? true
+    let times = ((args["times"] as? [Any]) ?? []).compactMap { ($0 as? Double) ?? ($0 as? Int).map(Double.init) }
+    try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+    let gen = AVAssetImageGenerator(asset: asset)
+    gen.appliesPreferredTrackTransform = true
+    gen.maximumSize = CGSize(width: maxSide, height: maxSide)
+    gen.requestedTimeToleranceBefore = CMTime(seconds: 0.3, preferredTimescale: 600)
+    gen.requestedTimeToleranceAfter = CMTime(seconds: 0.3, preferredTimescale: 600)
+    var frames: [[String: Any]] = []
+    for t in times where t >= 0 && t <= dur {
+        var actual = CMTime.zero
+        guard let img = try? gen.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: &actual) else { continue }
+        let file = (outDir as NSString).appendingPathComponent(String(format: "frame-%07.1f.jpg", t))
+        guard writeJPEG(img, to: file, quality: 0.8) else { continue }
+        var f: [String: Any] = ["t": t, "actual": CMTimeGetSeconds(actual), "path": file, "width": img.width, "height": img.height]
+        if ocr {
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.usesLanguageCorrection = true
+            try? VNImageRequestHandler(cgImage: img, options: [:]).perform([req])
+            f["text"] = String((req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").prefix(4000))
+        }
+        frames.append(f)
+    }
+    return ["duration": dur, "frames": frames]
+}
+
+/** Mean absolute difference between consecutive 32×32 grey thumbnails every `step` seconds (scene changes). */
+private func videoScan(_ args: [String: Any]) -> [String: Any] {
+    guard let path = args["path"] as? String else { return ["error": "path is required"] }
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    let dur = CMTimeGetSeconds(asset.duration)
+    guard dur.isFinite, dur > 0, !asset.tracks(withMediaType: .video).isEmpty else { return ["error": "No readable video track"] }
+    let step = max(0.5, (args["step"] as? Double) ?? Double((args["step"] as? Int) ?? 2))
+    let gen = AVAssetImageGenerator(asset: asset)
+    gen.appliesPreferredTrackTransform = true
+    gen.maximumSize = CGSize(width: 64, height: 64)
+    gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+    gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+    let space = CGColorSpaceCreateDeviceGray()
+    var prev: [UInt8]? = nil
+    var out: [[String: Any]] = []
+    var t = 0.0
+    while t < dur {
+        if let img = try? gen.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil) {
+            var buf = [UInt8](repeating: 0, count: 32 * 32)
+            if let ctx = CGContext(data: &buf, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32, space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue) {
+                ctx.draw(img, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+                if let p = prev {
+                    var sum = 0
+                    for i in 0..<buf.count { sum += abs(Int(buf[i]) - Int(p[i])) }
+                    out.append(["t": t, "diff": Double(sum) / Double(buf.count) / 255.0])
+                }
+                prev = buf
+            }
+        }
+        t += step
+    }
+    return ["duration": dur, "samples": out]
+}
+
+/** 16 kHz mono 16-bit PCM WAV of the audio track (optionally a range), for speech-to-text. */
+private func audioWav(_ args: [String: Any]) -> [String: Any] {
+    guard let path = args["path"] as? String, let outPath = args["out"] as? String else { return ["error": "path and out are required"] }
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    guard let track = asset.tracks(withMediaType: .audio).first else { return ["error": "No audio track"] }
+    guard let reader = try? AVAssetReader(asset: asset) else { return ["error": "Cannot read the audio"] }
+    let dur = CMTimeGetSeconds(asset.duration)
+    let start = max(0, (args["start"] as? Double) ?? 0)
+    let end = min(dur, (args["end"] as? Double) ?? dur)
+    if end > start { reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), end: CMTime(seconds: end, preferredTimescale: 600)) }
+    let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+    reader.add(output)
+    guard reader.startReading() else { return ["error": "Audio decoding failed: \(reader.error?.localizedDescription ?? "unknown")"] }
+    var pcm = Data()
+    while let sb = output.copyNextSampleBuffer() {
+        if let block = CMSampleBufferGetDataBuffer(sb) {
+            var len = 0
+            var ptr: UnsafeMutablePointer<Int8>? = nil
+            if CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &len, dataPointerOut: &ptr) == kCMBlockBufferNoErr, let ptr { pcm.append(UnsafeRawPointer(ptr).assumingMemoryBound(to: UInt8.self), count: len) }
+        }
+    }
+    if reader.status == .failed { return ["error": "Audio decoding failed: \(reader.error?.localizedDescription ?? "unknown")"] }
+    var wav = Data()
+    func u32(_ v: UInt32) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 4)) }
+    func u16(_ v: UInt16) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 2)) }
+    wav.append("RIFF".data(using: .ascii)!); u32(UInt32(36 + pcm.count)); wav.append("WAVE".data(using: .ascii)!)
+    wav.append("fmt ".data(using: .ascii)!); u32(16); u16(1); u16(1); u32(16000); u32(32000); u16(2); u16(16)
+    wav.append("data".data(using: .ascii)!); u32(UInt32(pcm.count)); wav.append(pcm)
+    do { try wav.write(to: URL(fileURLWithPath: outPath)) } catch { return ["error": "Cannot write \(outPath): \(error.localizedDescription)"] }
+    return ["path": outPath, "seconds": Double(pcm.count) / 32000.0, "bytes": wav.count]
+}
+
 func mediaCommand(_ cmd: String, _ args: [String: Any]) -> [String: Any]? {
     switch cmd {
+    case "video-frames": return videoFrames(args)
+    case "video-scan": return videoScan(args)
+    case "audio-wav": return audioWav(args)
     case "media-ingest":
         let max = (args["max"] as? Int) ?? 640
         let items = (args["items"] as? [[String: Any]]) ?? []

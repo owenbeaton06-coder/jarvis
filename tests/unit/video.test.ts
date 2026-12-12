@@ -1,0 +1,131 @@
+// Video watching: caption parsing, frame selection, the full pipeline on a real video (rendered here with
+// the native helper: three slides and spoken narration) with the real native frames/OCR/audio, and the
+// downloader's checksum gate. Model calls (speech-to-text, vision, summary) are stand-ins.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createRepos } from '../../src/main/db'
+import { NativeBridge } from '../../src/main/integrations/native'
+import { NeedsDownloader, VideoService } from '../../src/main/video/service'
+import { YtDlp } from '../../src/main/video/ytdlp'
+import { parseVtt, pickFrameTimes } from '@shared/video'
+
+const BIN = join(__dirname, '../../resources/bin/jarvis-native')
+const dir = mkdtempSync(join(tmpdir(), 'jarvis-video-'))
+const VIDEO = join(dir, 'guide.mp4')
+
+beforeAll(() => {
+  execFileSync('say', ['-o', join(dir, 'narr.m4a'), '--file-format=m4af', 'Welcome to the solar panel installation guide. First, mount the rails on the roof. Second, attach the panels with the clamps. Finally, connect the inverter and test the output.'])
+  const plan = { out: VIDEO, width: 1280, height: 720, fps: 24, durationMs: 11000, text: [{ start: 0, end: 3700, body: 'STEP 1: MOUNT THE RAILS', size: 72 }, { start: 3700, end: 7400, body: 'STEP 2: ATTACH PANELS', size: 72 }, { start: 7400, end: 11000, body: 'STEP 3: CONNECT INVERTER', size: 72 }], audio: [{ path: join(dir, 'narr.m4a'), start: 0, in: 0, out: 11000 }] }
+  execFileSync(BIN, ['video-render', JSON.stringify(plan)], { timeout: 120000 })
+}, 180000)
+
+describe('captions and frame selection', () => {
+  it('reads YouTube rolling captions once, in order, with times', () => {
+    const vtt = `WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello and welcome\n\n00:00:02.000 --> 00:00:04.000\nhello and welcome\nto the <00:00:02.500><c>solar</c> guide\n\n00:00:04.000 --> 00:00:06.000\nto the solar guide\nfirst mount the rails\n`
+    expect(parseVtt(vtt)).toEqual([
+      { start: 0, end: 2, text: 'hello and welcome' },
+      { start: 2, end: 4, text: 'to the solar guide' },
+      { start: 4, end: 6, text: 'first mount the rails' }
+    ])
+  })
+
+  it('spreads frames evenly, adds the strongest scene changes and chapter starts, never too close', () => {
+    const scenes = Array.from({ length: 300 }, (_, i) => ({ t: i * 2, diff: i === 50 || i === 200 ? 0.6 : 0.01 }))
+    const t = pickFrameTimes({ duration: 600, scenes, chapters: [0, 305], max: 16 })
+    expect(t.length).toBeLessThanOrEqual(16)
+    expect(t).toEqual([...t].sort((a, b) => a - b))
+    expect(t.some((x) => Math.abs(x - 100.5) < 1)).toBe(true) // scene change at 100 s
+    expect(t.some((x) => Math.abs(x - 306) < 1)).toBe(true) // chapter start
+    for (let i = 1; i < t.length; i++) expect(t[i] - t[i - 1]).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('watching a video file', () => {
+  function rig() {
+    const repos = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-vdb-')), 'db.sqlite'))
+    const notes: { id: number; title: string; body: string }[] = []
+    const memories: string[] = []
+    const prompts: string[] = []
+    let sttCalls = 0
+    const svc = new VideoService({
+      db: repos.db.$raw,
+      dir: join(dir, 'store'),
+      yt: new YtDlp(join(dir, 'no-bin')),
+      native: new NativeBridge(BIN),
+      transcriber: () => ({
+        transcribe: async (pcm) => {
+          sttCalls++
+          expect(pcm.length).toBeGreaterThan(16000 * 10) // ~11 s of 16 kHz audio
+          return 'Welcome to the solar panel installation guide. First, mount the rails on the roof. Second, attach the panels with the clamps. Finally, connect the inverter.'
+        }
+      }),
+      vision: () => ({ analyze: async (frames) => ({ answer: frames.map((f) => `${f.label.replace('frame at ', '')} — A title card with white text on black.`).join('\n') }) }),
+      complete: async (p) => {
+        prompts.push(p.prompt)
+        if (p.prompt.includes('Question:') && p.prompt.includes('Relevant evidence')) return 'At 0:05 it says to attach the panels with the clamps.'
+        return JSON.stringify({ summary: 'A short guide to installing solar panels in three steps: rails, panels, inverter.', keyPoints: [{ t: '0:01', text: 'Mount the rails' }, { t: '0:05', text: 'Attach the panels with clamps' }, { t: '0:09', text: 'Connect the inverter' }], topics: ['solar', 'installation'], answer: p.prompt.includes('Question:') ? 'Three steps [0:01] [0:05] [0:09].' : null })
+      },
+      aiReady: () => true,
+      saveNote: (title, body) => (notes.push({ id: notes.length + 1, title, body }), notes.length),
+      updateNote: (id, title, body) => Object.assign(notes[id - 1], { title, body }),
+      remember: async (t) => void memories.push(t),
+      progress: () => undefined,
+      log: () => undefined
+    })
+    return { svc, notes, memories, prompts, stt: () => sttCalls }
+  }
+
+  it('transcribes, reads on-screen text, describes frames, summarises, and keeps it in Notes and memory', async () => {
+    const r = rig()
+    const out = await r.svc.watch(VIDEO, { question: 'How many steps are there?' })
+    const v = out.video
+    expect(v).toMatchObject({ status: 'ready', transcriptSource: 'speech-to-text', title: 'guide.mp4' })
+    expect(v.durationSec).toBeCloseTo(11, 0)
+    expect(v.transcript[0].text).toMatch(/mount the rails/)
+    expect(r.stt()).toBe(1)
+    const ocr = v.frames.map((f) => f.ocr).join(' | ')
+    expect(ocr).toMatch(/STEP 1: MOUNT THE RAILS/)
+    expect(ocr).toMatch(/STEP 3: CONNECT INVERTER/)
+    expect(v.frames.every((f) => f.description === 'A title card with white text on black.')).toBe(true)
+    expect(v.keyPoints.map((k) => k.t)).toEqual([1, 5, 9])
+    expect(out.answer).toMatch(/Three steps/)
+    // The evidence sent for understanding interleaves what was said and shown (and is marked untrusted).
+    expect(r.prompts[0]).toMatch(/SAID: Welcome to the solar panel/)
+    expect(r.prompts[0]).toMatch(/ON-SCREEN TEXT: STEP 2: ATTACH PANELS/)
+    expect(r.notes[0].title).toBe('Video: guide.mp4')
+    expect(r.notes[0].body).toMatch(/## Summary[\s\S]*## Key points[\s\S]*\[0:05\] Attach the panels[\s\S]*## Transcript/)
+    expect(r.memories[0]).toMatch(/Watched the video “guide.mp4”.*Notes → “Video: guide.mp4”/)
+    // Asking again reuses what was watched (no new transcription).
+    const again = await r.svc.watch(VIDEO, { question: 'What do you attach with clamps?' })
+    expect(again.reused).toBe(true)
+    expect(again.answer).toMatch(/0:05/)
+    expect(r.stt()).toBe(1)
+    expect(r.svc.find('guide')!.id).toBe(v.id)
+    expect(r.svc.find('the last video')!.id).toBe(v.id)
+  }, 120000)
+
+  it('online videos wait for the downloader the user approves; a missing file is reported', async () => {
+    const r = rig()
+    await expect(r.svc.watch('https://www.youtube.com/watch?v=jNQXAC9IVRw')).rejects.toBeInstanceOf(NeedsDownloader)
+    await expect(r.svc.watch('/nope/missing.mp4')).rejects.toThrow(/No video at/)
+  })
+})
+
+describe('the downloader is installed only if it matches the published checksum', () => {
+  const fake = (body: string, sum: string) =>
+    (async (url: string) => new Response(String(url).endsWith('SHA2-256SUMS') ? `${sum}  yt-dlp_macos\nabc  yt-dlp.exe\n` : body)) as unknown as typeof fetch
+  it('refuses a mismatch and installs a match', async () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'jarvis-ytbin-'))
+    const script = '#!/bin/sh\necho 2026.12.01\n'
+    const bad = new YtDlp(binDir, fake(script, 'f'.repeat(64)))
+    await expect(bad.install()).rejects.toThrow(/did not match its published checksum/)
+    expect(existsSync(join(binDir, 'yt-dlp'))).toBe(false)
+    const good = new YtDlp(binDir, fake(script, createHash('sha256').update(script).digest('hex')))
+    expect(await good.install()).toMatchObject({ version: '2026.12.01' })
+    expect(good.installed()).toBe(true)
+  })
+})

@@ -58,6 +58,7 @@ export interface ToolServices {
   autonomy?: import('../autonomy/service').AutonomyService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService
+  market?: import('../finance/market/service').MarketService
   /** Plugins & Integrations (Notion, Canva clients). */
   plugins?: import('../plugins/manager').PluginManager
   /** The durable job engine (background work and reminders). */

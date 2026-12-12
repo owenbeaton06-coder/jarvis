@@ -7,7 +7,7 @@ export const ROUTING_EXAMPLES: Partial<Record<ToolGroup, string[]>> = {
   email: ['check my inbox', 'did the recruiter write back', 'send an email to my manager', 'search my mail for the invoice'],
   information: ['what is the capital of Peru', 'latest headlines', 'will it rain tomorrow', 'look up the population of Tokyo'],
   system: ['turn the volume down', 'how much battery is left', 'connect my AirPods', 'why is my Mac running slow'],
-  finance: ['what is my net worth', 'how much do I spend on groceries', 'set a budget for dining out', 'record a transaction'],
+  finance: ['what is my net worth', 'how much do I spend on groceries', 'set a budget for dining out', 'record a transaction', 'how are my stocks doing today', 'what is shopify trading at', 'should I be worried about my bank stocks', 'I bought 10 shares of apple'],
   visual: ['visualise the solar system', 'show me how a car engine works', 'graph y equals x squared', 'draw a flowchart of the process'],
   desktop: ['open Xcode', 'launch my dev environment', 'play the next song', 'run my backup script'],
   files: ['find the spreadsheet with my taxes', 'read this PDF', 'create a text file on my desktop', 'move the report to the trash'],

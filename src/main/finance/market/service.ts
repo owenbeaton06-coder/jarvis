@@ -22,6 +22,8 @@ export interface MarketDeps {
   log?: (m: string, e?: unknown) => void
   /** Company news (Tavily news search); null when no news source is configured. */
   news?: ((query: string) => Promise<NewsItem[]>) | null
+  /** Whether a news source is configured right now (e.g. a Tavily key). */
+  newsAvailable?: () => boolean
   /** Optional AI write-up of a recommendation; the evidence is passed, nothing else. */
   complete?: (o: { system: string; prompt: string }) => Promise<string>
   aiReady?: () => boolean
@@ -88,6 +90,10 @@ export class MarketService {
     }
   }
 
+  private hasNews(): boolean {
+    return !!this.d.news && (this.d.newsAvailable?.() ?? true)
+  }
+
   // ---------- status ----------
 
   status(): MarketStatus {
@@ -102,7 +108,7 @@ export class MarketService {
       lastRefresh: this.kv('lastRefresh'),
       lastError: this.kv('lastError'),
       coverage: cov,
-      news: this.d.news ? 'tavily' : 'unavailable'
+      news: this.hasNews() ? 'tavily' : 'unavailable'
     }
   }
 
@@ -303,7 +309,7 @@ export class MarketService {
         notConsidered.push(`earnings history (${e instanceof Error ? e.message : String(e)})`)
       }
     else notConsidered.push('earnings history (not in your Twelve Data plan)')
-    notConsidered.push('analyst ratings (Twelve Data Ultra only)', this.d.news ? 'news sentiment (shown separately, not scored)' : 'news (no news source configured)')
+    notConsidered.push('analyst ratings (Twelve Data Ultra only)', this.hasNews() ? 'news sentiment (shown separately, not scored)' : 'news (no news source configured)')
     const rec = recommend({
       symbol: sym,
       exchange,
@@ -634,7 +640,7 @@ export class MarketService {
   // ---------- news ----------
 
   async news(symbol: string, exchange: string, name?: string): Promise<Section<{ items: NewsItem[] }>> {
-    if (!this.d.news) return { available: false, reason: 'no-key', message: 'Company news needs a Tavily key (Settings → AI Providers, free tier available). Twelve Data has no news feed.' }
+    if (!this.d.news || !this.hasNews()) return { available: false, reason: 'no-key', message: 'Company news needs a Tavily key (Settings → AI Providers, free tier available). Twelve Data has no news feed.' }
     const who = name && name !== symbol ? name : symbol
     try {
       const items = await this.cached(`news:${symbol}:${exchange}`, 2 * H, () => this.d.news!(`${who} (${symbol}) stock news`))

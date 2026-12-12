@@ -11,6 +11,7 @@ import { systemTools } from './system'
 import { visualTools } from './visual'
 import { jobTools } from './jobs'
 import { financeTools } from './finance'
+import { tickrTools } from './tickr'
 import { pluginTools } from './plugins'
 import { archiveTools } from './archive'
 import { studioTools } from './studio'
@@ -38,7 +39,8 @@ const CATEGORY: Record<string, Category> = {
 /** Operations that change the computer beyond opening things: only offered in COMMAND mode. */
 export const COMMAND_ONLY = new Set(['shell_run', 'run_script', 'file_move', 'file_trash'])
 
-export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools, ...visualTools, ...jobTools, ...financeTools, ...pluginTools, ...archiveTools, ...studioTools, ...documentTools, ...performanceTools, ...chessTools, ...scienceTools, ...designTools, ...webTools, ...looksTools, ...engineeringTools].map((t) => ({
+export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools, ...visualTools, ...jobTools, ...financeTools,
+  ...tickrTools, ...pluginTools, ...archiveTools, ...studioTools, ...documentTools, ...performanceTools, ...chessTools, ...scienceTools, ...designTools, ...webTools, ...looksTools, ...engineeringTools].map((t) => ({
   ...t,
   category: t.category ?? CATEGORY[t.name] ?? 'system',
   modes: COMMAND_ONLY.has(t.name) ? ['command'] : t.modes

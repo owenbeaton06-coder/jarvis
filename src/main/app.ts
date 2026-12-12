@@ -6,6 +6,8 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { UserPaths } from './security/userPaths'
 import { createIntelligenceModule } from './modules/intelligence'
+import { MarketService } from './finance/market/service'
+import { marketsOpenOrJustClosed } from './finance/market/hours'
 import type { AppModule } from './modules/types'
 import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
@@ -171,6 +173,8 @@ export class JarvisApp {
   readonly visual: VisualEngine
   readonly jobs: JobEngine
   readonly finance: FinanceService
+  /** TickR: market data and stock intelligence on the finance ledger (one source of truth). */
+  readonly market: MarketService
   readonly brainRuns: BrainRuns
   readonly monitor: SystemMonitor
   personality!: PersonalityService
@@ -191,6 +195,7 @@ export class JarvisApp {
   /** Registered feature modules (handlers, job runners, briefing, lifecycle). */
   private modules: AppModule[] = []
   /** Job runners by kind; modules add theirs (the engine reads this object when a job runs). */
+  private lastEvaluation = 0
   private runners: Partial<Record<import('@shared/jobs').JobKind, Runner>> = {}
 
   private register(m: AppModule): void {
@@ -270,6 +275,24 @@ export class JarvisApp {
       remember: (text) => void this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 }).catch(() => undefined)
     })
     this.finance = new FinanceService(this.repos.db)
+    this.market = new MarketService({
+      db: this.repos.db.$raw,
+      finance: this.finance,
+      key: () => this.vault.get('twelvedata'),
+      notify: (title, body, level) => this.notifier?.notify(title, body, 'finance', level),
+      changed: () => this.emit({ type: 'data-changed', entity: 'finance' }),
+      log: this.log,
+      newsAvailable: () => !!this.vault.get('tavily'),
+      news: async (query) => {
+        const key = this.vault.get('tavily')
+        if (!key) return []
+        const since = new Date(Date.now() - 21 * 86_400_000).toISOString().slice(0, 10)
+        const r = await new Tavily(key).search(query, { topic: 'news', maxResults: 8, startDate: since })
+        return r.map((x) => ({ title: x.title, url: x.url, source: (() => { try { return new URL(x.url).hostname.replace(/^www\./, '') } catch { return '' } })(), publishedAt: x.publishedDate ?? null, summary: x.content.slice(0, 400) }))
+      },
+      complete: (p) => this.provider().complete(p),
+      aiReady: () => this.providers.canSend().ok
+    })
     // ARCHIVE CENTRE: the one media service every branch uses (files stay on this Mac).
     this.archive = new ArchiveService({
       db: this.repos.db,
@@ -329,6 +352,19 @@ export class JarvisApp {
         studio: async (job, ctx) => this.studio.run(Number(job.payload.studioJobId), ctx.signal),
         // Built-in housekeeping, by name (no code from the job itself is ever run).
         system: async (job, ctx) => {
+          if (job.payload.task === 'finance.market') {
+            if (this.locked) return { result: 'Signed out; prices were not refreshed.', verified: true }
+            if (!this.vault.get('twelvedata')) return { result: 'No Twelve Data key; nothing to refresh.', verified: true }
+            if (!marketsOpenOrJustClosed(new Date(), this.market.status().lastRefresh)) return { result: 'US and Canadian markets are closed; prices are current as of the last close.', verified: true }
+            const r = await this.market.refreshPortfolio(ctx.signal)
+            const last = this.market.status().lastRefresh
+            // Recommendations are re-evaluated a few times a day (history is cached for 6 h).
+            if (!this.lastEvaluation || Date.now() - this.lastEvaluation > 6 * 3600_000) {
+              this.lastEvaluation = Date.now()
+              await this.market.evaluateAll(ctx.signal).catch((e) => this.log('tickr evaluation failed', e))
+            }
+            return { result: `${r.updated} price(s) updated${r.failed.length ? `; ${r.failed.length} failed (${r.failed[0].symbol}: ${r.failed[0].reason})` : ''}${last ? ` at ${new Date(last).toLocaleTimeString()}` : ''}.`, verified: r.failed.length === 0 }
+          }
           if (job.payload.task === 'finance.snapshot') {
             if (!this.finance.ledger.accounts().length) return { result: 'No financial accounts yet; nothing to record.', verified: true }
             this.finance.snapshot()
@@ -544,6 +580,7 @@ export class JarvisApp {
         visual: this.visual,
         jobs: this.jobs,
         finance: this.finance,
+        market: this.market,
         archive: this.archive,
         studio: this.studio,
         documents: this.documents,
@@ -902,9 +939,15 @@ export class JarvisApp {
     this.jobs.ensure('system:documents-monitor', { kind: 'system', title: 'Document Centre check', objective: 'Looks for clutter, duplicates, old versions, misplaced and poorly named files in the folders you let JARVIS organize.', recur: 'every:6h', payload: { task: 'documents.monitor' }, priority: 5 }, true)
     this.watchDocuments()
     this.jobs.ensure('system:archive-scan', { kind: 'system', title: 'Archive indexing', objective: 'Imports new media from the folders you set to auto-import, and finishes thumbnails and on-device analysis.', recur: 'every:1h', payload: { task: 'archive.scan' }, priority: 5 }, true)
+    this.ensureMarketJob()
     this.jobs.ensure('system:finance-snapshot', { kind: 'system', title: 'Net worth snapshot', objective: 'Records today’s net worth for the history chart.', recur: 'daily@23:50', payload: { task: 'finance.snapshot' }, priority: 4 }, true)
     this.jobs.start()
     for (const m of this.modules) void Promise.resolve(m.afterStart?.()).catch((e) => this.log(`${m.id} start-up failed`, e))
+  }
+
+  /** TickR price refresh: every 15 minutes while US/Canadian markets are open, only with a Twelve Data key. */
+  private ensureMarketJob(): void {
+    this.jobs.ensure('system:finance-market', { kind: 'system', title: 'Market prices (TickR)', objective: 'Refreshes your holdings’ prices from Twelve Data while markets are open, updates investment values, re-evaluates recommendations and checks your alerts. Never trades.', recur: 'every:15m', payload: { task: 'finance.market' }, priority: 4 }, !!this.vault.get('twelvedata'))
   }
 
   private docWatchers: import('node:fs').FSWatcher[] = []
@@ -1550,6 +1593,8 @@ export class JarvisApp {
     const month = z.string().regex(/^\d{4}-\d{2}$/)
     const minor = z.number().int().refine(Number.isSafeInteger)
     const kind = z.enum(['chequing', 'savings', 'credit_card', 'line_of_credit', 'loan', 'mortgage', 'investment', 'tfsa', 'rrsp', 'fhsa', 'resp', 'cash', 'other'])
+    const sym = z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z0-9.\-/^=]{1,20}$/, 'Enter a valid ticker symbol'))
+    const exch = z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z0-9 .\-]{0,20}$/))
     return {
       'finance.overview': () => {
         const today = new Date().toISOString().slice(0, 10)
@@ -1591,6 +1636,32 @@ export class JarvisApp {
           const micro = v.priceMicro ?? v.price! * 10_000
           return L.addQuote({ symbol: v.symbol, exchange: v.exchange, price: Math.round(micro / 10_000), priceMicro: micro, currency: v.currency, asOf: v.asOf, source: 'entered by you', delayed: true })
         }),
+      // ---- TickR (market data on the same ledger; read and record only — never trades) ----
+      'tickr.status': () => this.market.status(),
+      'tickr.connect': () => this.market.connect(),
+      'tickr.refresh': () => this.market.refreshPortfolio(),
+      'tickr.search': (q: string) => this.market.search(z.string().max(60).parse(q)),
+      'tickr.quote': (s: string, e: string) => this.market.quote(sym.parse(s), exch.parse(e ?? '')),
+      'tickr.history': (s: string, e: string, range: string) => this.market.history(sym.parse(s), exch.parse(e ?? ''), z.enum(['1m', '3m', '6m', 'ytd', '1y', '5y']).parse(range)),
+      'tickr.company': (s: string, e: string) => this.market.company(sym.parse(s), exch.parse(e ?? '')),
+      'tickr.recommendation': (s: string, e: string, narrative?: boolean) => this.market.recommendation(sym.parse(s), exch.parse(e ?? ''), { narrative: !!narrative }),
+      'tickr.recommendations': () => this.market.recommendations(),
+      'tickr.evaluateAll': () => this.market.evaluateAll(),
+      'tickr.intel': () => this.market.portfolioIntel(),
+      'tickr.trades': (o?: { symbol?: string; accountId?: number }) => this.market.trades({ symbol: o?.symbol ? sym.parse(o.symbol) : undefined, accountId: o?.accountId ? z.number().int().positive().parse(o.accountId) : undefined }),
+      'tickr.recordTrade': (t: unknown) => {
+        const v = z.object({ accountId: z.number().int().positive(), symbol: sym, exchange: exch.optional(), side: z.enum(['buy', 'sell']), date: day, quantityMicro: z.number().int().positive(), priceMicro: z.number().int().positive(), feesMinor: z.number().int().min(0).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), name: z.string().max(120).optional() }).parse(t)
+        return { trade: this.market.recordTrade(v).trade }
+      },
+      'tickr.undoTrade': (id: number) => this.market.undoTrade(z.number().int().positive().parse(id)),
+      'tickr.previewHoldings': (text: string) => this.market.previewHoldings(z.string().max(2_000_000).parse(text)),
+      'tickr.commitHoldings': (accountId: number, text: string, mode: 'merge' | 'replace') => this.market.commitHoldings(z.number().int().positive().parse(accountId), z.string().max(2_000_000).parse(text), z.enum(['merge', 'replace']).parse(mode)),
+      'tickr.watchlist': () => this.market.watchlist(),
+      'tickr.watch': (s: string, e: string, name?: string, currency?: string | null) => this.market.watch(sym.parse(s), exch.parse(e ?? ''), String(name ?? '').slice(0, 120), currency ? String(currency).slice(0, 3) : null),
+      'tickr.unwatch': (s: string, e: string) => this.market.unwatch(sym.parse(s), exch.parse(e ?? '')),
+      'tickr.news': (s: string, e: string, name?: string) => this.market.news(sym.parse(s), exch.parse(e ?? ''), name ? String(name).slice(0, 120) : undefined),
+      'tickr.alerts': () => this.market.alertSettings(),
+      'tickr.setAlerts': (p: unknown) => this.market.setAlertSettings((p ?? {}) as never),
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
       'finance.audit': () => L.auditLog(300),
       'finance.export': () => L.exportAll()
@@ -2573,12 +2644,17 @@ export class JarvisApp {
         const st = this.vault.set(name, value)
         void this.account.keyChanged(name, value.trim() || null)
         void this.providers.refresh()
+        if (name === 'twelvedata') {
+          this.ensureMarketJob()
+          if (value.trim()) void this.market.connect().catch((e) => this.log('twelve data connect failed', e))
+        }
         if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
         if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
         return st
       },
       'secrets.clear': (name) => {
         const st = this.vault.clear(name)
+        if (name === 'twelvedata') this.ensureMarketJob()
         void this.account.keyChanged(name, null)
         void this.providers.refresh()
         return st

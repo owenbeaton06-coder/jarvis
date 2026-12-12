@@ -154,14 +154,14 @@ describe('watching a video file', () => {
       return [...new Set(times)].filter((_, k) => k % 10 === 0).map((t) => `- [${t}] ** Something specific happened at ${t}`).join('\n')
     }
     const transcript = Array.from({ length: 1700 }, (_, k) => ({ start: k * 5, end: k * 5 + 5, text: `Sentence number ${k} about the topic being discussed.` }))
-    const understand = (r.svc as unknown as { understand: (i: object) => Promise<{ keyPoints: { t: number }[] }> }).understand.bind(r.svc)
+    const understand = (r.svc as unknown as { understand: (i: object) => Promise<{ keyPoints: { t: number; text: string }[] }> }).understand.bind(r.svc)
     const out = await understand({ title: 'Long talk', channel: null, description: '', chapters: [], transcript, frames: [], step: () => undefined })
     const t = out.keyPoints.map((k) => k.t)
     expect(t[0]).toBe(30)
     const end = 1699 * 5
     for (let k = 0; k < 8; k++) expect(t.some((x) => x >= (k * end) / 8 && x < ((k + 1) * end) / 8)).toBe(true) // every eighth has one
     expect(t).toEqual([...t].sort((a, b) => a - b))
-    expect(out.keyPoints.every((k) => !/\*\*/.test((k as { text: string }).text))).toBe(true) // markdown stripped
+    expect(out.keyPoints.every((k) => !/\*\*/.test(k.text))).toBe(true) // markdown stripped
   }, 120000)
 
   it('library: cards with a real thumbnail and subject; detail with frame thumbnails; personal "apply it" items', async () => {

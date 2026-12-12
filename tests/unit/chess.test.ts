@@ -3,7 +3,7 @@
 // adaptive model, the Stockfish service against a scripted fake UCI engine (handshake, analysis,
 // errors), and the service on a real database (assessment, puzzles, lessons, practice, games and
 // analysis, repertoire, library, tutor, memory, daily plan, sessions and Performance integration).
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -366,6 +366,11 @@ describe('Stockfish service (UCI over a real child process)', () => {
     expect(sf.inspect('relative/path').plausible).toBe(false)
     expect(sf.inspect('/definitely/not/here').note).toMatch(/No file/)
     expect(sf.inspect(tmpdir()).plausible).toBe(false)
+    // A source file that only shares the name is "not a Mac program" (never "chmod +x it"), and is not offered.
+    const src = join(exe, '..', 'stockfish.ts')
+    writeFileSync(src, `// ${'source code '.repeat(200)}\nexport const x = 1\n`)
+    expect(sf.inspect(src).note).toBe('That file is not a Mac program.')
+    expect((await sf.detect()).some((c) => c.path.endsWith('stockfish.ts'))).toBe(false)
     // Production never runs scripts.
     const strict = new StockfishService({ ...memSettings(), homeDir: tmpdir(), spotlight: false })
     expect(strict.inspect(exe)).toMatchObject({ plausible: false })

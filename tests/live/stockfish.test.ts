@@ -26,7 +26,8 @@ const RUNNABLE = !!probe && /uciok/.test(probe.stdout ?? '')
 if (!RUNNABLE) console.warn(`[live] Stockfish tests skipped: ${!PATH ? 'no executable found' : probe?.signal === 'SIGKILL' ? `macOS stopped ${PATH} (Gatekeeper/quarantine)` : `${PATH} did not answer "uciok"`}`)
 
 describe.skipIf(!RUNNABLE)('LIVE Stockfish', () => {
-  let s: EngineSettings = { path: null, threads: 2, hashMb: 64, depth: 14, movetimeMs: 500, multiPv: 3, autoConnect: false }
+  // One thread: a fixed-depth search is then deterministic, so the result never depends on how busy the Mac is.
+  let s: EngineSettings = { path: null, threads: 1, hashMb: 64, depth: 14, movetimeMs: 500, multiPv: 3, autoConnect: false }
   const sf = new StockfishService({ settings: () => s, save: (x) => void (s = x), homeDir: tmpdir(), spotlight: false })
 
   it('connects with the UCI handshake and reports its identity and options', async () => {

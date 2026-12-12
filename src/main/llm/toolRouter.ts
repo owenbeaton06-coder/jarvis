@@ -80,7 +80,7 @@ export function routeGroups(text: string, mode: OperatingMode, recent: Iterable<
   if (mode === 'intelligence') g.add('information')
   // One browser per request. The user's own Safari only when they mean the page or tab they have open;
   // otherwise JARVIS's own browser (Web Intelligence). Never both near-identical tool sets at once.
-  if (g.has('browser') && g.has('web') && mode !== 'command') g.delete(USER_PAGE.test(text) && !MONITOR.test(text) ? 'web' : 'browser')
+  if (g.has('browser') && g.has('web')) g.delete(USER_PAGE.test(text) && !MONITOR.test(text) ? 'web' : 'browser')
   // Very short follow-ups ("yes", "do it", "and tomorrow?") rely on recent groups; give a general set
   // when there is nothing recent to go on.
   if (g.size === 1 && text.trim().split(/\s+/).length <= 3) ['productivity', 'information'].forEach((x) => g.add(x as ToolGroup))

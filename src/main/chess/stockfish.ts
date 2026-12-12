@@ -10,6 +10,8 @@ import type { EngineCandidate, EngineSettings, EngineStatus, PositionAnalysis, S
 import { Chess, uciLineToSan, validateFen } from '@shared/chess/rules'
 import { EngineError, UciEngine, type GoResult } from './uci'
 
+const NOT_A_PROGRAM = 'That file is not a Mac program.'
+
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = { path: null, threads: 2, hashMb: 128, depth: 18, movetimeMs: 1500, multiPv: 3, autoConnect: true }
 
 /** Playing strengths. Club levels and above use Stockfish's own UCI_Elo, which the Stockfish team
@@ -112,10 +114,11 @@ export class StockfishService {
     }
     if (!st.isFile()) return note('Not a regular file.')
     if (st.size < 1024 || st.size > MAX_BYTES) return note('That file is not the size of a chess engine.')
-    if (!(st.mode & 0o111)) return { path: real, source: 'manual', plausible: false, note: 'The file is not marked executable (in Terminal: chmod +x on it).' }
+    // What the file is comes first: advice to make a source file or document executable would be wrong.
     const kind = this.fileKind(real)
+    if (kind === 'other') return { path: real, source: 'manual', plausible: false, note: NOT_A_PROGRAM }
     if (kind === 'script' && !this.d.allowScripts) return { path: real, source: 'manual', plausible: false, note: 'That is a script, not a compiled engine. Choose the Stockfish program itself.' }
-    if (kind === 'other') return { path: real, source: 'manual', plausible: false, note: 'That file is not a Mac program.' }
+    if (!(st.mode & 0o111)) return { path: real, source: 'manual', plausible: false, note: 'The file is not marked executable (in Terminal: chmod +x on it).' }
     return { path: real, source: 'manual', plausible: true, note: null }
   }
 
@@ -139,7 +142,8 @@ export class StockfishService {
     const found = new Map<string, EngineCandidate>()
     const add = (p: string, source: string) => {
       const c = this.inspect(p)
-      if (!found.has(c.path) && (c.plausible || NAME_RE.test(basename(c.path)))) found.set(c.path, { ...c, source })
+      // Files that merely share the name (source code, notes) are not offered as engines.
+      if (!found.has(c.path) && c.note !== NOT_A_PROGRAM && (c.plausible || NAME_RE.test(basename(c.path)))) found.set(c.path, { ...c, source })
     }
     const s = this.settings()
     if (s.path) add(s.path, 'saved')

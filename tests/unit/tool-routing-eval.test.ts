@@ -72,5 +72,12 @@ describe('REPAIR tool routing quality', () => {
     expect([...g('Open github in the browser and star the repo')]).not.toContain('browser')
     expect([...g('Watch this page for price changes')]).toContain('web')
     expect([...g('download the file from this website')]).toContain('browser')
+    // Command mode too: Safari is available by default, but never alongside JARVIS's own browser.
+    const c = (t: string) => [...routeGroups(t, 'command')]
+    expect(c('hello')).toContain('browser')
+    expect(c('go to amazon.com and find a cable')).toContain('web')
+    expect(c('go to amazon.com and find a cable')).not.toContain('browser')
+    expect(c('click the button on this page')).toContain('browser')
+    expect(c('click the button on this page')).not.toContain('web')
   })
 })

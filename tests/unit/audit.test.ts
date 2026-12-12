@@ -102,6 +102,35 @@ describe('AUDIT job engine', () => {
     }
   })
 
+  it('a recurring job that overruns keeps its schedule, and never starts again while the overrun is still working', async () => {
+    const { vi } = await import('vitest')
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      let releaseFirst!: () => void
+      const t = engine({ system: () => (calls++, calls === 1 ? new Promise<{ result: string }>((r) => (releaseFirst = () => r({ result: 'late' }))) : Promise.resolve({ result: 'ok' })) })
+      const j = t.e.create({ kind: 'system', title: 'Archive indexing', recur: 'every:1h', payload: { task: 'archive.scan' } })
+      await t.e.tick()
+      await vi.advanceTimersByTimeAsync(10)
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 61_000) // timeout + stop grace: the runner ignored the stop
+      const after = t.h.repos.jobs.get(j.id)!
+      expect(after.status).toBe('scheduled') // not failed: the hourly job keeps running
+      expect(after.lastError).toMatch(/did not stop/)
+      t.advance(2 * 3600_000) // the next occurrence is due…
+      await t.e.tick()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(calls).toBe(1) // …but the overrunning run is still working: no second copy
+      releaseFirst()
+      await vi.advanceTimersByTimeAsync(10)
+      await t.e.tick()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(calls).toBe(2) // once it stopped, the schedule continues
+      expect(t.h.repos.jobs.get(j.id)!.status).toBe('scheduled')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a heavy job cannot starve the briefing either, and the work lane still respects the user limit', async () => {
     let started = 0
     let briefed = 0

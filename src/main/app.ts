@@ -328,7 +328,7 @@ export class JarvisApp {
         // Video Creation Centre: generation and render jobs (state in studio_jobs; resumable).
         studio: async (job, ctx) => this.studio.run(Number(job.payload.studioJobId), ctx.signal),
         // Built-in housekeeping, by name (no code from the job itself is ever run).
-        system: async (job) => {
+        system: async (job, ctx) => {
           if (job.payload.task === 'finance.snapshot') {
             if (!this.finance.ledger.accounts().length) return { result: 'No financial accounts yet; nothing to record.', verified: true }
             this.finance.snapshot()
@@ -339,7 +339,9 @@ export class JarvisApp {
             const folders = this.archive.folders().filter((f) => f.auto)
             const added = folders.length ? await this.archive.scanAuto() : 0
             this.archive.kick()
-            await this.archive.idle()
+            // Processing continues in the Archive's own queue: on a timeout or stop, stop waiting for it
+            // (the next scan picks up) instead of overrunning the job.
+            await Promise.race([this.archive.idle(), new Promise<void>((res) => (ctx.signal.aborted ? res() : ctx.signal.addEventListener('abort', () => res(), { once: true })))])
             const s = this.archive.stats()
             return { result: `${folders.length ? `Scanned ${folders.length} auto-import folder(s): ${added} new item(s).` : 'No auto-import folders.'} ${s.total} item(s) indexed${s.pending ? `, ${s.pending} still processing` : ''}.`, verified: true }
           }

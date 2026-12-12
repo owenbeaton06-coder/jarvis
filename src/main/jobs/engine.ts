@@ -78,6 +78,8 @@ const STALE_MS: Partial<Record<JobKind, number>> = { briefing: 6 * 3600e3, remin
 export class JobEngine {
   private timer: NodeJS.Timeout | null = null
   private running = new Map<string, AbortController>()
+  /** Jobs whose runner overran and was let go but may still be working: never started again until it stops. */
+  private overrunning = new Set<string>()
   /** Kind of each running job (for per-lane limits). */
   private runningKind = new Map<string, JobKind>()
   private breaker = new Map<JobKind, { fails: number; openUntil: number }>()
@@ -259,7 +261,7 @@ export class JobEngine {
       if (a.paused) return
       const now = this.now()
       for (const j of this.d.repos.jobs.due(now.toISOString(), 50)) {
-        if (this.running.has(j.id)) continue
+        if (this.running.has(j.id) || this.overrunning.has(j.id)) continue
         if (this.laneFull(j.kind, a)) continue
         // Too late to be useful: skip this occurrence (a recurring job moves to its next one).
         const stale = STALE_MS[j.kind]
@@ -299,14 +301,22 @@ export class JobEngine {
     const timeout = setTimeout(() => {
       ctrl.abort(new Error('timeout'))
       // A runner that ignores the abort must not hold its slot forever, and must never be started a
-      // second time while it may still be working: fail it (no retry) and free the slot.
+      // second time while it may still be working. A one-off job fails (no retry); a recurring job keeps
+      // its schedule — its next occurrence starts only once the overrunning run has actually stopped.
       stopTimer = setTimeout(() => {
         if (!this.running.has(j.id)) return
         abandoned = true
         this.running.delete(j.id)
         this.runningKind.delete(j.id)
-        const failed = this.set(j.id, { status: 'failed', lastError: `Timed out after ${Math.round(TIMEOUT_MS[j.kind] / 60000) || 1} min and did not stop`, leaseOwner: null, leaseUntil: null, completedAt: this.iso() }, 'Failed: timed out and did not stop; not retried automatically in case it is still running')
-        if (failed) this.d.outcome?.(failed, 'failed')
+        this.overrunning.add(j.id)
+        const why = `Timed out after ${Math.round(TIMEOUT_MS[j.kind] / 60000) || 1} min and did not stop`
+        const next = j.recur ? nextRun(j.recur, this.now()) : null
+        if (next) {
+          this.set(j.id, { status: 'scheduled', lastError: why, attempts: 0, runAt: next.toISOString(), leaseOwner: null, leaseUntil: null }, `${why}; next run ${next.toLocaleString()} (not before this one has stopped)`)
+        } else {
+          const failed = this.set(j.id, { status: 'failed', lastError: why, leaseOwner: null, leaseUntil: null, completedAt: this.iso() }, 'Failed: timed out and did not stop; not retried automatically in case it is still running')
+          if (failed) this.d.outcome?.(failed, 'failed')
+        }
         void this.tick()
       }, STOP_GRACE_MS)
     }, TIMEOUT_MS[j.kind])
@@ -352,6 +362,11 @@ export class JobEngine {
       if (!abandoned) {
         this.running.delete(j.id)
         this.runningKind.delete(j.id)
+      }
+      // The overrunning runner has finally stopped: its job may run again (at its next time).
+      if (abandoned) {
+        this.overrunning.delete(j.id)
+        queueMicrotask(() => void this.tick())
       }
       if (!this.running.size && this.heartbeat) {
         clearInterval(this.heartbeat)

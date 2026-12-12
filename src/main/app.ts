@@ -943,14 +943,31 @@ export class JarvisApp {
         return key ? async (q) => (await new Tavily(key).search(q, { maxResults: 6 })).map((x) => ({ title: x.title, url: x.url, content: x.content, published: x.publishedDate ?? null })) : null
       },
       systemSamples: (sinceMs) => this.monitor.samples(Math.max(0, Date.now() - sinceMs)).map((x) => ({ at: x.t, cpu: x.cpu, mem: x.mem })),
-      appMetrics: () => {
-        try {
+      appMetrics: (() => {
+        // Electron reports CPU "since the previous reading" and 0 the first time: prime it now, so each
+        // monitoring pass gets the average over its own interval.
+        let primed = false
+        const read = () => {
           const m = electronApp.getAppMetrics()
           return { cpu: Math.round(m.reduce((a, p) => a + p.cpu.percentCPUUsage, 0) * 10) / 10, memMb: Math.round(m.reduce((a, p) => a + p.memory.workingSetSize, 0) / 1024) }
-        } catch {
-          return null
         }
-      },
+        try {
+          read()
+          primed = true
+        } catch {
+          /* metrics unavailable */
+        }
+        return () => {
+          try {
+            const r = read()
+            const out = { cpu: primed ? r.cpu : null, memMb: r.memMb }
+            primed = true
+            return out
+          } catch {
+            return null
+          }
+        }
+      })(),
       locked: () => this.locked
     })
     this.register(this.sii)

@@ -97,7 +97,7 @@ export interface CollectorDeps {
   /** System monitor samples (CPU %, memory %) since a time; empty when the monitor is off. */
   systemSamples: (sinceMs: number) => { at: number; cpu: number; mem: number }[]
   /** This app's own processes (Electron app metrics): CPU % and memory MB. */
-  appMetrics: () => { cpu: number; memMb: number } | null
+  appMetrics: () => { cpu: number | null; memMb: number } | null
 }
 
 /**
@@ -119,7 +119,7 @@ export function collect(store: SiiStore, d: CollectorDeps, sinceIso: string): st
   }
   const app = d.appMetrics()
   if (app) {
-    put('app.cpu', app.cpu, '%')
+    put('app.cpu', app.cpu, '%') // null on the very first reading (no interval yet): not recorded
     put('app.mem', app.memMb, 'MB')
   }
   const q = <T,>(sql: string, ...a: unknown[]) => d.db.prepare(sql).get(...a) as T
@@ -131,7 +131,10 @@ export function collect(store: SiiStore, d: CollectorDeps, sinceIso: string): st
     const ms = (d.db.prepare("SELECT ms FROM brain_runs WHERE started_at >= ? AND ms IS NOT NULL AND status = 'ok'").all(sinceIso) as { ms: number }[]).map((r) => r.ms)
     put('brain.turn_ms_p50', percentile(ms, 50), 'ms', { n: ms.length })
   }
-  const jobs = q<{ done: number; failed: number }>("SELECT sum(status = 'completed') AS done, sum(status = 'failed') AS failed FROM job_events WHERE at >= ?", sinceIso)
+  // Job outcomes as the engine records them: a one-off ends 'completed'; a recurring run that succeeded is
+  // rescheduled with its result ("… — next run …"); a failed attempt logs "Failed …" (retry or final) and
+  // a recurring time-out is rescheduled with "Timed out …".
+  const jobs = q<{ done: number; failed: number }>(`SELECT sum(status = 'completed' OR (status = 'scheduled' AND message LIKE '% — next run %' AND message NOT LIKE 'Timed out%')) AS done, sum(message LIKE 'Failed%' OR (status = 'scheduled' AND message LIKE 'Timed out%')) AS failed FROM job_events WHERE at >= ?`, sinceIso)
   if (jobs && (jobs.done || jobs.failed)) {
     put('jobs.completed', jobs.done ?? 0, 'runs')
     put('jobs.failed', jobs.failed ?? 0, 'runs')

@@ -14,7 +14,7 @@ import type { MemoryService } from '../memory/service'
 import type { PerformanceService } from '../performance/service'
 import type { EngineeringService } from '../engineering/service'
 import type { AppModule } from '../modules/types'
-import { Evolution } from './evolution'
+import { ALREADY_USED, Evolution } from './evolution'
 import { Governance } from './governance'
 import { HumanDevelopment } from './human'
 import { SiiStore } from './store'
@@ -40,7 +40,7 @@ export interface SiiHost {
   engineering: () => EngineeringService | null
   tavily: () => ((q: string) => Promise<{ title: string; url: string; content: string; published: string | null }[]>) | null
   systemSamples: (sinceMs: number) => { at: number; cpu: number; mem: number }[]
-  appMetrics: () => { cpu: number; memMb: number } | null
+  appMetrics: () => { cpu: number | null; memMb: number } | null
   locked: () => boolean
 }
 
@@ -364,7 +364,15 @@ export function createSiiModule(h: SiiHost) {
       try {
         evolution.seedCapabilities()
         human.domains()
+        // Discoveries of technology JARVIS is already built on are noise (recorded before that filter).
+        for (const d of store.discoveries()) if (d.status === 'new' && ALREADY_USED.test(d.title.trim())) store.setDiscoveryStatus(d.id, 'dismissed')
         schedules()
+        // First run: assess and look for weaknesses soon, instead of waiting for tomorrow's 09:15 pass.
+        const g = store.settings().governance
+        if (!store.kv('lastAnalysis') && !store.kv('firstAnalysisQueued') && g.enabled && g.autonomous && !g.paused) {
+          store.setKv('firstAnalysisQueued', new Date().toISOString())
+          h.jobs.create({ kind: 'improvement', title: 'Self-Improvement: first assessment', objective: 'Assess every capability and look for weaknesses', payload: { op: 'analyze' }, priority: 5, origin: 'system', runAt: new Date(Date.now() + 3 * 60_000) })
+        }
       } catch (e) {
         h.log('sii start-up failed', e)
       }

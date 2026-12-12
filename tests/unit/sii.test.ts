@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { createRepos } from '../../src/main/db'
 import { SiiStore } from '../../src/main/sii/store'
 import { Governance, GovernanceError } from '../../src/main/sii/governance'
-import { Evolution, MODEL_BENCHMARK, type EvolutionDeps } from '../../src/main/sii/evolution'
+import { ALREADY_USED, Evolution, MODEL_BENCHMARK, type EvolutionDeps } from '../../src/main/sii/evolution'
 import { HumanDevelopment } from '../../src/main/sii/human'
 import { collect, instrumentProvider, llmStats } from '../../src/main/sii/telemetry'
 import { PerformanceService } from '../../src/main/performance/service'
@@ -252,6 +252,34 @@ describe('telemetry (real measurements only)', () => {
     const keys = collect(r.store, { db: r.repos.db.$raw, systemSamples: () => [{ at: Date.now(), cpu: 20, mem: 50 }, { at: Date.now(), cpu: 40, mem: 60 }], appMetrics: () => ({ cpu: 3.5, memMb: 420 }) }, since)
     expect(keys).toEqual(expect.arrayContaining(['system.cpu', 'system.mem', 'app.cpu', 'app.mem', 'llm.latency_p50', 'llm.error_rate']))
     expect(r.store.metrics('system.cpu', since)[0].value).toBe(30)
+  })
+})
+
+describe('real-data fixes', () => {
+  it('reads job outcomes the way the engine records them (recurring successes, retries and time-outs)', () => {
+    const r = rig()
+    const raw = r.repos.db.$raw
+    const at = new Date().toISOString()
+    raw.prepare("INSERT INTO jobs (id, kind, title, objective, status, priority, target, payload, requires_approval, attempts, max_attempts, origin, created_at, updated_at) VALUES ('j1', 'system', 'Market prices', '', 'scheduled', 4, 'any', '{}', 0, 0, 3, 'system', ?, ?)").run(at, at)
+    const ev = (status: string, message: string) => raw.prepare('INSERT INTO job_events (job_id, at, status, message) VALUES (?, ?, ?, ?)').run('j1', at, status, message)
+    ev('running', 'Started (attempt 1 of 3)')
+    ev('scheduled', '3 price(s) updated. — next run 12/12/2026, 1:00:00 PM')
+    ev('running', 'Started (attempt 1 of 3)')
+    ev('queued', 'Failed (rate limited); retrying in 1 min')
+    ev('scheduled', 'Timed out after 5 min and did not stop; next run 12/12/2026, 2:00:00 PM')
+    ev('scheduled', 'Scheduled for 12/13/2026, 6:00:00 PM')
+    ev('completed', 'Done')
+    collect(r.store, { db: raw, systemSamples: () => [], appMetrics: () => ({ cpu: null, memMb: 300 }) }, new Date(Date.now() - 60_000).toISOString())
+    const since = new Date(Date.now() - 60_000).toISOString()
+    expect(r.store.metrics('jobs.completed', since)[0].value).toBe(2)
+    expect(r.store.metrics('jobs.failed', since)[0].value).toBe(2)
+    expect(r.store.metrics('app.cpu', since)).toEqual([]) // first reading has no interval: not recorded
+    expect(r.store.metrics('app.mem', since)[0].value).toBe(300)
+  })
+
+  it('technology JARVIS is built on is not a discovery', () => {
+    for (const t of ['Electron', 'electron.js', 'SQLite', 'Tavily', 'React']) expect(ALREADY_USED.test(t)).toBe(true)
+    for (const t of ['Tauri', 'Graph Memory Architecture', 'LanceDB']) expect(ALREADY_USED.test(t)).toBe(false)
   })
 })
 

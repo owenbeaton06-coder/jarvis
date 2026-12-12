@@ -210,7 +210,7 @@ export function App() {
       </>
     ),
     nexus: (
-      <section className="col-span-2 flex min-h-0 flex-col">
+      <section className="col-span-3 flex min-h-0 flex-col">
         <Nexus />
       </section>
     ),
@@ -252,7 +252,7 @@ export function App() {
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
           {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks'} /> : layouts[mode]}
-          {(centerView || mode !== 'standby') && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && (
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && (
             <aside className="min-h-0">
               <Comms />
             </aside>

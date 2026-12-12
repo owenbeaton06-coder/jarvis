@@ -118,6 +118,18 @@ test('modes switch layouts', async () => {
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await page.screenshot({ path: 'test-results/nexus.png' })
+  // Chat sits behind the corner orb: closed, the map spans the window and is centred.
+  const chat = page.getByTestId('nexus-chat')
+  await expect(chat).toHaveAttribute('aria-hidden', 'true')
+  const box = (await nexus.boundingBox())!
+  const vw = page.viewportSize()!.width
+  expect(Math.abs(box.x + box.width / 2 - vw / 2)).toBeLessThan(20)
+  await page.getByTestId('nexus-chat-orb').click()
+  await expect(chat.getByPlaceholder(/Instruct JARVIS/)).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test-results/nexus-chat.png' })
+  await page.getByTestId('nexus-chat-orb').click()
+  await expect(chat).toHaveAttribute('aria-hidden', 'true')
   await modes.getByRole('button', { name: 'Voice' }).click()
   await expect(page.getByText('Intelligence centre')).toBeHidden()
   await modes.getByRole('button', { name: 'Standby' }).click()

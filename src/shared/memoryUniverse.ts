@@ -32,6 +32,8 @@ export interface UniverseNode {
   content: string | null
   category: string
   createdAt: string
+  /** When the record itself last changed (content, category, status). */
+  updatedAt: string | null
   lastUsedAt: string | null
   useCount: number
   importance: number

@@ -225,7 +225,7 @@ function Legend({ data }: { data: UniverseData | null }) {
   )
 }
 
-function Detail({ node, data, byId, onSelect, onClose }: { node: UniverseNode; data: UniverseData; byId: Map<string, UniverseNode>; onSelect: (n: UniverseNode) => void; onClose: () => void }) {
+export function Detail({ node, data, byId, onSelect, onClose, colors = GROUP_COLOR }: { node: UniverseNode; data: UniverseData; byId: Map<string, UniverseNode>; onSelect: (n: UniverseNode) => void; onClose: () => void; colors?: Record<UniverseGroup, string> }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(node.content ?? '')
   useEffect(() => (setEditing(false), setText(node.content ?? '')), [node.id])
@@ -242,7 +242,7 @@ function Detail({ node, data, byId, onSelect, onClose }: { node: UniverseNode; d
   return (
     <div className="space-y-2.5 text-[12.5px]">
       <div className="flex items-start gap-2">
-        <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: GROUP_COLOR[node.group] }} />
+        <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors[node.group] }} />
         <h3 className="min-w-0 flex-1 text-[14px] leading-snug text-ink">{node.label}</h3>
         <button className="text-muted hover:text-accent" onClick={onClose} aria-label="Close details">
           <X size={14} />
@@ -257,6 +257,12 @@ function Detail({ node, data, byId, onSelect, onClose }: { node: UniverseNode; d
         <dd>{node.source}</dd>
         <dt className="text-muted">Created</dt>
         <dd>{fmtDate(node.createdAt)}</dd>
+        {node.updatedAt && node.updatedAt.slice(0, 16) !== node.createdAt.slice(0, 16) && (
+          <>
+            <dt className="text-muted">Last updated</dt>
+            <dd>{fmtDate(node.updatedAt)}</dd>
+          </>
+        )}
         {node.kind === 'memory' && (
           <>
             <dt className="text-muted">Last used</dt>
@@ -343,7 +349,7 @@ function Detail({ node, data, byId, onSelect, onClose }: { node: UniverseNode; d
 }
 
 /** Fallback (and accessible alternative): the same records and links as a grouped list. */
-function ListView({ data, groups, matches, onSelect, selected }: { data: UniverseData; groups: Set<UniverseGroup>; matches: string[] | null; onSelect: (n: UniverseNode) => void; selected: UniverseNode | null }) {
+export function ListView({ data, groups, matches, onSelect, selected, colors = GROUP_COLOR }: { data: UniverseData; groups: Set<UniverseGroup>; matches: string[] | null; onSelect: (n: UniverseNode) => void; selected: UniverseNode | null; colors?: Record<UniverseGroup, string> }) {
   const set = matches ? new Set(matches) : null
   return (
     <div className="absolute inset-0 overflow-y-auto px-4 py-2 scroll-thin">
@@ -352,7 +358,7 @@ function ListView({ data, groups, matches, onSelect, selected }: { data: Univers
         if (!list.length) return null
         return (
           <section key={g} className="mb-3">
-            <h3 className="mb-1 flex items-center gap-2 font-display text-[10.5px] tracking-[0.18em] uppercase" style={{ color: GROUP_COLOR[g] }}>
+            <h3 className="mb-1 flex items-center gap-2 font-display text-[10.5px] tracking-[0.18em] uppercase" style={{ color: colors[g] }}>
               {GROUP_INFO[g].label} <span className="text-faint">{list.length}</span>
             </h3>
             {list.map((n) => (

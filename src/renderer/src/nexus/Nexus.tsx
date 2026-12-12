@@ -10,6 +10,7 @@ import { EMPTY_FLOW, applyEvent, branchOfJob, decay, linkState, type LinkState, 
 import type { Memory } from '@shared/types'
 import { CenterStage } from '../panels/CenterStage'
 import { Comms } from '../panels/Comms'
+import { NexusMemory } from './NexusMemory'
 import { BRANCH_ICON, STATE, StateBadge, openBranch, useBranches } from '../branches/Branches'
 import { openMemoryUniverse } from '../memory/MemoryUniverse'
 import { openSettings, useStore, type SettingsSection } from '../state/store'
@@ -230,6 +231,15 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
   const assistant = useStore((s) => s.assistant)
   const [hover, setHover] = useState<BranchId | null>(null)
   const [open, setOpen] = useState<BranchId | null>(null)
+  // Memory is not a side panel: it turns NEXUS into the inside of the memory core.
+  const [memory, setMemory] = useState(false)
+  const orbRef = useRef<HTMLDivElement>(null)
+  const openNode = (id: BranchId) => {
+    if (id !== 'memory') return setOpen(id)
+    setOpen(null)
+    setHover(null)
+    setMemory(true)
+  }
   const motion = !reduced()
 
   useEffect(() => {
@@ -269,12 +279,12 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
   const live = BRANCH_IDS.filter((id) => states[id] === 'active' || states[id] === 'processing').length
 
   return (
-    <div ref={host} className="nexus relative min-h-0 flex-1 overflow-hidden rounded-sm" data-testid="nexus">
+    <div ref={host} className={`nexus relative min-h-0 flex-1 overflow-hidden rounded-sm ${memory ? 'memory-mode' : ''}`} data-testid="nexus">
       <ChatOrb open={chatOpen} unread={unread} onClick={onToggleChat} />
-      <Particles busy={live > 0 || assistant !== 'idle'} enabled={motion} />
+      <Particles busy={live > 0 || assistant !== 'idle'} enabled={motion && !memory} />
       {geo && (
         <>
-          <svg className="pointer-events-none absolute inset-0" width={geo.w} height={geo.h} aria-hidden>
+          <svg className="nexus-fadeable pointer-events-none absolute inset-0" width={geo.w} height={geo.h} aria-hidden>
             <defs>
               <radialGradient id="nexus-halo">
                 <stop offset="0%" stopColor="rgba(64,196,255,0.16)" />
@@ -336,6 +346,7 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
 
           {/* Packets: a dot travelling along the real path, e.g. Intelligence → Brain → Finance. */}
           {motion &&
+            !memory &&
             flow.transfers.map((t) =>
               [
                 t.from !== 'brain' && geo.nodes[t.from]
@@ -371,18 +382,20 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
 
           {/* The existing JARVIS core: real assistant state, click to talk. */}
           <div
-            className="absolute flex flex-col"
+            ref={orbRef}
+            className="nexus-orb absolute flex flex-col"
             style={{
               left: geo.cx - geo.orb / 2,
               top: geo.cy - geo.orb / 2,
               width: geo.orb,
-              height: geo.orb
+              height: geo.orb,
+              transform: memory ? 'scale(var(--orb-k, 1.1))' : 'scale(1)'
             }}
           >
             <CenterStage holo />
           </div>
           <button
-            className="no-drag absolute -translate-x-1/2 font-display text-[9px] tracking-[0.3em] uppercase transition hover:text-accent"
+            className="nexus-fadeable no-drag absolute -translate-x-1/2 font-display text-[9px] tracking-[0.3em] uppercase transition hover:text-accent"
             style={{
               left: geo.cx,
               top: Math.max(4, geo.cy - geo.orb * 0.4),
@@ -397,27 +410,29 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
             ◆ Brain · {LINK[states.brain].label}
           </button>
 
-          {RING.map((id) => (
-            <Node
-              key={id}
-              id={id}
-              geo={geo}
-              b={byId.get(id)}
-              st={states[id]}
-              label={flow.links[id]?.label ?? null}
-              jobs={jobs[id]}
-              hot={hover === id || open === id}
-              onHover={setHover}
-              onOpen={setOpen}
-            />
-          ))}
+          <div className="nexus-fadeable">
+            {RING.map((id) => (
+              <Node
+                key={id}
+                id={id}
+                geo={geo}
+                b={byId.get(id)}
+                st={states[id]}
+                label={flow.links[id]?.label ?? null}
+                jobs={jobs[id]}
+                hot={hover === id || open === id}
+                onHover={setHover}
+                onOpen={openNode}
+              />
+            ))}
+          </div>
 
-          {hover && hover !== open && <Tooltip id={hover} geo={geo} b={byId.get(hover)} st={states[hover]} label={flow.links[hover]?.label ?? null} jobs={jobs[hover]} />}
+          {hover && hover !== open && !memory && <Tooltip id={hover} geo={geo} b={byId.get(hover)} st={states[hover]} label={flow.links[hover]?.label ?? null} jobs={jobs[hover]} />}
         </>
       )}
 
       {/* HUD readouts */}
-      <div className="pointer-events-none absolute top-3 left-4 flex items-center gap-2 font-display text-[10px] tracking-[0.28em] uppercase text-muted">
+      <div className="nexus-fadeable pointer-events-none absolute top-3 left-4 flex items-center gap-2 font-display text-[10px] tracking-[0.28em] uppercase text-muted">
         <Network size={13} className="text-accent" />
         <span className="text-ink/90">Nexus</span>
         <span>·</span>
@@ -425,8 +440,13 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
         <span>·</span>
         <span style={{ color: live ? LINK.active.color : undefined }}>{live ? `${live} active` : 'Quiet'}</span>
       </div>
-      <OpsFeed ops={flow.ops} onOpen={setOpen} />
-      <div className="pointer-events-none absolute right-4 bottom-3 flex flex-col items-end gap-1 font-display text-[8.5px] tracking-[0.18em] uppercase text-muted" aria-label="Link states">
+      <div className="nexus-fadeable">
+        <OpsFeed ops={flow.ops} onOpen={openNode} />
+      </div>
+      <div
+        className="nexus-fadeable pointer-events-none absolute right-4 bottom-3 flex flex-col items-end gap-1 font-display text-[8.5px] tracking-[0.18em] uppercase text-muted"
+        aria-label="Link states"
+      >
         {(Object.keys(LINK) as LinkState[]).map((k) => (
           <span key={k} className="flex items-center gap-1.5">
             <span className="inline-block h-[2px] w-3.5" style={{ background: LINK[k].color }} />
@@ -435,6 +455,14 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
         ))}
       </div>
 
+      {memory && geo && (
+        <NexusMemory
+          reduced={!motion}
+          centerOffset={geo.orb * 0.11}
+          onScale={(k) => orbRef.current?.style.setProperty('--orb-k', String(Math.min(2.2, Math.max(0.55, k * 1.1))))}
+          onExit={() => setMemory(false)}
+        />
+      )}
       {open && <NodePanel id={open} summary={byId.get(open)} st={states[open]} flow={flow} jobs={jobs[open]} onClose={() => setOpen(null)} />}
     </div>
   )

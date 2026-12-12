@@ -1241,3 +1241,60 @@ button:hover > .nexus-chat-orb {
     animation: none;
   }
 }
+
+/* ---------- NEXUS memory mode ---------- */
+.nexus-fadeable {
+  transition: opacity 0.7s ease;
+}
+/* Opacity only: a blur here re-filters the whole map every frame the 3D layer moves (halved the frame rate). */
+.nexus.memory-mode .nexus-fadeable {
+  opacity: 0.06;
+}
+.nexus.memory-mode .nexus-fadeable,
+.nexus.memory-mode .nexus-fadeable * {
+  pointer-events: none !important;
+}
+.nexus-orb {
+  /* scale around the sphere itself (HoloCore draws it a little above its box centre) */
+  transform-origin: 50% 39%;
+  transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nexus.memory-mode .holo-caption {
+  opacity: 0;
+}
+.nexus-mem-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 240px;
+  padding: 2px 8px 3px;
+  border-left: 2px solid var(--c);
+  background: linear-gradient(90deg, rgba(4, 16, 34, 0.82), rgba(4, 16, 34, 0.2));
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+}
+.nexus-mem-label .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: #dff6ff;
+}
+.nexus-mem-label .m {
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c);
+}
+.nexus-mem-label:hover,
+.nexus-mem-label.rel {
+  background: linear-gradient(90deg, rgba(8, 30, 56, 0.92), rgba(8, 30, 56, 0.3));
+}
+.nexus-mem-label.sel {
+  border-left-width: 3px;
+  background: rgba(8, 32, 60, 0.95);
+  box-shadow: 0 0 16px -4px var(--c);
+}

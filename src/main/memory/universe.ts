@@ -47,7 +47,7 @@ export function buildUniverse(r: Repos, opts: { limit?: number } = {}): Universe
   let sensitiveHidden = 0
 
   for (const p of projects)
-    add({ id: `project:${p.id}`, kind: 'project', group: 'projects', label: p.name, content: p.description || null, category: 'project', createdAt: p.createdAt, lastUsedAt: p.updatedAt, useCount: 0, importance: 3, confidence: null, verified: null, status: p.status, sensitive: false, source: 'Project', conversationId: null, projectId: p.id })
+    add({ id: `project:${p.id}`, kind: 'project', group: 'projects', label: p.name, content: p.description || null, category: 'project', createdAt: p.createdAt, updatedAt: p.updatedAt, lastUsedAt: p.updatedAt, useCount: 0, importance: 3, confidence: null, verified: null, status: p.status, sensitive: false, source: 'Project', conversationId: null, projectId: p.id })
 
   // Conversations that memories were learned in, plus recently summarised ones.
   const convIds = new Set<number>([...mems.map((m) => m.conversationId).filter((x): x is number => !!x), ...[...episodes.keys()].slice(0, 150)])
@@ -55,7 +55,7 @@ export function buildUniverse(r: Repos, opts: { limit?: number } = {}): Universe
     const ep = episodes.get(id)
     const title = ep?.title || convTitle.get(id)
     if (!title || title.startsWith('Background · ') || title.startsWith('Diagnostics:')) continue
-    add({ id: `conversation:${id}`, kind: 'conversation', group: 'conversations', label: firstLine(title), content: ep?.summary ? redact(ep.summary) : null, category: 'conversation', createdAt: ep?.startedAt ?? '', lastUsedAt: null, useCount: 0, importance: 2, confidence: null, verified: null, status: 'summary', sensitive: false, source: 'Conversation summary', conversationId: id, projectId: null })
+    add({ id: `conversation:${id}`, kind: 'conversation', group: 'conversations', label: firstLine(title), content: ep?.summary ? redact(ep.summary) : null, category: 'conversation', createdAt: ep?.startedAt ?? '', updatedAt: null, lastUsedAt: null, useCount: 0, importance: 2, confidence: null, verified: null, status: 'summary', sensitive: false, source: 'Conversation summary', conversationId: id, projectId: null })
   }
 
   for (const m of mems) {
@@ -68,6 +68,7 @@ export function buildUniverse(r: Repos, opts: { limit?: number } = {}): Universe
       content: m.sensitive ? null : redact(m.content),
       category: m.category,
       createdAt: m.createdAt,
+      updatedAt: m.updatedAt,
       lastUsedAt: m.lastUsedAt,
       useCount: m.useCount,
       importance: m.importance,

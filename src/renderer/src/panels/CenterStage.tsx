@@ -87,7 +87,7 @@ export function CenterStage({ compact = false, holo = false }: { compact?: boole
       <div className="relative flex min-h-0 flex-1 flex-col items-center">
         <div className="relative min-h-0 w-full flex-1">
           <HoloCore state={assistant} mode={mode} reduceMotion={!!settings?.appearance.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches} onActivate={talk} />
-          <div className="pointer-events-none absolute inset-x-0 bottom-[2%] flex flex-col items-center gap-0.5">
+          <div className="holo-caption pointer-events-none absolute inset-x-0 bottom-[2%] flex flex-col items-center gap-0.5 transition-opacity duration-500">
             <div className="font-display text-[clamp(18px,2vw,30px)] font-bold tracking-[0.32em] text-[#dff6ff] glow-text">J.A.R.V.I.S.</div>
             <motion.div key={assistant} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className={`font-display text-[12px] tracking-[0.32em] uppercase ${assistant === 'error' ? 'text-crimson' : assistant === 'executing' ? 'text-amber' : 'text-ink/85'}`}>
               {assistant === 'idle' ? (blocked ? 'Attention needed' : 'Systems online') : STATE_TEXT[assistant]}

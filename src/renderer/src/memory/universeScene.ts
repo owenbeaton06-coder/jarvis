@@ -26,6 +26,27 @@ const DIRS: Record<UniverseGroup, THREE.Vector3> = {
   conversations: new THREE.Vector3(-0.1, 0, -1)
 }
 const CLUSTER_DIST = 70
+const ORIGIN = new THREE.Vector3()
+
+/** NEXUS palette: the same groups in the NEXUS cyan / electric-blue scheme (with the subtle yellow accent). */
+export const NEXUS_GROUP_COLOR: Record<UniverseGroup, string> = {
+  personal: '#4fc3ff',
+  preferences: '#8fb0ff',
+  projects: '#3fe6c8',
+  knowledge: '#b49cff',
+  events: '#ffd36b',
+  conversations: '#d8f6ff'
+}
+
+/**
+ * NEXUS variant: the JARVIS orb (drawn by HoloCore behind this transparent canvas) is the core, so the
+ * scene draws no core of its own, keeps the camera orbiting it, connects memories to it, labels the most
+ * relevant memories in place, and reports the zoom so the orb can scale with the camera.
+ */
+export interface NexusOptions {
+  labels: HTMLElement
+  onScale?: (scale: number) => void
+}
 
 export interface SceneEvents {
   hover: (node: UniverseNode | null, x: number, y: number) => void
@@ -81,11 +102,22 @@ export class UniverseScene {
   private fly: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number } | null = null
   private ray = new THREE.Raycaster()
   private disposed = false
+  // NEXUS variant
+  private spokes: THREE.LineSegments | null = null
+  private neighbors = new Set<number>()
+  private delay: number[] = []
+  private introStart = -1
+  private labelEls = new Map<number, HTMLDivElement>()
+  private labelOrder: number[] = []
+  private labelSize = new Map<number, { w: number; h: number }>()
+  private refDist = 1
+  private lastScale = 0
+  private tmp = new THREE.Vector3()
 
   constructor(
     private host: HTMLElement,
     private ev: SceneEvents,
-    private opts: { reducedMotion: boolean }
+    private opts: { reducedMotion: boolean; nexus?: NexusOptions }
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -104,8 +136,16 @@ export class UniverseScene {
     this.controls.addEventListener('change', () => (this.dirty = true))
     this.controls.addEventListener('start', () => (this.controls.autoRotate = false))
     this.core = this.makeCore()
+    this.core.visible = !opts.nexus // in NEXUS the JARVIS orb is the core
     this.scene.add(this.core)
-    this.scene.fog = new THREE.FogExp2(0x02060a, 0.0016)
+    this.scene.fog = new THREE.FogExp2(opts.nexus ? 0x020814 : 0x02060a, opts.nexus ? 0.0022 : 0.0016)
+    if (opts.nexus) {
+      // The orb stays at the centre of the view: orbit and zoom around it, no panning away from it.
+      this.controls.enablePan = false
+      this.controls.minDistance = 70
+      this.controls.maxDistance = 700
+      this.controls.autoRotateSpeed = 0.18
+    }
     const el = this.renderer.domElement
     el.addEventListener('pointermove', this.onMove)
     el.addEventListener('pointerleave', () => this.setHover(null, 0, 0))
@@ -138,7 +178,8 @@ export class UniverseScene {
     this.nodes.forEach((n, i) => byGroup.set(n.group, [...(byGroup.get(n.group) ?? []), i]))
     this.pos = new Array(this.nodes.length)
     for (const [g, list] of byGroup) {
-      const center = DIRS[g].clone().normalize().multiplyScalar(CLUSTER_DIST)
+      // NEXUS spreads the categories further out so they sit around the orb rather than on it.
+      const center = DIRS[g].clone().normalize().multiplyScalar(this.opts.nexus ? 105 : CLUSTER_DIST)
       // More important / project hubs closer to the cluster centre; spread on a Fibonacci sphere.
       const sorted = [...list].sort((a, b) => this.weight(this.nodes[b]) - this.weight(this.nodes[a]))
       const R = 10 + Math.sqrt(sorted.length) * 5.5
@@ -158,6 +199,11 @@ export class UniverseScene {
       if (hub !== undefined) this.pos[i].lerp(this.pos[hub], 0.55)
     })
     this.base = this.nodes.map((n) => (n.kind === 'project' ? 2.4 : n.kind === 'conversation' ? 1.6 : 0.8 + n.importance * 0.3))
+    // NEXUS: memories appear from the orb outward, most important first (staggered over ~1.4 s).
+    const order = this.nodes.map((_, i) => i).sort((a, b) => this.weight(this.nodes[b]) - this.weight(this.nodes[a]))
+    this.delay = new Array(this.nodes.length).fill(0)
+    order.forEach((i, k) => (this.delay[i] = (k / Math.max(1, order.length)) * 1.4))
+    this.introStart = this.opts.nexus && !this.opts.reducedMotion ? this.clock.elapsedTime : -1
     const day = 48 * 3600_000
     this.recent = this.nodes.map((n, i) => ({ n, i })).filter(({ n }) => Date.now() - Date.parse(n.lastUsedAt ?? n.createdAt) < day).map(({ i }) => i)
 
@@ -172,7 +218,7 @@ export class UniverseScene {
     const hc = new Float32Array(this.nodes.length * 3)
     this.nodes.forEach((n, i) => {
       this.pos[i].toArray(hp, i * 3)
-      new THREE.Color(GROUP_COLOR[n.group]).toArray(hc, i * 3)
+      new THREE.Color(this.color(n.group)).toArray(hc, i * 3)
     })
     const hg = new THREE.BufferGeometry()
     hg.setAttribute('position', new THREE.BufferAttribute(hp, 3))
@@ -184,6 +230,11 @@ export class UniverseScene {
     this.buildParticles()
     this.applyInstances()
     this.recenter(false)
+    this.syncLabels()
+  }
+
+  private color(g: UniverseGroup): string {
+    return (this.opts.nexus ? NEXUS_GROUP_COLOR : GROUP_COLOR)[g]
   }
 
   private weight(n: UniverseNode): number {
@@ -194,7 +245,7 @@ export class UniverseScene {
     if (e.kind === 'conflict') return new THREE.Color('#ff4d5e')
     if (e.kind === 'replaced') return new THREE.Color('#6b7c88')
     if (e.kind === 'similar') return new THREE.Color('#3fe6ff')
-    return new THREE.Color(GROUP_COLOR[this.nodes[a].group])
+    return new THREE.Color(this.color(this.nodes[a].group))
   }
 
   private shown(i: number): boolean {
@@ -202,7 +253,8 @@ export class UniverseScene {
   }
 
   private rebuildLines(): void {
-    for (const l of [this.lines, this.focusLines]) if (l) (this.scene.remove(l), l.geometry.dispose())
+    for (const l of [this.lines, this.focusLines, this.spokes]) if (l) (this.scene.remove(l), l.geometry.dispose())
+    this.spokes = null
     const p: number[] = []
     const c: number[] = []
     const fp: number[] = []
@@ -226,14 +278,34 @@ export class UniverseScene {
     }
     this.lines = mk(p, c, this.selected !== null || this.highlighted.size ? 0.07 : 0.18)
     this.focusLines = mk(fp, fc, 0.95)
+    if (this.opts.nexus) {
+      // Spokes: the orb's connection to each memory (the most important few hundred; the selected one bright).
+      const sp: number[] = []
+      const sc: number[] = []
+      const shown = this.nodes.map((_, i) => i).filter((i) => this.shown(i))
+      const top = shown.sort((a, b) => this.weight(this.nodes[b]) - this.weight(this.nodes[a])).slice(0, 320)
+      if (this.selected !== null && !top.includes(this.selected)) top.push(this.selected)
+      for (const i of top) {
+        const col = new THREE.Color(this.color(this.nodes[i].group)).multiplyScalar(i === this.selected ? 1 : this.selected !== null ? 0.25 : 0.55)
+        sp.push(0, 0, 0, ...this.pos[i].toArray())
+        sc.push(...col.clone().multiplyScalar(0.15).toArray(), ...col.toArray())
+      }
+      this.spokes = mk(sp, sc, 0.5)
+    }
     this.dirty = true
   }
 
   private buildParticles(): void {
     if (this.particles) (this.scene.remove(this.particles), this.particles.geometry.dispose())
     this.particles = null
-    if (this.opts.reducedMotion || !this.edges.length) return
+    if (this.opts.reducedMotion || (!this.edges.length && !this.opts.nexus) || !this.nodes.length) return
     const pool = this.edges.map((e) => [this.index.get(e.source), this.index.get(e.target)] as const).filter((x): x is readonly [number, number] => x[0] !== undefined && x[1] !== undefined)
+    // NEXUS: data also flows between the orb (-1) and the most important memories.
+    if (this.opts.nexus) {
+      const top = this.nodes.map((_, i) => i).sort((a, b) => this.weight(this.nodes[b]) - this.weight(this.nodes[a])).slice(0, 80)
+      for (const i of top) pool.push([-1, i] as const)
+    }
+    if (!pool.length) return
     const n = Math.min(500, pool.length * 2)
     this.particleEdges = Array.from({ length: n }, (_, k) => {
       const [a, b] = pool[k % pool.length]
@@ -253,12 +325,13 @@ export class UniverseScene {
     const recent = new Set(this.recent)
     for (let i = 0; i < this.nodes.length; i++) {
       const show = this.shown(i)
-      const lit = this.highlighted.has(i) || i === this.selected || i === this.hovered
-      let s = show ? this.base[i] * (lit ? 1.6 : 1) : 0
+      const lit = this.highlighted.has(i) || i === this.selected || i === this.hovered || this.neighbors.has(i)
+      const f = this.appear(i, time)
+      let s = show ? this.base[i] * (i === this.selected ? 1.9 : lit ? 1.45 : 1) * f : 0
       if (show && recent.has(i) && !this.opts.reducedMotion) s *= 1 + 0.25 * Math.sin(time * 3 + i)
-      m.makeScale(s, s, s).setPosition(this.pos[i])
+      m.makeScale(s, s, s).setPosition(this.at(i, time))
       this.mesh.setMatrixAt(i, m)
-      col.set(GROUP_COLOR[this.nodes[i].group])
+      col.set(this.color(this.nodes[i].group))
       if (this.nodes[i].status === 'pending') col.lerp(new THREE.Color('#ffffff'), 0.35)
       if (dim && !lit) col.multiplyScalar(0.25)
       if (lit) col.lerp(new THREE.Color('#ffffff'), 0.35)
@@ -269,7 +342,7 @@ export class UniverseScene {
     if (this.halos) {
       const sizes = this.halos.geometry.getAttribute('position') as THREE.BufferAttribute
       for (let i = 0; i < this.nodes.length; i++) {
-        const p = this.shown(i) ? this.pos[i] : new THREE.Vector3(0, 99999, 0)
+        const p = this.shown(i) && this.appear(i, time) > 0 ? this.at(i, time) : new THREE.Vector3(0, 99999, 0)
         sizes.setXYZ(i, p.x, p.y, p.z)
       }
       sizes.needsUpdate = true
@@ -277,10 +350,28 @@ export class UniverseScene {
     this.dirty = true
   }
 
+  /** Intro progress of a node (0 → 1); always 1 outside NEXUS or with reduced motion. */
+  private appear(i: number, time: number): number {
+    if (this.introStart < 0) return 1
+    const f = (time - this.introStart - this.delay[i]) / 0.7
+    return f <= 0 ? 0 : f >= 1 ? 1 : 1 - Math.pow(1 - f, 3)
+  }
+
+  /** Where a node is drawn now (it travels out from the orb during the intro). */
+  private at(i: number, time: number): THREE.Vector3 {
+    const f = this.appear(i, time)
+    return f >= 1 ? this.pos[i] : this.tmp.copy(this.pos[i]).multiplyScalar(0.15 + 0.85 * f).clone()
+  }
+
+  private introRunning(time: number): boolean {
+    return this.introStart >= 0 && time - this.introStart < 1.4 + 0.7 + 0.6
+  }
+
   setVisibleGroups(groups: Set<UniverseGroup>): void {
     this.visible = new Set(groups)
     this.rebuildLines()
     this.applyInstances()
+    this.syncLabels()
   }
 
   /** Highlight search matches and fly to them (ids of real records from the memory backend). */
@@ -288,6 +379,7 @@ export class UniverseScene {
     this.highlighted = new Set(ids.map((id) => this.index.get(id)).filter((x): x is number => x !== undefined))
     this.rebuildLines()
     this.applyInstances()
+    this.syncLabels()
     if (flyTo && this.highlighted.size) {
       const c = new THREE.Vector3()
       for (const i of this.highlighted) c.add(this.pos[i])
@@ -301,8 +393,18 @@ export class UniverseScene {
   select(id: string | null, fly = true): void {
     const i = id ? this.index.get(id) : undefined
     this.selected = i ?? null
+    // Light the memories it is actually linked to (recorded associations only).
+    this.neighbors = new Set<number>()
+    if (i !== undefined)
+      for (const e of this.edges) {
+        const a = this.index.get(e.source)
+        const b = this.index.get(e.target)
+        if (a === i && b !== undefined) this.neighbors.add(b)
+        if (b === i && a !== undefined) this.neighbors.add(a)
+      }
     this.rebuildLines()
     this.applyInstances()
+    this.syncLabels()
     if (fly && i !== undefined) this.flyTo(this.pos[i], 90)
   }
 
@@ -310,6 +412,16 @@ export class UniverseScene {
     this.controls.autoRotate = !this.opts.reducedMotion
     const extent = this.pos.reduce((m, p) => Math.max(m, p.length()), 120)
     const to = new THREE.Vector3(0, extent * 0.35, extent * 2.1)
+    this.refDist = to.length()
+    if (this.opts.nexus && !animate && !this.opts.reducedMotion) {
+      // Entering memory mode: start further out and move in towards the orb.
+      this.camera.position.copy(to.clone().multiplyScalar(1.9))
+      this.controls.target.set(0, 0, 0)
+      this.controls.update()
+      this.fly = { from: this.camera.position.clone(), to, tFrom: new THREE.Vector3(), tTo: new THREE.Vector3(), t: 0 }
+      this.dirty = true
+      return
+    }
     if (animate && !this.opts.reducedMotion) this.fly = { from: this.camera.position.clone(), to, tFrom: this.controls.target.clone(), tTo: new THREE.Vector3(), t: 0 }
     else {
       this.camera.position.copy(to)
@@ -329,6 +441,32 @@ export class UniverseScene {
 
   private flyTo(target: THREE.Vector3, dist: number): void {
     this.controls.autoRotate = false
+    if (this.opts.nexus) {
+      // Anchored on the orb: swing round so the target sits beside the orb (left of centre, clear of the
+      // detail panel), a little closer than the overview — never directly in front of the core.
+      void dist
+      const d = target.lengthSq() > 1 ? target.clone().normalize() : this.camera.position.clone().normalize()
+      const range = Math.max(this.controls.minDistance + 20, Math.min(this.camera.position.length(), this.refDist) * 0.82, target.length() * 2)
+      const up = new THREE.Vector3(0, 1, 0)
+      const pick = [0.75, -0.75]
+        .map((ang) => {
+          const c = d.clone().applyAxisAngle(up, ang)
+          c.y = c.y * 0.5 + 0.22
+          c.normalize().multiplyScalar(range)
+          const right = new THREE.Vector3().crossVectors(c.clone().negate().normalize(), up).normalize()
+          return { c, x: target.dot(right) }
+        })
+        .sort((a, b) => a.x - b.x)[0]
+      const to = pick.c
+      if (this.opts.reducedMotion) {
+        this.camera.position.copy(to)
+        this.controls.update()
+        this.dirty = true
+        return
+      }
+      this.fly = { from: this.camera.position.clone(), to, tFrom: new THREE.Vector3(), tTo: new THREE.Vector3(), t: 0 }
+      return
+    }
     const dir = this.camera.position.clone().sub(this.controls.target).normalize()
     const to = target.clone().add(dir.multiplyScalar(dist))
     if (this.opts.reducedMotion) {
@@ -414,23 +552,120 @@ export class UniverseScene {
         const a = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute
         const v = new THREE.Vector3()
         this.particleEdges.forEach((p, k) => {
-          if (!this.shown(p.a) || !this.shown(p.b)) return a.setXYZ(k, 0, 99999, 0)
+          if ((p.a >= 0 && !this.shown(p.a)) || !this.shown(p.b) || this.appear(p.b, t) < 1) return a.setXYZ(k, 0, 99999, 0)
           const f = (p.phase + t * p.speed) % 1
-          v.lerpVectors(this.pos[p.a], this.pos[p.b], f)
+          v.lerpVectors(p.a < 0 ? ORIGIN : this.pos[p.a], this.pos[p.b], f)
           a.setXYZ(k, v.x, v.y, v.z)
         })
         a.needsUpdate = true
       }
-      if (this.recent.length) this.applyInstances(t)
+      if (this.recent.length || this.introRunning(t)) this.applyInstances(t)
+      if (this.opts.nexus && this.introStart >= 0) {
+        const k = Math.min(1, Math.max(0, (t - this.introStart - 0.5) / 1.2))
+        for (const l of [this.lines, this.spokes]) if (l) (l.material as THREE.LineBasicMaterial).opacity = (l === this.spokes ? 0.5 : this.selected !== null || this.highlighted.size ? 0.07 : 0.22) * k
+        if (k >= 1 && !this.introRunning(t)) this.introStart = -1
+      }
       this.dirty = true
     }
     if (this.dirty || changed) {
       this.renderer.render(this.scene, this.camera)
+      if (this.opts.nexus) this.afterRender(t)
       this.dirty = false
     }
   }
 
+  // ---------- NEXUS labels and orb scale ----------
+
+  /** Which memories carry a floating label: selection and its links, matches, then the most important. */
+  private labelSet(): number[] {
+    const want: number[] = []
+    const add = (i: number) => this.shown(i) && !want.includes(i) && want.push(i)
+    if (this.selected !== null) add(this.selected)
+    for (const i of this.neighbors) if (want.length < 14) add(i)
+    for (const i of this.highlighted) if (want.length < 30) add(i)
+    const top = this.nodes.map((_, i) => i).sort((a, b) => this.weight(this.nodes[b]) - this.weight(this.nodes[a]))
+    for (const i of top) if (want.length < (this.selected !== null || this.highlighted.size ? 20 : 22)) add(i)
+    return want
+  }
+
+  private syncLabels(): void {
+    const host = this.opts.nexus?.labels
+    if (!host) return
+    this.labelOrder = this.labelSet()
+    const want = new Set(this.labelOrder)
+    for (const [i, el] of this.labelEls) if (!want.has(i)) (el.remove(), this.labelEls.delete(i), this.labelSize.delete(i))
+    for (const i of want) {
+      if (this.labelEls.has(i)) continue
+      const n = this.nodes[i]
+      const el = document.createElement('div')
+      el.className = 'nexus-mem-label'
+      el.style.setProperty('--c', this.color(n.group))
+      const when = n.updatedAt ?? n.createdAt
+      const date = when ? new Date(when).toLocaleDateString([], { month: 'short', day: 'numeric', year: new Date(when).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : ''
+      const title = document.createElement('div')
+      title.className = 't'
+      title.textContent = n.sensitive ? 'Sensitive memory' : n.label.length > 42 ? `${n.label.slice(0, 41)}…` : n.label
+      const meta = document.createElement('div')
+      meta.className = 'm'
+      meta.textContent = `${n.kind === 'memory' ? n.category : n.kind}${date ? ` · ${date}` : ''}`
+      el.append(title, meta)
+      el.addEventListener('click', () => this.ev.select(n))
+      el.addEventListener('pointerenter', () => (this.controls.autoRotate = false)) // hold still while aiming
+      el.dataset.id = n.id
+      host.appendChild(el)
+      this.labelEls.set(i, el)
+    }
+    for (const [i, el] of this.labelEls) el.classList.toggle('sel', i === this.selected)
+    for (const [i, el] of this.labelEls) el.classList.toggle('rel', this.neighbors.has(i) || this.highlighted.has(i))
+  }
+
+  private afterRender(t: number): void {
+    const host = this.opts.nexus!.labels
+    const w = host.clientWidth
+    const h = host.clientHeight
+    const v = new THREE.Vector3()
+    const camDist = this.camera.position.length()
+    // Place labels in priority order (selection, its links, matches, importance); one that would overlap a
+    // label already placed waits until the view turns, so text never piles up.
+    const placed: { x: number; y: number; w: number; h: number }[] = []
+    for (const i of this.labelOrder) {
+      const el = this.labelEls.get(i)
+      if (!el) continue
+      const f = this.appear(i, t)
+      v.copy(this.at(i, t)).project(this.camera)
+      const depth = this.camera.position.distanceTo(this.at(i, t))
+      let vis = f > 0.6 && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05
+      const x = ((v.x + 1) / 2) * w
+      const y = ((1 - v.y) / 2) * h
+      if (vis) {
+        let size = this.labelSize.get(i)
+        if (!size) {
+          el.style.display = ''
+          size = { w: el.offsetWidth || 160, h: el.offsetHeight || 30 }
+          this.labelSize.set(i, size)
+        }
+        const r = { x: x - size.w / 2 - 4, y: y + 10 - 3, w: size.w + 8, h: size.h + 6 }
+        if (i !== this.selected && placed.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h)) vis = false
+        else placed.push(r)
+      }
+      el.style.display = vis ? '' : 'none'
+      if (!vis) continue
+      const near = Math.max(0.35, Math.min(1, camDist / depth))
+      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, 10px) scale(${0.8 + 0.2 * near})`
+      el.style.opacity = String(i === this.selected ? 1 : Math.max(0.35, near * near))
+      el.style.zIndex = String(Math.round(1000 - depth))
+    }
+    const scale = this.refDist / Math.max(1, camDist)
+    if (Math.abs(scale - this.lastScale) > 0.004) {
+      this.lastScale = scale
+      this.opts.nexus!.onScale?.(scale)
+    }
+  }
+
   private clearGraph(): void {
+    for (const el of this.labelEls.values()) el.remove()
+    this.labelEls.clear()
+    if (this.spokes) (this.scene.remove(this.spokes), this.spokes.geometry.dispose(), (this.spokes = null))
     for (const o of [this.mesh, this.halos, this.lines, this.focusLines, this.particles]) {
       if (!o) continue
       this.scene.remove(o)

@@ -263,7 +263,12 @@ export interface AlertSettings {
 export const DEFAULT_ALERTS: AlertSettings = { enabled: true, priceMovePct: 5, portfolioMovePct: 2, concentrationPct: 20, earnings: true, classificationChanges: true, news: false, muted: [] }
 
 export interface MarketStatus {
+  /** Any market data source is configured. */
   configured: boolean
+  twelveData: boolean
+  /** Alpha Vantage (free): Canadian end-of-day prices when the Twelve Data plan has none. */
+  alphaVantage: { configured: boolean; usedToday: number; dailyLimit: number; tsx: 'verified' | 'refused' | null; message: string | null }
+  canadianSource: 'Twelve Data' | 'Alpha Vantage' | null
   plan: string | null
   /** Credits per minute on the plan. */
   perMinute: number | null

@@ -11,11 +11,17 @@ import { parseCsv } from '@shared/finance/analysis'
 import type { FinanceService } from '../service'
 import { applyTrade, concentration, portfolioVolatility, recommend, type HoldingContext } from './analysis'
 import { MarketError, TwelveData, isCanadian } from './twelvedata'
+import { AV_DAILY_LIMIT, AlphaVantage, avSymbol } from './alphavantage'
+
+/** Market data providers whose quotes JARVIS records (anything else is a price the user entered). */
+export const PROVIDERS = new Set(['Twelve Data', 'Alpha Vantage'])
 
 export interface MarketDeps {
   db: Database.Database
   finance: FinanceService
   key: () => string | null
+  /** Alpha Vantage key (free): Canadian prices when the Twelve Data plan has none. */
+  avKey?: () => string | null
   fetch?: (url: string, init?: RequestInit) => Promise<Response>
   notify?: (title: string, body: string, level?: 'info' | 'warn') => void
   changed?: () => void
@@ -43,8 +49,15 @@ export function coverage(plan: string | null): MarketStatus['coverage'] {
 
 export class MarketService {
   readonly provider: TwelveData
+  readonly av: AlphaVantage
 
   constructor(private d: MarketDeps) {
+    this.av = new AlphaVantage({
+      key: () => d.avKey?.() ?? null,
+      fetch: d.fetch,
+      now: d.now,
+      usage: { get: (day) => Number(this.kv(`av:usage:${day}`) ?? 0), add: (day, n) => this.setKv(`av:usage:${day}`, String(Number(this.kv(`av:usage:${day}`) ?? 0) + n)) }
+    })
     this.provider = new TwelveData({
       key: d.key,
       fetch: d.fetch,
@@ -100,16 +113,38 @@ export class MarketService {
     const plan = this.plan()
     const cov = coverage(plan)
     return {
-      configured: !!this.d.key(),
+      configured: !!this.d.key() || !!this.d.avKey?.(),
+      twelveData: !!this.d.key(),
+      alphaVantage: { configured: !!this.d.avKey?.(), usedToday: this.av.usedToday(), dailyLimit: AV_DAILY_LIMIT, tsx: (this.kv('av:tsx') as 'verified' | 'refused' | null) ?? null, message: this.kv('av:tsxMessage') },
       plan,
       perMinute: Number(this.kv('perMinute')) || null,
       usedToday: this.provider.usedToday(),
       dailyLimit: cov.profile ? null : 800,
       lastRefresh: this.kv('lastRefresh'),
       lastError: this.kv('lastError'),
-      coverage: cov,
+      coverage: { ...cov, canadianStocks: cov.canadianStocks === 'no' && this.d.avKey?.() && this.kv('av:tsx') !== 'refused' ? 'eod' : cov.canadianStocks },
+      canadianSource: this.d.key() && cov.canadianStocks !== 'no' ? 'Twelve Data' : this.d.avKey?.() ? 'Alpha Vantage' : null,
       news: this.hasNews() ? 'tavily' : 'unavailable'
     }
+  }
+
+  /**
+   * Check the Alpha Vantage key once with a real TSX symbol (one request of the daily 25): its docs show
+   * TSX symbols but don't promise free-key coverage, so JARVIS records what actually happened.
+   */
+  async connectAlphaVantage(): Promise<MarketStatus> {
+    try {
+      const q = await this.av.quote('RY', 'TSX')
+      this.setKv('av:tsx', 'verified')
+      this.setKv('av:tsxMessage', `Verified with RY.TRT: ${q.price} CAD (trading day ${q.stamp.asOf?.slice(0, 10) ?? '?'}).`)
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      const refused = e instanceof MarketError && (e.kind === 'plan' || e.kind === 'not-found' || e.kind === 'auth')
+      this.setKv('av:tsx', refused ? 'refused' : '')
+      this.setKv('av:tsxMessage', m)
+    }
+    this.d.changed?.()
+    return this.status()
   }
 
   /** Verify the key and learn the plan (and so what is available). */
@@ -124,9 +159,19 @@ export class MarketService {
 
   // ---------- prices ----------
 
+  /** Canadian listings come from Alpha Vantage when the Twelve Data plan has no Canadian data (or no Twelve Data key). */
+  private useAv(exchange: string): boolean {
+    return isCanadian(exchange) && !!avSymbol('X', exchange) && !!this.d.avKey?.() && (!this.d.key() || coverage(this.plan()).canadianStocks === 'no')
+  }
+  /** Can any configured source price this listing? */
+  private priceable(exchange: string): boolean {
+    return this.useAv(exchange) || !!this.d.key()
+  }
+
   /** A live quote; also recorded in the ledger so every view sees the same price. */
   async quote(symbol: string, exchange: string, signal?: AbortSignal): Promise<MarketQuote> {
-    const q = await this.cached(`quote:${symbol}:${exchange}`, 60_000, () => this.provider.quote(symbol, exchange, signal))
+    // End-of-day Canadian quotes change once a day: cached for 12 hours to protect the 25-request allowance.
+    const q = this.useAv(exchange) ? await this.cached(`avquote:${symbol}:${exchange}`, 12 * H, () => this.av.quote(symbol, exchange)) : await this.cached(`quote:${symbol}:${exchange}`, 60_000, () => this.provider.quote(symbol, exchange, signal))
     this.record(q, exchange)
     return q
   }
@@ -140,7 +185,7 @@ export class MarketService {
       priceMicro: micro,
       currency: q.currency,
       asOf: q.stamp.asOf ?? this.now().toISOString(),
-      source: 'Twelve Data',
+      source: q.stamp.source,
       delayed: q.stamp.freshness !== 'realtime',
       previousCloseMicro: q.previousClose !== null ? Math.round(q.previousClose * 1e6) : null,
       freshness: q.stamp.freshness
@@ -149,22 +194,30 @@ export class MarketService {
 
   /** Refresh every held position's price (and the FX rate the portfolio needs), then check alerts. */
   async refreshPortfolio(signal?: AbortSignal): Promise<{ updated: number; failed: { symbol: string; reason: string }[] }> {
-    if (!this.d.key()) return { updated: 0, failed: [] }
+    if (!this.d.key() && !this.d.avKey?.()) return { updated: 0, failed: [] }
     const positions = new Map<string, { symbol: string; exchange: string }>()
     for (const h of this.d.finance.ledger.holdings()) if (h.quantityMicro > 0 && h.assetClass !== 'cash') positions.set(`${h.symbol}:${h.exchange}`, { symbol: h.symbol, exchange: h.exchange })
     let updated = 0
     const failed: { symbol: string; reason: string }[] = []
+    const stopped = new Set<string>()
     for (const p of positions.values()) {
       if (signal?.aborted) break
+      const src = this.useAv(p.exchange) ? 'av' : 'td'
+      if (stopped.has(src)) continue
+      if (!this.priceable(p.exchange)) {
+        failed.push({ symbol: p.symbol, reason: isCanadian(p.exchange) ? 'No source for Canadian prices: add a free Alpha Vantage key (or a Twelve Data Grow plan).' : 'No Twelve Data key.' })
+        continue
+      }
       try {
         await this.quote(p.symbol, p.exchange, signal)
         updated++
       } catch (e) {
         failed.push({ symbol: p.symbol, reason: e instanceof Error ? e.message : String(e) })
-        if (e instanceof MarketError && (e.kind === 'auth' || e.kind === 'rate-limited')) break
+        // A rejected key or an exhausted allowance stops that source only; the other keeps going.
+        if (e instanceof MarketError && (e.kind === 'auth' || e.kind === 'rate-limited' || e.kind === 'no-key')) stopped.add(src)
       }
     }
-    await this.refreshFx(signal).catch((e) => failed.push({ symbol: 'USD/CAD', reason: e instanceof Error ? e.message : String(e) }))
+    if (this.d.key()) await this.refreshFx(signal).catch((e) => failed.push({ symbol: 'USD/CAD', reason: e instanceof Error ? e.message : String(e) }))
     this.setKv('lastRefresh', this.now().toISOString())
     this.setKv('lastError', failed.length ? `${failed.length} could not be updated: ${failed[0].symbol} — ${failed[0].reason}` : '')
     if (updated) this.d.finance.snapshot()
@@ -184,6 +237,13 @@ export class MarketService {
   }
 
   async history(symbol: string, exchange: string, range: HistoryRange): Promise<Candle[]> {
+    if (this.useAv(exchange)) {
+      // Alpha Vantage's free daily series covers about the last 100 trading days.
+      const all = await this.cached(`hist:${symbol}:${exchange}:1day:300`, 12 * H, () => this.av.history(symbol, exchange))
+      const days = { '1m': 23, '3m': 66, '6m': 130, ytd: 260, '1y': 260, '5y': 260 }[range]
+      const ytd = `${this.now().getFullYear()}-01-01`
+      return (range === 'ytd' ? all.filter((c) => c.t >= ytd) : all.slice(-days))
+    }
     const now = this.now()
     const ytdDays = Math.ceil((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / D)
     const o = range === '5y' ? { interval: '1week' as const, outputsize: 262 } : { interval: '1day' as const, outputsize: { '1m': 23, '3m': 66, '6m': 130, ytd: Math.max(5, Math.round((ytdDays * 5) / 7)), '1y': 252 }[range] }
@@ -192,6 +252,7 @@ export class MarketService {
 
   /** Daily bars long enough for the 200-day average (shared by analysis and charts). */
   private bars(symbol: string, exchange: string): Promise<Candle[]> {
+    if (this.useAv(exchange)) return this.cached(`hist:${symbol}:${exchange}:1day:300`, 12 * H, () => this.av.history(symbol, exchange))
     return this.cached(`hist:${symbol}:${exchange}:1day:300`, 6 * H, () => this.provider.history(symbol, exchange, { interval: '1day', outputsize: 300 }))
   }
 
@@ -228,7 +289,7 @@ export class MarketService {
         return this.unavailable(e)
       }
     }
-    const quote = await section<{ quote: MarketQuote }>(this.d.key() ? null : { available: false, reason: 'no-key', message: 'Add a Twelve Data API key to see prices.' }, async () => ({ quote: await this.quote(sym, exchange) }))
+    const quote = await section<{ quote: MarketQuote }>(this.priceable(exchange) ? (isCanadian(exchange) && !this.useAv(exchange) && coverage(this.plan()).canadianStocks === 'no' ? { available: false, reason: 'plan', message: 'Canadian prices are not on your Twelve Data plan: add a free Alpha Vantage key in Data source.' } : null) : { available: false, reason: 'no-key', message: isCanadian(exchange) ? 'Add a free Alpha Vantage key (or a Twelve Data key with Canadian data) to see this price.' : 'Add a Twelve Data API key to see prices.' }, async () => ({ quote: await this.quote(sym, exchange) }))
     const profile = await section(this.planGate('profile', 'The company profile'), async () => ({ profile: await this.cached(`profile:${sym}:${exchange}`, 30 * D, () => this.provider.profile(sym, exchange)), stamp: this.stamp(at) }))
     const fundamentals = await section(this.planGate('fundamentals', 'Fundamentals (market cap, P/E, margins, dividends)'), async () => ({ fundamentals: await this.cached(`stats:${sym}:${exchange}`, D, () => this.provider.statistics(sym, exchange)), stamp: this.stamp(at) }))
     const earnings = await section(this.planGate('earnings', 'Earnings history'), async () => ({ rows: await this.cached(`earn:${sym}:${exchange}`, D, () => this.provider.earnings(sym, exchange)), stamp: this.stamp(at) }))
@@ -397,7 +458,7 @@ export class MarketService {
       const rz = realizedBy.get(`${h.accountId}:${h.symbol}:${h.exchange}`)
       const prof = cachedProfile(h.symbol, h.exchange)
       const manualFresh: DataStamp['freshness'] = q && this.now().getTime() - Date.parse(q.asOf) <= 4 * D ? 'delayed' : 'stale'
-      const freshness = (q?.freshness as DataStamp['freshness'] | null) ?? (q ? (q.source === 'Twelve Data' ? 'delayed' : manualFresh) : 'unavailable')
+      const freshness = (q?.freshness as DataStamp['freshness'] | null) ?? (q ? (PROVIDERS.has(q.source) ? 'delayed' : manualFresh) : 'unavailable')
       return {
         id: h.id,
         accountId: h.accountId,
@@ -419,7 +480,7 @@ export class MarketService {
         dayChangePct: q && q.previousCloseMicro ? q.priceMicro! / q.previousCloseMicro - 1 : null,
         sector: prof?.sector ?? null,
         country: prof?.country ?? (isCanadian(h.exchange) ? 'Canada' : h.exchange ? 'United States' : null),
-        stamp: { freshness: q ? freshness : 'unavailable', asOf: q?.asOf ?? null, source: q?.source ?? 'none', ...(q && q.source !== 'Twelve Data' ? { note: `Price entered manually on ${q.asOf.slice(0, 10)}.` } : !q ? { note: 'No price recorded.' } : {}) } as DataStamp,
+        stamp: { freshness: q ? freshness : 'unavailable', asOf: q?.asOf ?? null, source: q?.source ?? 'none', ...(q && !PROVIDERS.has(q.source) ? { note: `Price entered manually on ${q.asOf.slice(0, 10)}.` } : !q ? { note: 'No price recorded.' } : {}) } as DataStamp,
         missing: !q ? 'price' : h.valueDisplay === null ? `${q.currency}→${ccy} exchange rate` : null
       }
     })
@@ -694,7 +755,7 @@ export class MarketService {
     const day = this.now().toISOString().slice(0, 10)
     const intel = this.portfolioIntel()
     for (const h of intel.holdings) {
-      if (a.muted.includes(h.symbol) || h.dayChangePct === null || h.stamp.source !== 'Twelve Data') continue
+      if (a.muted.includes(h.symbol) || h.dayChangePct === null || !PROVIDERS.has(h.stamp.source)) continue
       if (Math.abs(h.dayChangePct) * 100 >= a.priceMovePct && this.fire(`move:${h.symbol}:${h.exchange}:${day}`, `${h.symbol} ${h.dayChangePct > 0 ? 'up' : 'down'} ${(Math.abs(h.dayChangePct) * 100).toFixed(1)}% today`, `${h.name || h.symbol}: ${h.price?.toFixed(2)} ${h.currency}. Your alert threshold is ${a.priceMovePct}%. (${h.stamp.freshness} data)`, 'warn')) fired.push(`move:${h.symbol}`)
     }
     if (intel.dayChangePct !== null && Math.abs(intel.dayChangePct) * 100 >= a.portfolioMovePct && this.fire(`pmove:${day}`, `Investments ${intel.dayChangePct > 0 ? 'up' : 'down'} ${(Math.abs(intel.dayChangePct) * 100).toFixed(1)}% today`, `Change: ${(intel.dayChange! / 100).toFixed(2)} ${intel.currency}.`, 'warn')) fired.push('pmove')

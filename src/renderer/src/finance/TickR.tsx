@@ -105,7 +105,9 @@ export function TickR({ tick }: { tick: number }) {
         </nav>
         {status && (
           <span className="ml-auto text-[11px] text-faint">
-            {status.configured ? `Twelve Data · ${status.plan ?? 'plan unknown'} plan · ${status.usedToday}${status.dailyLimit ? `/${status.dailyLimit}` : ''} credits today${status.lastRefresh ? ` · prices refreshed ${new Date(status.lastRefresh).toLocaleTimeString()}` : ''}` : 'No market data source connected'}
+            {status.configured
+              ? [status.twelveData ? `Twelve Data · ${status.plan ?? 'plan unknown'} plan · ${status.usedToday}${status.dailyLimit ? `/${status.dailyLimit}` : ''} credits today` : null, status.canadianSource === 'Alpha Vantage' ? `Canadian prices: Alpha Vantage · ${status.alphaVantage.usedToday}/${status.alphaVantage.dailyLimit} today` : null, status.lastRefresh ? `prices refreshed ${new Date(status.lastRefresh).toLocaleTimeString()}` : null].filter(Boolean).join(' · ')
+              : 'No market data source connected'}
           </span>
         )}
       </div>
@@ -132,9 +134,46 @@ export function TickR({ tick }: { tick: number }) {
 
 // ---------------- data source ----------------
 
-function Setup({ status, onChange }: { status: MarketStatus | null; onChange: (s: MarketStatus) => void }) {
+function KeyCard({ title, secret, configured, intro, verify, onChange, footer }: { title: string; secret: 'twelvedata' | 'alphavantage'; configured: boolean; intro: string; verify: () => Promise<MarketStatus>; onChange: (s: MarketStatus) => void; footer?: ReactNode }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
+  return (
+    <Card title={title}>
+      <p className="mb-2 text-[12.5px] text-muted">{intro}</p>
+      <div className="flex gap-1.5">
+        <input className="hud-input min-w-0 flex-1" type="password" placeholder={configured ? 'A key is saved — paste a new one to replace it' : 'Paste your API key'} value={key} onChange={(e) => setKey(e.target.value)} aria-label={title} />
+        <button
+          className="hud-btn primary flex items-center gap-1"
+          disabled={!key.trim() || busy}
+          onClick={async () => {
+            setBusy(true)
+            await act(() => call('secrets.set', secret, key.trim()))
+            setKey('')
+            const s = await act(() => verify(), 'Key saved and checked.')
+            if (s) onChange(s)
+            else void call('tickr.status').then(onChange)
+            setBusy(false)
+          }}
+        >
+          {busy ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />} Save & verify
+        </button>
+      </div>
+      {configured && (
+        <div className="mt-2 flex gap-2">
+          <button className="hud-btn" disabled={busy} onClick={async () => (await act(() => verify(), 'Checked.')) && void call('tickr.status').then(onChange)}>
+            Re-check
+          </button>
+          <button className="text-[12px] text-muted hover:text-crimson" onClick={async () => (await act(() => call('secrets.clear', secret), 'Key removed.')) && void call('tickr.status').then(onChange)}>
+            Remove key
+          </button>
+        </div>
+      )}
+      {footer}
+    </Card>
+  )
+}
+
+function Setup({ status, onChange }: { status: MarketStatus | null; onChange: (s: MarketStatus) => void }) {
   const c = status?.coverage
   const row = (label: string, ok: boolean | string) => (
     <li className="flex justify-between gap-3 border-t border-white/5 py-1">
@@ -144,42 +183,35 @@ function Setup({ status, onChange }: { status: MarketStatus | null; onChange: (s
   )
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <Card title="Twelve Data API key">
-        <p className="mb-2 text-[12.5px] text-muted">TickR uses Twelve Data, a licensed market data provider. A free key (twelvedata.com) gives real-time US stocks and ETFs (800 requests a day). Canadian (TSX) prices need the Grow plan or higher; fundamentals and statements need Pro. The key is stored in your Mac’s Keychain and never shown again.</p>
-        <div className="flex gap-1.5">
-          <input className="hud-input min-w-0 flex-1" type="password" placeholder={status?.configured ? 'A key is saved — paste a new one to replace it' : 'Paste your Twelve Data API key'} value={key} onChange={(e) => setKey(e.target.value)} />
-          <button
-            className="hud-btn primary flex items-center gap-1"
-            disabled={!key.trim() || busy}
-            onClick={async () => {
-              setBusy(true)
-              await act(() => call('secrets.set', 'twelvedata', key.trim()))
-              setKey('')
-              const s = await act(() => call('tickr.connect'), 'Connected to Twelve Data.')
-              if (s) onChange(s)
-              else void call('tickr.status').then(onChange)
-              setBusy(false)
-            }}
-          >
-            {busy ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />} Save & verify
-          </button>
-        </div>
-        {status?.configured && (
-          <div className="mt-2 flex gap-2">
-            <button className="hud-btn" onClick={async () => (await act(() => call('tickr.connect'), 'Key verified.')) && void call('tickr.status').then(onChange)}>
-              Re-check plan
-            </button>
-            <button className="text-[12px] text-muted hover:text-crimson" onClick={async () => (await act(() => call('secrets.clear', 'twelvedata'), 'Key removed.')) && void call('tickr.status').then(onChange)}>
-              Remove key
-            </button>
-          </div>
-        )}
-      </Card>
+      <KeyCard
+        title="Twelve Data API key"
+        secret="twelvedata"
+        configured={!!status?.twelveData}
+        intro="TickR uses Twelve Data, a licensed market data provider. A free key (twelvedata.com) gives real-time US stocks and ETFs (800 requests a day), plus search and charts. Canadian (TSX) prices need its Grow plan — or a free Alpha Vantage key below; fundamentals and statements need Pro. Stored in your Keychain and never shown again."
+        verify={() => call('tickr.connect')}
+        onChange={onChange}
+      />
+      <KeyCard
+        title="Alpha Vantage key — Canadian prices"
+        secret="alphavantage"
+        configured={!!status?.alphaVantage.configured}
+        intro="Free from alphavantage.co (claim a key in seconds). Used only for TSX/TSXV holdings when your Twelve Data plan has no Canadian data: end-of-day prices, 25 requests a day, cached so a daily refresh fits easily. Stored in your Keychain."
+        verify={() => call('tickr.connectAlphaVantage')}
+        onChange={onChange}
+        footer={
+          status?.alphaVantage.configured ? (
+            <p className={`mt-2 text-[12px] ${status.alphaVantage.tsx === 'verified' ? 'text-ok' : status.alphaVantage.tsx === 'refused' ? 'text-amber' : 'text-muted'}`}>
+              {status.alphaVantage.tsx === 'verified' ? '✓ ' : status.alphaVantage.tsx === 'refused' ? '! ' : ''}
+              {status.alphaVantage.message ?? 'Not checked yet.'} · {status.alphaVantage.usedToday}/{status.alphaVantage.dailyLimit} requests today
+            </p>
+          ) : null
+        }
+      />
       <Card title={`What your plan includes${status?.plan ? ` (${status.plan})` : ''}`}>
         {c ? (
           <ul className="text-[12.5px]">
-            {row('US stocks & ETFs (prices, history, search)', status?.configured ? 'realtime' : false)}
-            {row('Canadian stocks (TSX, TSXV)', c.canadianStocks)}
+            {row('US stocks & ETFs (prices, history, search)', status?.twelveData ? 'realtime' : false)}
+            {row(`Canadian stocks (TSX, TSXV)${status?.canadianSource ? ` — via ${status.canadianSource}` : ''}`, c.canadianStocks)}
             {row('Company profile, sector', c.profile)}
             {row('Fundamentals: market cap, P/E, margins, dividend yield, debt', c.fundamentals)}
             {row('Earnings history', c.earnings)}
@@ -201,8 +233,8 @@ function Setup({ status, onChange }: { status: MarketStatus | null; onChange: (s
 function Market({ open, setOpen, status }: { open: { symbol: string; exchange: string } | null; setOpen: (o: { symbol: string; exchange: string } | null) => void; status: MarketStatus | null }) {
   return (
     <div className="space-y-3">
-      <SymbolSearch onPick={(h) => setOpen({ symbol: h.symbol, exchange: h.exchange })} disabled={!status?.configured} />
-      {open ? <Company key={`${open.symbol}:${open.exchange}`} symbol={open.symbol} exchange={open.exchange} canadianOk={status?.coverage.canadianStocks !== 'no'} /> : <p className="text-[12.5px] text-muted">Search for a company or ticker (US, Canadian and other exchanges), or open one from your portfolio.</p>}
+      <SymbolSearch onPick={(h) => setOpen({ symbol: h.symbol, exchange: h.exchange })} disabled={!status?.twelveData} />
+      {open ? <Company key={`${open.symbol}:${open.exchange}`} symbol={open.symbol} exchange={open.exchange} canadianOk={status?.coverage.canadianStocks !== 'no'} /> : !status?.twelveData ? <p className="text-[12.5px] text-muted">Search and company research need a Twelve Data key (Data source). Your Canadian holdings are priced from Alpha Vantage; open them from Portfolio.</p> : <p className="text-[12.5px] text-muted">Search for a company or ticker (US, Canadian and other exchanges), or open one from your portfolio.</p>}
     </div>
   )
 }
@@ -316,7 +348,7 @@ function Company({ symbol, exchange, canadianOk }: { symbol: string; exchange: s
         ) : (
           <Na u={c.quote as { message: string }} />
         )}
-        {!canadianOk && /^(TSX|TSXV|NEO|CSE)$/.test(exchange) && <p className="mt-1 text-[12px] text-amber">Canadian listings are not on your Twelve Data plan (Grow or higher includes TSX end-of-day prices).</p>}
+        {!canadianOk && /^(TSX|TSXV|NEO|CSE)$/.test(exchange) && <p className="mt-1 text-[12px] text-amber">Canadian prices need a free Alpha Vantage key (Data source) or Twelve Data’s Grow plan.</p>}
         {c.held && (
           <p className="mt-1 text-[12px] text-muted">
             You hold {c.held.quantity.toLocaleString('en-CA')} shares in {c.held.accounts.join(', ')}.
@@ -1120,7 +1152,7 @@ function Discover({ tick, onOpen, status }: { tick: number; onOpen: (s: string, 
   return (
     <div className="space-y-3">
       <Card title="Find companies">
-        <SymbolSearch disabled={!status?.configured} onPick={(h) => onOpen(h.symbol, h.exchange)} />
+        <SymbolSearch disabled={!status?.twelveData} onPick={(h) => onOpen(h.symbol, h.exchange)} />
         <p className="mt-2 text-[11.5px] text-faint">Search covers every symbol Twelve Data lists (by company name or ticker, any exchange). Screening the whole market by industry or fundamentals would need a company profile and statistics for each stock{status?.coverage.fundamentals ? '' : ' — not included in your plan'}; instead, add companies to your watchlist and TickR assesses them with the same evidence as your holdings.</p>
       </Card>
       <Card title={`Watchlist (${watch.length})`}>

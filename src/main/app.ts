@@ -279,6 +279,7 @@ export class JarvisApp {
       db: this.repos.db.$raw,
       finance: this.finance,
       key: () => this.vault.get('twelvedata'),
+      avKey: () => this.vault.get('alphavantage'),
       notify: (title, body, level) => this.notifier?.notify(title, body, 'finance', level),
       changed: () => this.emit({ type: 'data-changed', entity: 'finance' }),
       log: this.log,
@@ -354,7 +355,7 @@ export class JarvisApp {
         system: async (job, ctx) => {
           if (job.payload.task === 'finance.market') {
             if (this.locked) return { result: 'Signed out; prices were not refreshed.', verified: true }
-            if (!this.vault.get('twelvedata')) return { result: 'No Twelve Data key; nothing to refresh.', verified: true }
+            if (!this.vault.get('twelvedata') && !this.vault.get('alphavantage')) return { result: 'No market data key; nothing to refresh.', verified: true }
             if (!marketsOpenOrJustClosed(new Date(), this.market.status().lastRefresh)) return { result: 'US and Canadian markets are closed; prices are current as of the last close.', verified: true }
             const r = await this.market.refreshPortfolio(ctx.signal)
             const last = this.market.status().lastRefresh
@@ -947,7 +948,7 @@ export class JarvisApp {
 
   /** TickR price refresh: every 15 minutes while US/Canadian markets are open, only with a Twelve Data key. */
   private ensureMarketJob(): void {
-    this.jobs.ensure('system:finance-market', { kind: 'system', title: 'Market prices (TickR)', objective: 'Refreshes your holdings’ prices from Twelve Data while markets are open, updates investment values, re-evaluates recommendations and checks your alerts. Never trades.', recur: 'every:15m', payload: { task: 'finance.market' }, priority: 4 }, !!this.vault.get('twelvedata'))
+    this.jobs.ensure('system:finance-market', { kind: 'system', title: 'Market prices (TickR)', objective: 'Refreshes your holdings’ prices from Twelve Data while markets are open, updates investment values, re-evaluates recommendations and checks your alerts. Never trades.', recur: 'every:15m', payload: { task: 'finance.market' }, priority: 4 }, !!this.vault.get('twelvedata') || !!this.vault.get('alphavantage'))
   }
 
   private docWatchers: import('node:fs').FSWatcher[] = []
@@ -1639,6 +1640,7 @@ export class JarvisApp {
       // ---- TickR (market data on the same ledger; read and record only — never trades) ----
       'tickr.status': () => this.market.status(),
       'tickr.connect': () => this.market.connect(),
+      'tickr.connectAlphaVantage': () => this.market.connectAlphaVantage(),
       'tickr.refresh': () => this.market.refreshPortfolio(),
       'tickr.search': (q: string) => this.market.search(z.string().max(60).parse(q)),
       'tickr.quote': (s: string, e: string) => this.market.quote(sym.parse(s), exch.parse(e ?? '')),
@@ -2648,13 +2650,14 @@ export class JarvisApp {
           this.ensureMarketJob()
           if (value.trim()) void this.market.connect().catch((e) => this.log('twelve data connect failed', e))
         }
+        if (name === 'alphavantage') this.ensureMarketJob()
         if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
         if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
         return st
       },
       'secrets.clear': (name) => {
         const st = this.vault.clear(name)
-        if (name === 'twelvedata') this.ensureMarketJob()
+        if (name === 'twelvedata' || name === 'alphavantage') this.ensureMarketJob()
         void this.account.keyChanged(name, null)
         void this.providers.refresh()
         return st

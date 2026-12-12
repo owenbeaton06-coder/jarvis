@@ -356,7 +356,7 @@ export class JarvisApp {
           if (job.payload.task === 'finance.market') {
             if (this.locked) return { result: 'Signed out; prices were not refreshed.', verified: true }
             if (!this.vault.get('twelvedata') && !this.vault.get('alphavantage')) return { result: 'No market data key; nothing to refresh.', verified: true }
-            if (!marketsOpenOrJustClosed(new Date(), this.market.status().lastRefresh)) return { result: 'US and Canadian markets are closed; prices are current as of the last close.', verified: true }
+            if (!marketsOpenOrJustClosed(new Date(), this.market.status().lastRefresh) && !this.market.needsPricing()) return { result: 'US and Canadian markets are closed; prices are current as of the last close.', verified: true }
             const r = await this.market.refreshPortfolio(ctx.signal)
             const last = this.market.status().lastRefresh
             // Recommendations are re-evaluated a few times a day (history is cached for 6 h).
@@ -944,6 +944,10 @@ export class JarvisApp {
     this.jobs.ensure('system:finance-snapshot', { kind: 'system', title: 'Net worth snapshot', objective: 'Records today’s net worth for the history chart.', recur: 'daily@23:50', payload: { task: 'finance.snapshot' }, priority: 4 }, true)
     this.jobs.start()
     for (const m of this.modules) void Promise.resolve(m.afterStart?.()).catch((e) => this.log(`${m.id} start-up failed`, e))
+    // TickR: holdings that could be priced but have no provider price yet get one refresh at start-up.
+    setTimeout(() => {
+      if (!this.locked && this.market.needsPricing()) void this.market.refreshPortfolio().catch((e) => this.log('tickr start-up refresh failed', e))
+    }, 15_000)
   }
 
   /** TickR price refresh: every 15 minutes while US/Canadian markets are open, only with a Twelve Data key. */
@@ -1641,6 +1645,7 @@ export class JarvisApp {
       'tickr.status': () => this.market.status(),
       'tickr.connect': () => this.market.connect(),
       'tickr.connectAlphaVantage': () => this.market.connectAlphaVantage(),
+      'tickr.checkListings': () => this.market.checkListings(),
       'tickr.refresh': () => this.market.refreshPortfolio(),
       'tickr.search': (q: string) => this.market.search(z.string().max(60).parse(q)),
       'tickr.quote': (s: string, e: string) => this.market.quote(sym.parse(s), exch.parse(e ?? '')),
@@ -2646,11 +2651,14 @@ export class JarvisApp {
         const st = this.vault.set(name, value)
         void this.account.keyChanged(name, value.trim() || null)
         void this.providers.refresh()
-        if (name === 'twelvedata') {
+        if (name === 'twelvedata' || name === 'alphavantage') {
           this.ensureMarketJob()
-          if (value.trim()) void this.market.connect().catch((e) => this.log('twelve data connect failed', e))
+          // A new key prices the holdings right away (even outside market hours), after checking it.
+          if (value.trim())
+            void (name === 'twelvedata' ? this.market.connect() : this.market.connectAlphaVantage())
+              .then(() => this.market.refreshPortfolio())
+              .catch((e) => this.log(`${name} connect/refresh failed`, e))
         }
-        if (name === 'alphavantage') this.ensureMarketJob()
         if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
         if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
         return st

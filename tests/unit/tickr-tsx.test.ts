@@ -30,6 +30,7 @@ function rig(o: { plan?: string; td?: boolean; av?: boolean; avRefuses?: boolean
     const ep = u.pathname.slice(1)
     const sym = u.searchParams.get('symbol') ?? ''
     calls.push(`td:${ep}:${sym}`)
+    if (ep === 'symbol_search') return new Response(readFileSync(join(__dirname, '../fixtures/twelvedata', `search_${sym}.json`), 'utf8'))
     const body = ep === 'api_usage' ? { plan_limit: 8, plan_category: o.plan ?? 'basic' } : ep === 'quote' ? { symbol: sym, name: `${sym} Inc`, exchange: u.searchParams.get('exchange') || 'NASDAQ', currency: 'USD', close: '100.00', previous_close: '99.00', change: '1', percent_change: '1.01', is_market_open: false, last_quote_at: NOW.getTime() / 1000 } : ep === 'exchange_rate' ? { rate: 1.4, timestamp: NOW.getTime() / 1000 } : ep === 'time_series' ? fixture('twelvedata', 'time_series') : { code: 404, message: 'not found', status: 'error' }
     return new Response(JSON.stringify(body))
   }
@@ -127,5 +128,33 @@ describe('Canadian prices in TickR', () => {
     const st = await no.svc.connectAlphaVantage()
     expect(st.alphaVantage).toMatchObject({ tsx: 'refused', message: expect.stringMatching(/no data for that symbol/) })
     expect(st.coverage.canadianStocks).toBe('no') // not claimed when the key can't actually get TSX data
+  })
+
+  it('your case: holdings saved on the wrong exchange are found, explained and fixable; NEO/CSE say why they cannot be priced free', async () => {
+    const r = rig({ plan: 'basic' })
+    await r.svc.connect()
+    const acct = r.finance.ledger.accounts().find((a) => a.name === 'TFSA')!
+    for (const h of r.finance.ledger.holdings()) r.finance.ledger.deleteHolding(h.id)
+    for (const sym of ['BYD', 'IONQ', 'BMW', 'CACR']) r.finance.ledger.saveHolding({ accountId: acct.id, symbol: sym, exchange: 'TSX', quantityMicro: 1e6, cost: 1000, currency: 'CAD' })
+    expect(r.svc.needsPricing()).toBe(true)
+    const res = await r.svc.refreshPortfolio() // all TSX → Alpha Vantage: BYD is real there; the fake answers every symbol
+    expect(res.updated).toBe(4)
+    // Real searches: which of these actually trade on TSX?
+    for (const h of r.finance.ledger.holdings()) r.repos.db.$raw.prepare('DELETE FROM fin_quotes WHERE symbol = ?').run(h.symbol)
+    const checks = await r.svc.checkListings()
+    const by = Object.fromEntries(checks.map((c) => [c.symbol, c]))
+    expect(by.BYD).toMatchObject({ listed: true }) // Boyd Group Services, TSX
+    expect(by.IONQ).toMatchObject({ listed: false, message: expect.stringMatching(/IONQ is not listed on TSX; it trades on NYSE/) })
+    expect(by.IONQ.suggestions[0]).toMatchObject({ exchange: 'NYSE', currency: 'USD' })
+    expect(by.BMW.suggestions[0]).toMatchObject({ exchange: 'NEO', country: 'Canada' }) // the CAD depositary receipt first
+    expect(by.CACR.suggestions.map((x) => x.exchange)).toContain('CSE')
+    // NEO/CSE listings: no free route — an honest reason, no request spent.
+    const bmw = r.finance.ledger.holdings().find((h) => h.symbol === 'BMW')!
+    r.finance.ledger.saveHolding({ ...bmw, exchange: 'NEO' })
+    const before = r.calls.length
+    const again = await r.svc.refreshPortfolio()
+    expect(again.failed.find((f) => f.symbol === 'BMW')!.reason).toMatch(/Cboe Canada \(NEO\) listings aren’t covered/)
+    expect(r.calls.slice(before).some((c) => c.includes('BMW'))).toBe(false)
+    expect(r.svc.needsPricing()).toBe(false) // the remaining gap has no route, so no pointless refreshes
   })
 })

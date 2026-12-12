@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowUpRight, Bell, Eye, EyeOff, FileUp, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
 import { CLASSIFICATION_LABEL, REC_DISCLAIMER } from '@shared/finance/market'
-import type { FinAccount } from '@shared/finance/types'
+import type { FinAccount, FinHolding } from '@shared/finance/types'
 import { format, parseMicro } from '@shared/finance/money'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
@@ -776,7 +776,9 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
   const [trades, setTrades] = useState<Trade[]>([])
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState<'trade' | 'import' | null>(null)
-  const [edit, setEdit] = useState<{ id: number; shares: string; cost: string } | null>(null)
+  const [edit, setEdit] = useState<{ id: number; shares: string; cost: string; exchange: string } | null>(null)
+  const [listings, setListings] = useState<{ id: number; symbol: string; exchange: string; listed: boolean; suggestions: SearchHit[]; message: string }[] | null>(null)
+  const [checking, setChecking] = useState(false)
   const [own, setOwn] = useState(0)
   const reload = () => {
     void call('tickr.intel').then(setP, (e) => toast(errText(e), 'error'))
@@ -830,6 +832,61 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
         <p className="text-[12.5px] text-muted">No holdings yet. Add them in Investments, record a trade, or import your broker’s CSV.</p>
       ) : (
         <>
+          {p.holdings.some((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage') && (
+            <Card
+              title="Holdings without a market price"
+              right={
+                <button
+                  className="hud-btn flex items-center gap-1 !py-0.5"
+                  disabled={checking}
+                  onClick={async () => {
+                    setChecking(true)
+                    setListings(await act(() => call('tickr.checkListings')))
+                    setChecking(false)
+                  }}
+                >
+                  {checking ? <Loader2 size={11} className="animate-spin" /> : <Search size={11} />} Check listings
+                </button>
+              }
+            >
+              <p className="text-[12.5px] text-muted">
+                {p.holdings.filter((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage').map((h) => `${h.symbol} (${h.exchange || 'US'})`).join(', ')} {p.holdings.filter((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage').length === 1 ? 'uses' : 'use'} a price you entered or none. A wrong exchange is the usual cause — check where each symbol really trades.
+              </p>
+              {listings && (
+                <ul className="mt-2 space-y-2 text-[12.5px]">
+                  {!listings.length && <li className="text-muted">Nothing to check.</li>}
+                  {listings.map((l) => (
+                    <li key={l.id} className="border-t border-white/5 pt-1.5">
+                      <div className={l.listed ? 'text-ink/90' : 'text-amber'}>{l.message}</div>
+                      {!l.listed && l.suggestions.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {l.suggestions.map((sg) => (
+                            <button
+                              key={`${sg.exchange}:${sg.type}`}
+                              className="hud-btn !py-0.5 text-[11.5px]"
+                              title={`${sg.name} · ${sg.country ?? ''} · ${sg.currency ?? ''} · ${sg.type ?? ''}. Your cost stays in its currency; the value converts with the recorded exchange rate.`}
+                              onClick={async () => {
+                                // Only the exchange changes: shares, cost and currency are kept exactly as stored.
+                                const raw = ((await call('finance.holdings')) as FinHolding[]).find((x) => x.id === l.id)
+                                if (!raw) return
+                                const ok = await act(() => call('finance.saveHolding', { id: raw.id, accountId: raw.accountId, symbol: raw.symbol, exchange: sg.exchange, name: raw.name || sg.name, assetClass: raw.assetClass, quantityMicro: raw.quantityMicro, cost: raw.cost, currency: raw.currency }), `${raw.symbol} moved to ${sg.exchange}.`)
+                                if (ok === null) return
+                                setListings((ls) => (ls ?? []).filter((x) => x.id !== l.id))
+                                await act(() => call('tickr.refresh'))
+                                setOwn((x) => x + 1)
+                              }}
+                            >
+                              Move to {sg.exchange} <span className="text-faint">· {sg.name.slice(0, 28)}{sg.currency ? ` · ${sg.currency}` : ''}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             {tile('Investments', money(p.total, ccy), p.unvalued.length ? <span className="text-amber">{p.unvalued.length} not priced</span> : <span className="text-faint">in {ccy}</span>)}
             {tile('Today', <Delta v={p.dayChange} text={money(p.dayChange, ccy)} />, <span className="text-muted">{pct(p.dayChangePct)}</span>)}
@@ -879,7 +936,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                         <Fresh s={h.stamp} />
                       </td>
                       <td className="w-14 text-right whitespace-nowrap">
-                        <button className="text-muted hover:text-ink" title="Edit shares or total cost" aria-label={`Edit ${h.symbol}`} onClick={() => setEdit(edit?.id === h.id ? null : { id: h.id, shares: String(h.quantity), cost: h.avgCost === null ? '' : ((h.avgCost * h.quantity) / 100).toFixed(2) })}>
+                        <button className="text-muted hover:text-ink" title="Edit shares or total cost" aria-label={`Edit ${h.symbol}`} onClick={() => setEdit(edit?.id === h.id ? null : { id: h.id, shares: String(h.quantity), cost: h.avgCost === null ? '' : ((h.avgCost * h.quantity) / 100).toFixed(2), exchange: h.exchange })}>
                           <Pencil size={12} />
                         </button>{' '}
                         <button className="text-muted hover:text-crimson" title="Remove holding" aria-label={`Remove ${h.symbol}`} onClick={() => confirm(`Remove ${h.symbol} from ${h.account}? Its trade history stays.`) && void act(() => call('finance.deleteHolding', h.id), 'Holding removed.').then(() => setOwn((x) => x + 1))}>
@@ -887,6 +944,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                         </button>
                         {edit?.id === h.id && (
                           <span className="mt-1 flex justify-end gap-1">
+                            <input className="hud-input !w-20 !py-0" value={edit.exchange} placeholder="Exchange" onChange={(e) => setEdit({ ...edit, exchange: e.target.value.toUpperCase() })} aria-label="Exchange" />
                             <input className="hud-input !w-20 !py-0" value={edit.shares} onChange={(e) => setEdit({ ...edit, shares: e.target.value })} aria-label="Shares" />
                             <input className="hud-input !w-24 !py-0" placeholder={`Total cost ${h.currency}`} value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} aria-label="Total cost" />
                             <button
@@ -896,7 +954,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                                   const q = parseMicro(edit.shares)
                                   const c = edit.cost.trim() ? Math.round(Number(edit.cost.replace(/[$,\s]/g, '')) * 100) : null
                                   if (q < 0 || (c !== null && (!Number.isFinite(c) || c < 0))) throw new Error('Enter non-negative numbers.')
-                                  await call('finance.saveHolding', { id: h.id, accountId: h.accountId, symbol: h.symbol, exchange: h.exchange, name: h.name, assetClass: h.assetClass as 'stock', quantityMicro: q, cost: c, currency: h.currency })
+                                  await call('finance.saveHolding', { id: h.id, accountId: h.accountId, symbol: h.symbol, exchange: edit.exchange.trim(), name: h.name, assetClass: h.assetClass as 'stock', quantityMicro: q, cost: c, currency: h.currency })
                                   setEdit(null)
                                   setOwn((x) => x + 1)
                                 } catch (e) {

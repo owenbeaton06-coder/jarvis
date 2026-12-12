@@ -165,7 +165,60 @@ export class MarketService {
   }
   /** Can any configured source price this listing? */
   private priceable(exchange: string): boolean {
-    return this.useAv(exchange) || !!this.d.key()
+    if (this.useAv(exchange)) return true
+    if (!this.d.key()) return false
+    return !isCanadian(exchange) || coverage(this.plan()).canadianStocks !== 'no'
+  }
+
+  /** Why a listing can't be priced with the configured sources (null when it can). */
+  private noRouteReason(exchange: string): string | null {
+    if (this.priceable(exchange)) return null
+    if (!isCanadian(exchange)) return 'No Twelve Data key.'
+    if (!avSymbol('X', exchange)) return `${exchange === 'NEO' ? 'Cboe Canada (NEO)' : exchange} listings aren’t covered by Alpha Vantage’s free data or your Twelve Data plan (Twelve Data Grow or higher includes them).`
+    return 'No source for Canadian prices: add a free Alpha Vantage key (or a Twelve Data Grow plan).'
+  }
+
+  /**
+   * Holdings that a configured source could price but that have no provider price yet (e.g. a key was
+   * just added): worth one refresh even while markets are closed. Listings with no route are excluded.
+   */
+  needsPricing(): boolean {
+    if (!this.d.key() && !this.d.avKey?.()) return false
+    return this.d.finance.ledger.holdings().some((h) => {
+      if (h.quantityMicro <= 0 || h.assetClass === 'cash' || !this.priceable(h.exchange)) return false
+      const q = this.d.finance.ledger.latestQuote(h.symbol, h.exchange)
+      return !q || !PROVIDERS.has(q.source)
+    })
+  }
+
+  /**
+   * Where each unpriced holding's symbol actually trades (from the provider's symbol search), so a wrong
+   * exchange can be corrected. Only holdings without a provider price are checked (saves credits).
+   */
+  async checkListings(): Promise<{ id: number; symbol: string; exchange: string; listed: boolean; suggestions: SearchHit[]; message: string }[]> {
+    if (!this.d.key()) throw new MarketError('no-key', 'Checking listings needs a Twelve Data key (its symbol search is free).')
+    const out: { id: number; symbol: string; exchange: string; listed: boolean; suggestions: SearchHit[]; message: string }[] = []
+    for (const h of this.d.finance.ledger.holdings()) {
+      if (h.quantityMicro <= 0 || h.assetClass === 'cash') continue
+      const q = this.d.finance.ledger.latestQuote(h.symbol, h.exchange)
+      if (q && PROVIDERS.has(q.source)) continue
+      const hits = (await this.search(h.symbol)).filter((x) => x.symbol.toUpperCase() === h.symbol.toUpperCase())
+      const listed = hits.some((x) => x.exchange.toUpperCase() === h.exchange.toUpperCase())
+      const rank = (x: SearchHit) => (x.country === 'Canada' ? 0 : x.country === 'United States' ? 1 : 2) + (/stock|etf|depositary/i.test(x.type ?? '') ? 0 : 3)
+      const suggestions = hits.filter((x) => x.exchange.toUpperCase() !== h.exchange.toUpperCase()).sort((a, b) => rank(a) - rank(b)).slice(0, 5)
+      const route = this.noRouteReason(h.exchange)
+      out.push({
+        id: h.id,
+        symbol: h.symbol,
+        exchange: h.exchange,
+        listed,
+        suggestions,
+        message: !listed
+          ? `${h.symbol} is not listed on ${h.exchange || 'a US exchange'}${hits.length ? `; it trades on ${[...new Set(hits.map((x) => x.exchange))].slice(0, 4).join(', ')}` : ' (no listing found)'}.`
+          : route ?? `${h.symbol} on ${h.exchange} is a real listing; it will be priced on the next refresh.`
+      })
+    }
+    return out
   }
 
   /** A live quote; also recorded in the ledger so every view sees the same price. */
@@ -204,8 +257,9 @@ export class MarketService {
       if (signal?.aborted) break
       const src = this.useAv(p.exchange) ? 'av' : 'td'
       if (stopped.has(src)) continue
-      if (!this.priceable(p.exchange)) {
-        failed.push({ symbol: p.symbol, reason: isCanadian(p.exchange) ? 'No source for Canadian prices: add a free Alpha Vantage key (or a Twelve Data Grow plan).' : 'No Twelve Data key.' })
+      const noRoute = this.noRouteReason(p.exchange)
+      if (noRoute) {
+        failed.push({ symbol: p.symbol, reason: noRoute })
         continue
       }
       try {

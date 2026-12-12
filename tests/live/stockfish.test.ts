@@ -65,7 +65,7 @@ describe.skipIf(!RUNNABLE)('LIVE Stockfish', () => {
         const fen = st.fen ?? replay(st.setup ?? []).fen()
         const a = await sf.analyse(fen, { depth: 16, multipv: 4 })
         const ok = st.answer.moves.includes(a.bestSan!) || a.lines.some((ln) => st.answer.moves!.includes(ln.san[0]) && expected(a.lines[0].score) - expected(ln.score) < 0.03)
-        expect(ok, `${l.id}: Stockfish prefers ${a.bestSan}`).toBe(true)
+        expect(ok, `${l.id}: Stockfish prefers ${a.bestSan} (depth ${a.depth}, lines ${a.lines.map((x) => x.san[0]).join(' ')}, fen ${fen})`).toBe(true)
       }
     const q = LESSONS.find((l) => l.id === 'open-principles')!.steps.find((x) => x.kind === 'quiz')!
     if (q.kind === 'quiz') {

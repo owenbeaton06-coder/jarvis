@@ -272,6 +272,23 @@ export class Ledger {
     this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0)
     this.audit(actor, 'quote', 'quote', null, `${q.symbol} ${q.price} ${q.currency} (${q.source})`)
   }
+  /**
+   * A quote from the market data provider: one row per symbol per day (the latest replaces earlier ones
+   * that day), not audited individually — refreshes would otherwise flood the audit log.
+   */
+  addMarketQuote(q: FinQuote & { previousCloseMicro: number | null; freshness: string }): void {
+    const micro = q.priceMicro ?? q.price * 10_000
+    const day = q.asOf.slice(0, 10)
+    this.raw.transaction(() => {
+      this.raw.prepare("DELETE FROM fin_quotes WHERE symbol = ? AND exchange = ? AND source = ? AND substr(as_of, 1, 10) = ?").run(q.symbol.toUpperCase(), q.exchange, q.source, day)
+      this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed, previous_close_micro, freshness) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0, q.previousCloseMicro, q.freshness)
+    })()
+  }
+  /** The latest quote with the provider's previous close and freshness (when it came from the provider). */
+  latestQuoteDetail(symbol: string, exchange: string): (FinQuote & { previousCloseMicro: number | null; freshness: string | null }) | null {
+    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed, previous_close_micro AS previousCloseMicro, freshness FROM fin_quotes WHERE symbol = ? AND exchange = ? ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number; previousCloseMicro: number | null; freshness: string | null }) | undefined
+    return r ? { ...r, delayed: !!r.delayed } : null
+  }
   latestQuote(symbol: string, exchange: string): FinQuote | null {
     const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
     return r ? { ...r, delayed: !!r.delayed } : null

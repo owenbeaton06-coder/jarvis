@@ -179,7 +179,8 @@ export class FinanceService {
 
   // ---- position ----
   /** Convert to the display currency with the latest rate on/before `date`; null = no rate (never guessed). */
-  private toDisplay(m: Money, date?: string): { minor: number; rateNote: string | null } | null {
+  /** Convert into the display currency with a recorded rate (null when no rate is recorded). */
+  toDisplay(m: Money, date?: string): { minor: number; rateNote: string | null } | null {
     const to = this.displayCurrency()
     if (m.currency === to) return { minor: m.minor, rateNote: null }
     const r = this.ledger.rate(m.currency, to, date)
@@ -424,6 +425,11 @@ export class FinanceService {
   snapshot(): void {
     const nw = this.netWorth()
     this.ledger.saveSnapshot(today(), nw.currency, nw.assets.amount, nw.liabilities.amount, nw.excluded.map((e) => e.name))
+  }
+
+  /** The reporting currency (CAD by default). */
+  currency(): string {
+    return this.displayCurrency()
   }
 
   fmt(minor: number, ccy = this.displayCurrency()): string {

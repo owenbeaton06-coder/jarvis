@@ -1,0 +1,707 @@
+// TICKR market intelligence service: the one place market data enters JARVIS. Quotes are written into
+// the finance ledger (the same holdings and quotes the Investments tab, net worth and JARVIS's brain
+// use — one source of truth), with their source and freshness. Provider data is cached (in SQLite, so
+// restarts don't spend credits again), refreshes respect the plan's limits, and anything a plan or
+// provider does not supply is reported as unavailable. Nothing here buys, sells or moves money.
+import type Database from 'better-sqlite3'
+import type { AlertSettings, Candle, CompanyView, DataStamp, EarningsRow, Fundamentals, HistoryRange, IncomeYear, MarketQuote, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade, Unavailable } from '@shared/finance/market'
+import { DEFAULT_ALERTS } from '@shared/finance/market'
+import { INVESTMENT_KINDS, type FinHolding } from '@shared/finance/types'
+import { parseCsv } from '@shared/finance/analysis'
+import type { FinanceService } from '../service'
+import { applyTrade, concentration, portfolioVolatility, recommend, type HoldingContext } from './analysis'
+import { MarketError, TwelveData, isCanadian } from './twelvedata'
+
+export interface MarketDeps {
+  db: Database.Database
+  finance: FinanceService
+  key: () => string | null
+  fetch?: (url: string, init?: RequestInit) => Promise<Response>
+  notify?: (title: string, body: string, level?: 'info' | 'warn') => void
+  changed?: () => void
+  log?: (m: string, e?: unknown) => void
+  /** Company news (Tavily news search); null when no news source is configured. */
+  news?: ((query: string) => Promise<NewsItem[]>) | null
+  /** Optional AI write-up of a recommendation; the evidence is passed, nothing else. */
+  complete?: (o: { system: string; prompt: string }) => Promise<string>
+  aiReady?: () => boolean
+  now?: () => Date
+}
+
+const H = 3600_000
+const D = 24 * H
+const TAXABLE = (kind: string) => !['tfsa', 'rrsp', 'fhsa', 'resp'].includes(kind)
+
+/** What a Twelve Data plan includes (from its published plan matrix). */
+export function coverage(plan: string | null): MarketStatus['coverage'] {
+  const p = (plan ?? 'basic').toLowerCase()
+  const rank = p.includes('ultra') || p.includes('enterprise') ? 3 : p.includes('pro') ? 2 : p.includes('grow') ? 1 : 0
+  return { usStocks: true, canadianStocks: rank >= 1 ? 'eod' : 'no', profile: rank >= 1, fundamentals: rank >= 2, earnings: rank >= 1, income: rank >= 2, analysts: rank >= 3 }
+}
+
+export class MarketService {
+  readonly provider: TwelveData
+
+  constructor(private d: MarketDeps) {
+    this.provider = new TwelveData({
+      key: d.key,
+      fetch: d.fetch,
+      now: d.now,
+      dailyLimit: () => (coverage(this.plan()).profile ? null : 800),
+      usage: {
+        get: (day) => Number(this.kv(`usage:${day}`) ?? 0),
+        add: (day, n) => this.setKv(`usage:${day}`, String(Number(this.kv(`usage:${day}`) ?? 0) + n))
+      }
+    })
+    this.provider.plan = this.plan()
+  }
+
+  private now(): Date {
+    return this.d.now?.() ?? new Date()
+  }
+  private kv(key: string): string | null {
+    return (this.d.db.prepare('SELECT value FROM fin_market_kv WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null
+  }
+  private setKv(key: string, value: string): void {
+    this.d.db.prepare('INSERT INTO fin_market_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
+  }
+  private plan(): string | null {
+    return this.kv('plan')
+  }
+
+  /** Provider data through the SQLite cache. Plan/not-found answers are cached too (they don't change hourly). */
+  private async cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+    const r = this.d.db.prepare('SELECT value, expires_at FROM fin_market_cache WHERE key = ?').get(key) as { value: string; expires_at: string } | undefined
+    if (r && Date.parse(r.expires_at) > this.now().getTime()) {
+      const v = JSON.parse(r.value) as { ok: T } | { err: { kind: MarketError['kind']; message: string } }
+      if ('ok' in v) return v.ok
+      throw new MarketError(v.err.kind, v.err.message)
+    }
+    const put = (value: unknown, ttl: number) => this.d.db.prepare('INSERT INTO fin_market_cache (key, value, fetched_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at').run(key, JSON.stringify(value), this.now().toISOString(), new Date(this.now().getTime() + ttl).toISOString())
+    try {
+      const out = await fn()
+      put({ ok: out }, ttlMs)
+      return out
+    } catch (e) {
+      if (e instanceof MarketError && (e.kind === 'plan' || e.kind === 'not-found')) put({ err: { kind: e.kind, message: e.message } }, Math.min(ttlMs, D))
+      throw e
+    }
+  }
+
+  // ---------- status ----------
+
+  status(): MarketStatus {
+    const plan = this.plan()
+    const cov = coverage(plan)
+    return {
+      configured: !!this.d.key(),
+      plan,
+      perMinute: Number(this.kv('perMinute')) || null,
+      usedToday: this.provider.usedToday(),
+      dailyLimit: cov.profile ? null : 800,
+      lastRefresh: this.kv('lastRefresh'),
+      lastError: this.kv('lastError'),
+      coverage: cov,
+      news: this.d.news ? 'tavily' : 'unavailable'
+    }
+  }
+
+  /** Verify the key and learn the plan (and so what is available). */
+  async connect(): Promise<MarketStatus> {
+    const u = await this.provider.usage()
+    this.setKv('plan', u.plan ?? 'basic')
+    if (u.perMinute) this.setKv('perMinute', String(u.perMinute))
+    this.setKv('lastError', '')
+    this.d.changed?.()
+    return this.status()
+  }
+
+  // ---------- prices ----------
+
+  /** A live quote; also recorded in the ledger so every view sees the same price. */
+  async quote(symbol: string, exchange: string, signal?: AbortSignal): Promise<MarketQuote> {
+    const q = await this.cached(`quote:${symbol}:${exchange}`, 60_000, () => this.provider.quote(symbol, exchange, signal))
+    this.record(q, exchange)
+    return q
+  }
+
+  private record(q: MarketQuote, exchange: string): void {
+    const micro = Math.round(q.price * 1e6)
+    this.d.finance.ledger.addMarketQuote({
+      symbol: q.symbol,
+      exchange,
+      price: Math.round(micro / 10_000),
+      priceMicro: micro,
+      currency: q.currency,
+      asOf: q.stamp.asOf ?? this.now().toISOString(),
+      source: 'Twelve Data',
+      delayed: q.stamp.freshness !== 'realtime',
+      previousCloseMicro: q.previousClose !== null ? Math.round(q.previousClose * 1e6) : null,
+      freshness: q.stamp.freshness
+    })
+  }
+
+  /** Refresh every held position's price (and the FX rate the portfolio needs), then check alerts. */
+  async refreshPortfolio(signal?: AbortSignal): Promise<{ updated: number; failed: { symbol: string; reason: string }[] }> {
+    if (!this.d.key()) return { updated: 0, failed: [] }
+    const positions = new Map<string, { symbol: string; exchange: string }>()
+    for (const h of this.d.finance.ledger.holdings()) if (h.quantityMicro > 0 && h.assetClass !== 'cash') positions.set(`${h.symbol}:${h.exchange}`, { symbol: h.symbol, exchange: h.exchange })
+    let updated = 0
+    const failed: { symbol: string; reason: string }[] = []
+    for (const p of positions.values()) {
+      if (signal?.aborted) break
+      try {
+        await this.quote(p.symbol, p.exchange, signal)
+        updated++
+      } catch (e) {
+        failed.push({ symbol: p.symbol, reason: e instanceof Error ? e.message : String(e) })
+        if (e instanceof MarketError && (e.kind === 'auth' || e.kind === 'rate-limited')) break
+      }
+    }
+    await this.refreshFx(signal).catch((e) => failed.push({ symbol: 'USD/CAD', reason: e instanceof Error ? e.message : String(e) }))
+    this.setKv('lastRefresh', this.now().toISOString())
+    this.setKv('lastError', failed.length ? `${failed.length} could not be updated: ${failed[0].symbol} — ${failed[0].reason}` : '')
+    if (updated) this.d.finance.snapshot()
+    this.d.changed?.()
+    await this.checkAlerts().catch((e) => this.d.log?.('tickr alerts failed', e))
+    return { updated, failed }
+  }
+
+  /** Record today's USD↔display-currency rate when a holding needs it (at most every 6 hours). */
+  private async refreshFx(signal?: AbortSignal): Promise<void> {
+    const ccy = this.d.finance.currency()
+    const needed = new Set(this.d.finance.ledger.holdings().map((h) => this.d.finance.ledger.latestQuote(h.symbol, h.exchange)?.currency ?? h.currency).filter((c) => c !== ccy))
+    for (const base of needed) {
+      const r = await this.cached(`fx:${base}/${ccy}`, 6 * H, () => this.provider.exchangeRate(base, ccy, signal))
+      this.d.finance.ledger.setRate(base, ccy, Math.round(r.rate * 1e6), r.asOf.slice(0, 10), 'Twelve Data', 'jarvis')
+    }
+  }
+
+  async history(symbol: string, exchange: string, range: HistoryRange): Promise<Candle[]> {
+    const now = this.now()
+    const ytdDays = Math.ceil((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / D)
+    const o = range === '5y' ? { interval: '1week' as const, outputsize: 262 } : { interval: '1day' as const, outputsize: { '1m': 23, '3m': 66, '6m': 130, ytd: Math.max(5, Math.round((ytdDays * 5) / 7)), '1y': 252 }[range] }
+    return this.cached(`hist:${symbol}:${exchange}:${o.interval}:${o.outputsize}`, range === '5y' ? D : 6 * H, () => this.provider.history(symbol, exchange, o))
+  }
+
+  /** Daily bars long enough for the 200-day average (shared by analysis and charts). */
+  private bars(symbol: string, exchange: string): Promise<Candle[]> {
+    return this.cached(`hist:${symbol}:${exchange}:1day:300`, 6 * H, () => this.provider.history(symbol, exchange, { interval: '1day', outputsize: 300 }))
+  }
+
+  async search(query: string): Promise<SearchHit[]> {
+    const q = query.trim().slice(0, 60)
+    if (q.length < 1) return []
+    return this.cached(`search:${q.toLowerCase()}`, D, () => this.provider.search(q))
+  }
+
+  // ---------- company ----------
+
+  private unavailable(e: unknown): Unavailable {
+    if (e instanceof MarketError) return { available: false, reason: e.kind === 'auth' ? 'no-key' : e.kind === 'error' ? 'error' : e.kind, message: e.message }
+    return { available: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
+  }
+
+  private planGate(what: keyof MarketStatus['coverage'], label: string): Unavailable | null {
+    if (!this.d.key()) return { available: false, reason: 'no-key', message: 'Add a Twelve Data API key to see this.' }
+    return coverage(this.plan())[what] ? null : { available: false, reason: 'plan', message: `${label} is not included in your Twelve Data plan (${this.plan() ?? 'Basic'}).` }
+  }
+
+  private stamp(asOf: string | null, freshness: DataStamp['freshness'] = 'delayed'): DataStamp {
+    return { freshness, asOf, source: 'Twelve Data' }
+  }
+
+  async company(symbol: string, exchange: string): Promise<CompanyView> {
+    const sym = symbol.toUpperCase()
+    const at = this.now().toISOString()
+    const section = async <T extends object>(gate: Unavailable | null, fn: () => Promise<T>): Promise<Section<T>> => {
+      if (gate) return gate
+      try {
+        return { available: true, ...(await fn()) }
+      } catch (e) {
+        return this.unavailable(e)
+      }
+    }
+    const quote = await section<{ quote: MarketQuote }>(this.d.key() ? null : { available: false, reason: 'no-key', message: 'Add a Twelve Data API key to see prices.' }, async () => ({ quote: await this.quote(sym, exchange) }))
+    const profile = await section(this.planGate('profile', 'The company profile'), async () => ({ profile: await this.cached(`profile:${sym}:${exchange}`, 30 * D, () => this.provider.profile(sym, exchange)), stamp: this.stamp(at) }))
+    const fundamentals = await section(this.planGate('fundamentals', 'Fundamentals (market cap, P/E, margins, dividends)'), async () => ({ fundamentals: await this.cached(`stats:${sym}:${exchange}`, D, () => this.provider.statistics(sym, exchange)), stamp: this.stamp(at) }))
+    const earnings = await section(this.planGate('earnings', 'Earnings history'), async () => ({ rows: await this.cached(`earn:${sym}:${exchange}`, D, () => this.provider.earnings(sym, exchange)), stamp: this.stamp(at) }))
+    const income = await section(this.planGate('income', 'Financial statements'), async () => ({ years: await this.cached(`income:${sym}:${exchange}`, 30 * D, () => this.provider.incomeStatement(sym, exchange)), stamp: this.stamp(at) }))
+    const held = this.d.finance.ledger.holdings().filter((h) => h.symbol === sym && h.exchange === exchange && h.quantityMicro > 0)
+    const accounts = new Map(this.d.finance.ledger.accounts(true).map((a) => [a.id, a.name]))
+    return {
+      symbol: sym,
+      exchange,
+      quote,
+      profile,
+      fundamentals,
+      earnings,
+      income,
+      analysts: { available: false, reason: 'plan', message: coverage(this.plan()).analysts ? 'Analyst ratings are not connected yet.' : 'Analyst ratings and price targets need Twelve Data’s Ultra plan.' },
+      held: held.length ? { quantity: held.reduce((a, h) => a + h.quantityMicro, 0) / 1e6, accounts: held.map((h) => accounts.get(h.accountId) ?? '') } : null,
+      watching: !!this.d.db.prepare('SELECT 1 FROM fin_watchlist WHERE symbol = ? AND exchange = ?').get(sym, exchange)
+    }
+  }
+
+  // ---------- recommendations ----------
+
+  private holdingContext(symbol: string, exchange: string): HoldingContext | null {
+    const intel = this.portfolioIntel()
+    const rows = intel.holdings.filter((h) => h.symbol === symbol && h.exchange === exchange)
+    if (!rows.length) return null
+    const accounts = new Map(this.d.finance.ledger.accounts(true).map((a) => [a.id, a]))
+    const holdings = this.d.finance.ledger.holdings().filter((h) => h.symbol === symbol && h.exchange === exchange)
+    const cost = rows.reduce((a, r) => (a === null || r.avgCost === null ? null : a + r.avgCost * r.quantity), 0 as number | null)
+    const value = rows.reduce((a, r) => (a === null || r.value === null ? null : a + r.value), 0 as number | null)
+    const last = this.d.db.prepare("SELECT max(trade_date) AS d FROM fin_trades WHERE symbol = ? AND exchange = ? AND side = 'buy'").get(symbol, exchange) as { d: string | null }
+    return {
+      weight: rows.reduce((a, r) => a + (r.weight ?? 0), 0),
+      unrealizedReturn: cost && value !== null ? value / cost - 1 : null,
+      taxable: holdings.some((h) => TAXABLE(accounts.get(h.accountId)?.kind ?? 'investment')),
+      lastBuy: last.d ? new Date(last.d) : null
+    }
+  }
+
+  async recommendation(symbol: string, exchange: string, o: { narrative?: boolean } = {}): Promise<Recommendation> {
+    const sym = symbol.toUpperCase()
+    const notConsidered: string[] = []
+    let bars: Candle[] | null = null
+    let quote: MarketQuote | null = null
+    let fundamentals: Fundamentals | null = null
+    let sector: string | null = null
+    let earnings: EarningsRow[] | null = null
+    let name = sym
+    try {
+      quote = await this.quote(sym, exchange)
+      name = quote.name
+    } catch (e) {
+      notConsidered.push(`current price (${e instanceof Error ? e.message : String(e)})`)
+    }
+    try {
+      bars = await this.bars(sym, exchange)
+    } catch (e) {
+      notConsidered.push(`price history (${e instanceof Error ? e.message : String(e)})`)
+    }
+    const cov = coverage(this.plan())
+    if (cov.fundamentals)
+      try {
+        fundamentals = await this.cached(`stats:${sym}:${exchange}`, D, () => this.provider.statistics(sym, exchange))
+      } catch (e) {
+        notConsidered.push(`fundamentals (${e instanceof Error ? e.message : String(e)})`)
+      }
+    else notConsidered.push('fundamentals (not in your Twelve Data plan)')
+    if (cov.profile)
+      try {
+        sector = (await this.cached(`profile:${sym}:${exchange}`, 30 * D, () => this.provider.profile(sym, exchange))).sector
+      } catch {
+        /* sector only refines the debt factor */
+      }
+    if (cov.earnings)
+      try {
+        earnings = await this.cached(`earn:${sym}:${exchange}`, D, () => this.provider.earnings(sym, exchange))
+      } catch (e) {
+        notConsidered.push(`earnings history (${e instanceof Error ? e.message : String(e)})`)
+      }
+    else notConsidered.push('earnings history (not in your Twelve Data plan)')
+    notConsidered.push('analyst ratings (Twelve Data Ultra only)', this.d.news ? 'news sentiment (shown separately, not scored)' : 'news (no news source configured)')
+    const rec = recommend({
+      symbol: sym,
+      exchange,
+      name,
+      bars,
+      fundamentals,
+      sector,
+      earnings,
+      holding: this.holdingContext(sym, exchange),
+      freshness: quote?.stamp ?? { freshness: 'unavailable', asOf: null, source: 'Twelve Data' },
+      notConsidered,
+      today: this.now()
+    })
+    if (o.narrative && this.d.complete && this.d.aiReady?.() && rec.classification !== 'no-signal') rec.narrative = await this.narrate(rec).catch(() => null)
+    this.saveRecommendation(rec)
+    return rec
+  }
+
+  private async narrate(r: Recommendation): Promise<string> {
+    return (
+      await this.d.complete!({
+        system:
+          'You write a short, plain-English research note from the structured evidence given — nothing else. Do not add facts, numbers, forecasts or price targets that are not in the evidence. Never say buy or sell as an instruction; this is informational, not financial advice. Mention what was not considered. 120 words at most.',
+        prompt: JSON.stringify({ symbol: r.symbol, name: r.name, classification: r.classification, score: r.score, confidence: r.confidence, reasons: r.reasons, metrics: r.metrics, risks: r.risks, bull: r.bull, bear: r.bear, notConsidered: r.notConsidered, dataAsOf: r.freshness.asOf })
+      })
+    )
+      .trim()
+      .slice(0, 1500)
+  }
+
+  private saveRecommendation(r: Recommendation): void {
+    const prev = this.d.db.prepare('SELECT classification FROM fin_recommendations WHERE symbol = ? AND exchange = ? ORDER BY id DESC LIMIT 1').get(r.symbol, r.exchange) as { classification: string } | undefined
+    this.d.db.prepare('INSERT INTO fin_recommendations (symbol, exchange, classification, score, confidence, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(r.symbol, r.exchange, r.classification, r.score, r.confidence, JSON.stringify(r), r.generatedAt)
+    this.d.db.prepare("DELETE FROM fin_recommendations WHERE symbol = ? AND exchange = ? AND id NOT IN (SELECT id FROM fin_recommendations WHERE symbol = ? AND exchange = ? ORDER BY id DESC LIMIT 30)").run(r.symbol, r.exchange, r.symbol, r.exchange)
+    const a = this.alertSettings()
+    if (prev && prev.classification !== r.classification && a.enabled && a.classificationChanges && !a.muted.includes(r.symbol) && r.classification !== 'no-signal')
+      this.fire(`class:${r.symbol}:${r.exchange}:${r.classification}:${r.generatedAt.slice(0, 10)}`, `${r.symbol}: now ${r.classification.replace('-', ' ').toUpperCase()}`, `Was ${prev.classification.replace('-', ' ')}. ${r.reasons[0] ?? ''}`.slice(0, 220), 'info')
+  }
+
+  /** The latest stored recommendation per symbol (no provider calls). */
+  recommendations(): Recommendation[] {
+    const rows = this.d.db.prepare('SELECT payload FROM fin_recommendations r WHERE id = (SELECT max(id) FROM fin_recommendations x WHERE x.symbol = r.symbol AND x.exchange = r.exchange) ORDER BY score DESC').all() as { payload: string }[]
+    return rows.map((r) => JSON.parse(r.payload) as Recommendation)
+  }
+
+  /** Re-evaluate every holding and watchlist symbol (budget-aware: stops at the first rate limit). */
+  async evaluateAll(signal?: AbortSignal): Promise<{ evaluated: number; stopped: string | null }> {
+    const targets = new Map<string, { symbol: string; exchange: string }>()
+    for (const h of this.d.finance.ledger.holdings()) if (h.quantityMicro > 0 && h.assetClass !== 'cash') targets.set(`${h.symbol}:${h.exchange}`, h)
+    for (const w of this.watchlist()) targets.set(`${w.symbol}:${w.exchange}`, w)
+    let evaluated = 0
+    for (const t of targets.values()) {
+      if (signal?.aborted) return { evaluated, stopped: 'Stopped.' }
+      try {
+        await this.recommendation(t.symbol, t.exchange)
+        evaluated++
+      } catch (e) {
+        if (e instanceof MarketError && (e.kind === 'rate-limited' || e.kind === 'auth' || e.kind === 'no-key')) return { evaluated, stopped: e.message }
+      }
+    }
+    return { evaluated, stopped: null }
+  }
+
+  // ---------- portfolio intelligence ----------
+
+  portfolioIntel(): PortfolioIntel {
+    const fin = this.d.finance
+    const ccy = fin.currency()
+    const pf = fin.portfolio()
+    const accounts = new Map(fin.ledger.accounts(true).map((a) => [a.id, a]))
+    const realizedBy = new Map((this.d.db.prepare('SELECT account_id AS a, symbol AS s, exchange AS e, currency AS c, sum(realized_minor) AS r FROM fin_trades WHERE realized_minor IS NOT NULL GROUP BY account_id, symbol, exchange, currency').all() as { a: number; s: string; e: string; c: string; r: number }[]).map((x) => [`${x.a}:${x.s}:${x.e}`, x]))
+    const disp = (minor: number | null, from: string) => (minor === null ? null : from === ccy ? minor : (fin.toDisplay({ minor, currency: from })?.minor ?? null))
+    const cachedProfile = (s: string, e: string) => {
+      const r = this.d.db.prepare('SELECT value FROM fin_market_cache WHERE key = ?').get(`profile:${s}:${e}`) as { value: string } | undefined
+      const v = r ? (JSON.parse(r.value) as { ok?: { sector: string | null; country: string | null } }) : null
+      return v?.ok ?? null
+    }
+    const holdings = pf.holdings.map((h) => {
+      const q = fin.ledger.latestQuoteDetail(h.symbol, h.exchange)
+      const qty = h.quantityMicro / 1e6
+      const dayMinor = q && q.previousCloseMicro !== null ? Math.round(((q.priceMicro! - q.previousCloseMicro) / 10_000) * qty) : null
+      const dayDisp = disp(dayMinor, q?.currency ?? h.currency)
+      const costDisp = disp(h.cost, h.currency)
+      const unreal = h.valueDisplay !== null && costDisp !== null ? h.valueDisplay - costDisp : null
+      const rz = realizedBy.get(`${h.accountId}:${h.symbol}:${h.exchange}`)
+      const prof = cachedProfile(h.symbol, h.exchange)
+      const freshness = (q?.freshness as DataStamp['freshness'] | null) ?? (q ? (q.source === 'Twelve Data' ? 'delayed' : 'stale') : 'unavailable')
+      return {
+        id: h.id,
+        symbol: h.symbol,
+        exchange: h.exchange,
+        name: h.name,
+        account: h.account,
+        quantity: qty,
+        avgCost: h.avgCost,
+        currency: h.currency,
+        price: q ? q.priceMicro! / 1e6 : null,
+        value: h.valueDisplay,
+        weight: h.allocation,
+        unrealized: unreal,
+        unrealizedPct: unreal !== null && costDisp ? unreal / costDisp : null,
+        realized: rz ? (disp(rz.r, rz.c) ?? 0) : 0,
+        dayChange: dayDisp,
+        dayChangePct: q && q.previousCloseMicro ? q.priceMicro! / q.previousCloseMicro - 1 : null,
+        sector: prof?.sector ?? null,
+        country: prof?.country ?? (isCanadian(h.exchange) ? 'Canada' : h.exchange ? 'United States' : null),
+        stamp: { freshness: q?.source === 'Twelve Data' ? freshness : q ? 'stale' : 'unavailable', asOf: q?.asOf ?? null, source: q?.source ?? 'none', ...(q && q.source !== 'Twelve Data' ? { note: 'Price entered manually.' } : {}) } as DataStamp
+      }
+    })
+    const valued = holdings.filter((h) => h.value !== null)
+    const total = valued.reduce((a, h) => a + (h.value as number), 0)
+    const group = (key: (h: (typeof holdings)[number]) => string | null) => {
+      const m = new Map<string, number>()
+      for (const h of valued) m.set(key(h) ?? 'Unknown', (m.get(key(h) ?? 'Unknown') ?? 0) + (h.value as number))
+      return [...m.entries()].map(([k, v]) => ({ key: k, value: v, share: total ? v / total : 0 })).sort((a, b) => b.value - a.value)
+    }
+    const conc = concentration(valued.map((h) => h.value as number))
+    const top = valued.length ? valued.reduce((a, b) => ((a.value as number) >= (b.value as number) ? a : b)) : null
+    const cost = valued.every((h) => h.unrealized !== null) && valued.length ? valued.reduce((a, h) => a + (h.value as number) - (h.unrealized as number), 0) : null
+    const unrealized = cost !== null ? total - cost : null
+    const dayKnown = valued.filter((h) => h.dayChange !== null)
+    const dayChange = dayKnown.length ? dayKnown.reduce((a, h) => a + (h.dayChange as number), 0) : null
+    const series: { weight: number; bars: Candle[] }[] = []
+    for (const h of valued) {
+      const r = this.d.db.prepare('SELECT value FROM fin_market_cache WHERE key = ?').get(`hist:${h.symbol}:${h.exchange}:1day:300`) as { value: string } | undefined
+      const v = r ? (JSON.parse(r.value) as { ok?: Candle[] }) : null
+      if (v?.ok) series.push({ weight: h.value as number, bars: v.ok })
+    }
+    const alerts = this.alertSettings()
+    const imbalances: PortfolioIntel['imbalances'] = []
+    if (top && total && (top.value as number) / total > alerts.concentrationPct / 100) imbalances.push({ severity: 'warn', text: `${top.symbol} is ${(((top.value as number) / total) * 100).toFixed(0)}% of your investments — above your ${alerts.concentrationPct}% concentration threshold.` })
+    const sectors = group((h) => h.sector)
+    const bigSector = sectors.find((s) => s.key !== 'Unknown' && s.share > 0.4)
+    if (bigSector) imbalances.push({ severity: 'warn', text: `${(bigSector.share * 100).toFixed(0)}% is in one sector (${bigSector.key}).` })
+    const cur = group((h) => (h.currency === ccy ? ccy : h.currency))
+    if (cur.length === 1 && valued.length >= 3) imbalances.push({ severity: 'info', text: `Everything is in ${cur[0].key}: no currency diversification.` })
+    if (valued.length >= 2 && conc.effective < 4) imbalances.push({ severity: 'info', text: `Effectively about ${conc.effective.toFixed(1)} positions' worth of diversification (by weight).` })
+    if (sectors.some((s) => s.key === 'Unknown')) imbalances.push({ severity: 'info', text: 'Sector is unknown for some holdings (company profiles need Twelve Data Grow or higher, or open each company once).' })
+    const unvalued = holdings.filter((h) => h.value === null).map((h) => h.symbol)
+    if (unvalued.length) imbalances.push({ severity: 'warn', text: `No price for ${unvalued.join(', ')}: left out of the totals.` })
+    const byUnreal = valued.filter((h) => h.unrealized !== null).map((h) => ({ symbol: h.symbol, amount: (h.unrealized as number) + h.realized }))
+    return {
+      currency: ccy,
+      total,
+      cost,
+      unrealized,
+      unrealizedPct: unrealized !== null && cost ? unrealized / cost : null,
+      realized: holdings.reduce((a, h) => a + h.realized, 0) + this.closedRealized(new Set(holdings.map((h) => `${h.symbol}:${h.exchange}`))),
+      dayChange,
+      dayChangePct: dayChange !== null && total - dayChange ? dayChange / (total - dayChange) : null,
+      holdings,
+      bySector: sectors,
+      byCountry: group((h) => h.country),
+      byCurrency: cur,
+      byAssetClass: pf.allocation.map((a) => ({ key: a.assetClass, value: a.value, share: a.share })),
+      concentration: { ...conc, top: top && total ? { symbol: top.symbol, weight: (top.value as number) / total } : null },
+      volatility: portfolioVolatility(series),
+      contributors: byUnreal.filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 5),
+      detractors: byUnreal.filter((x) => x.amount < 0).sort((a, b) => a.amount - b.amount).slice(0, 5),
+      imbalances,
+      history: fin.ledger.snapshots(new Date(this.now().getTime() - 365 * D).toISOString().slice(0, 10)).map((s) => ({ date: s.date, value: s.assets })),
+      unvalued,
+      generatedAt: this.now().toISOString()
+    }
+  }
+
+  /** Realised gains from positions that have since been sold out entirely. */
+  private closedRealized(open: Set<string>): number {
+    const rows = this.d.db.prepare('SELECT symbol AS s, exchange AS e, currency AS c, sum(realized_minor) AS r FROM fin_trades WHERE realized_minor IS NOT NULL GROUP BY symbol, exchange, currency').all() as { s: string; e: string; c: string; r: number }[]
+    return rows.filter((x) => !open.has(`${x.s}:${x.e}`)).reduce((a, x) => a + (x.c === this.d.finance.currency() ? x.r : (this.d.finance.toDisplay({ minor: x.r, currency: x.c })?.minor ?? 0)), 0)
+  }
+
+  // ---------- trades (one source of truth: they update the ledger's holdings) ----------
+
+  trades(o: { symbol?: string; accountId?: number } = {}): Trade[] {
+    const where: string[] = []
+    const args: unknown[] = []
+    if (o.symbol) (where.push('symbol = ?'), args.push(o.symbol.toUpperCase()))
+    if (o.accountId) (where.push('account_id = ?'), args.push(o.accountId))
+    return (this.d.db.prepare(`SELECT * FROM fin_trades ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY trade_date DESC, id DESC LIMIT 500`).all(...args) as Record<string, unknown>[]).map((r) => ({
+      id: r.id as number,
+      accountId: r.account_id as number,
+      symbol: r.symbol as string,
+      exchange: r.exchange as string,
+      side: r.side as Trade['side'],
+      date: r.trade_date as string,
+      quantityMicro: r.quantity_micro as number,
+      priceMicro: r.price_micro as number,
+      fees: r.fees_minor as number,
+      currency: r.currency as string,
+      realized: (r.realized_minor as number | null) ?? null,
+      source: r.source as string,
+      createdAt: r.created_at as string
+    }))
+  }
+
+  /** Record a buy or sell you made at your broker. Updates the holding (average cost); sells realise a gain/loss. */
+  recordTrade(t: { accountId: number; symbol: string; exchange?: string; side: 'buy' | 'sell'; date: string; quantityMicro: number; priceMicro: number; feesMinor?: number; currency?: string; name?: string }, actor = 'user'): { trade: Trade; holding: FinHolding | null } {
+    const led = this.d.finance.ledger
+    const acct = led.account(t.accountId)
+    if (!acct || !INVESTMENT_KINDS.includes(acct.kind)) throw new Error('Choose one of your investment accounts.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date) || t.date > this.now().toISOString().slice(0, 10)) throw new Error('The trade date must be today or earlier.')
+    if (!Number.isSafeInteger(t.quantityMicro) || t.quantityMicro <= 0) throw new Error('Enter a number of shares greater than zero.')
+    if (!Number.isSafeInteger(t.priceMicro) || t.priceMicro <= 0) throw new Error('Enter a price greater than zero.')
+    const sym = t.symbol.trim().toUpperCase()
+    const exchange = (t.exchange ?? '').trim().toUpperCase()
+    const fees = Math.max(0, Math.round(t.feesMinor ?? 0))
+    const out = this.d.db.transaction(() => {
+      const existing = led.holdings(t.accountId).find((h) => h.symbol === sym && h.exchange === exchange)
+      const currency = (t.currency ?? existing?.currency ?? acct.currency).toUpperCase()
+      if (existing && existing.currency !== currency) throw new Error(`${sym} in this account is held in ${existing.currency}; record the trade in ${existing.currency}.`)
+      if (!existing && t.side === 'sell') throw new Error(`You don't hold ${sym} in ${acct.name}.`)
+      const costKnown = !existing || existing.cost !== null
+      const next = applyTrade({ quantityMicro: existing?.quantityMicro ?? 0, costMinor: existing?.cost ?? 0 }, { side: t.side, quantityMicro: t.quantityMicro, priceMicro: t.priceMicro, feesMinor: fees })
+      const realized = t.side === 'sell' && costKnown ? next.realizedMinor : null
+      const holding = led.saveHolding({ id: existing?.id, accountId: t.accountId, symbol: sym, exchange, name: existing?.name || t.name || '', assetClass: existing?.assetClass ?? 'stock', quantityMicro: next.quantityMicro, cost: costKnown ? next.costMinor : null, currency }, actor)
+      const id = Number(this.d.db.prepare('INSERT INTO fin_trades (account_id, symbol, exchange, side, trade_date, quantity_micro, price_micro, fees_minor, currency, realized_minor, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(t.accountId, sym, exchange, t.side, t.date, t.quantityMicro, t.priceMicro, fees, currency, realized, actor === 'user' ? 'manual' : actor, this.now().toISOString()).lastInsertRowid)
+      led.audit(actor, t.side, 'trade', id, `${t.side} ${t.quantityMicro / 1e6} ${sym} @ ${t.priceMicro / 1e6} ${currency}${realized !== null ? `; realised ${realized / 100}` : ''}`)
+      return { trade: this.trades({ symbol: sym }).find((x) => x.id === id)!, holding }
+    })()
+    this.d.finance.snapshot()
+    this.d.changed?.()
+    return out
+  }
+
+  /** Undo the most recent trade of a position (reverses its effect on the holding). */
+  undoTrade(id: number, actor = 'user'): void {
+    const t = this.trades().find((x) => x.id === id)
+    if (!t) throw new Error('No such trade.')
+    const latest = this.d.db.prepare('SELECT max(id) AS id FROM fin_trades WHERE account_id = ? AND symbol = ? AND exchange = ?').get(t.accountId, t.symbol, t.exchange) as { id: number }
+    if (latest.id !== id) throw new Error('Only the most recent trade of a position can be undone (undo newer trades first).')
+    const led = this.d.finance.ledger
+    this.d.db.transaction(() => {
+      const h = led.holdings(t.accountId).find((x) => x.symbol === t.symbol && x.exchange === t.exchange)
+      const gross = Math.round((t.priceMicro / 10_000) * (t.quantityMicro / 1e6))
+      if (t.side === 'buy') {
+        if (!h || h.quantityMicro < t.quantityMicro) throw new Error('The holding no longer contains that purchase.')
+        led.saveHolding({ ...h, quantityMicro: h.quantityMicro - t.quantityMicro, cost: h.cost === null ? null : h.cost - gross - t.fees }, actor)
+      } else {
+        const acbSold = t.realized !== null ? gross - t.fees - t.realized : null
+        if (h) led.saveHolding({ ...h, quantityMicro: h.quantityMicro + t.quantityMicro, cost: h.cost === null || acbSold === null ? null : h.cost + acbSold }, actor)
+        else led.saveHolding({ accountId: t.accountId, symbol: t.symbol, exchange: t.exchange, quantityMicro: t.quantityMicro, cost: acbSold, currency: t.currency }, actor)
+      }
+      this.d.db.prepare('DELETE FROM fin_trades WHERE id = ?').run(id)
+      led.audit(actor, 'undo', 'trade', id, `${t.side} ${t.quantityMicro / 1e6} ${t.symbol}`)
+    })()
+    this.d.changed?.()
+  }
+
+  // ---------- holdings CSV import ----------
+
+  /**
+   * Parse a broker/portfolio CSV (columns like Symbol, Exchange, Quantity/Shares, Average cost/Book cost,
+   * Currency, Name). Returns a preview; nothing is saved until commitHoldings.
+   */
+  previewHoldings(text: string): { rows: { symbol: string; exchange: string; name: string; quantityMicro: number; cost: number | null; currency: string | null; error: string | null }[]; columns: string[] } {
+    const table = parseCsv(text)
+    if (table.length < 2) throw new Error('The file has no data rows.')
+    const head = table[0].map((h) => h.trim().toLowerCase())
+    const col = (...names: RegExp[]) => head.findIndex((h) => names.some((n) => n.test(h)))
+    const iSym = col(/^symbol$/, /^ticker/, /^security$/, /symbol/)
+    const iQty = col(/^quantity$/, /^shares$/, /^units$/, /qty|quantity|shares/)
+    const iAvg = col(/avg|average.*(cost|price)|acb.*share|price paid/)
+    const iBook = col(/book (cost|value)|total cost|^cost$|market cost|acb$/)
+    const iCcy = col(/^currency$/, /currency/)
+    const iEx = col(/^exchange$/, /exchange|market/)
+    const iName = col(/^name$/, /description|security name|company/)
+    if (iSym < 0 || iQty < 0) throw new Error('Could not find Symbol and Quantity columns.')
+    const n = (s: string | undefined) => {
+      const v = Number(String(s ?? '').replace(/[$,\s]/g, ''))
+      return Number.isFinite(v) ? v : null
+    }
+    const rows = table.slice(1).filter((r) => r.some((c) => c.trim())).map((r) => {
+      const raw = (r[iSym] ?? '').trim().toUpperCase()
+      const m = raw.match(/^([A-Z0-9.\-]+?)(?:\.(TO|V|NE|CN))?$/)
+      const symbol = m ? m[1] : raw
+      const exchange = (iEx >= 0 ? (r[iEx] ?? '').trim().toUpperCase() : '') || (m?.[2] === 'TO' ? 'TSX' : m?.[2] === 'V' ? 'TSXV' : m?.[2] === 'NE' ? 'NEO' : m?.[2] === 'CN' ? 'CSE' : '')
+      const qty = n(r[iQty])
+      const avg = iAvg >= 0 ? n(r[iAvg]) : null
+      const book = iBook >= 0 ? n(r[iBook]) : null
+      const error = !/^[A-Z0-9.\-]{1,15}$/.test(symbol) ? 'not a ticker symbol' : qty === null || qty <= 0 ? 'no quantity' : null
+      return { symbol, exchange, name: iName >= 0 ? (r[iName] ?? '').trim().slice(0, 120) : '', quantityMicro: qty !== null ? Math.round(qty * 1e6) : 0, cost: book !== null ? Math.round(book * 100) : avg !== null && qty !== null ? Math.round(avg * qty * 100) : null, currency: iCcy >= 0 ? (r[iCcy] ?? '').trim().toUpperCase().slice(0, 3) || null : null, error }
+    })
+    return { rows, columns: table[0] }
+  }
+
+  commitHoldings(accountId: number, text: string, mode: 'merge' | 'replace', actor = 'user'): { added: number; updated: number; skipped: number } {
+    const led = this.d.finance.ledger
+    const acct = led.account(accountId)
+    if (!acct || !INVESTMENT_KINDS.includes(acct.kind)) throw new Error('Choose one of your investment accounts.')
+    const p = this.previewHoldings(text)
+    let added = 0
+    let updated = 0
+    let skipped = 0
+    this.d.db.transaction(() => {
+      const existing = led.holdings(accountId)
+      if (mode === 'replace') for (const h of existing) if (!p.rows.some((r) => !r.error && r.symbol === h.symbol && r.exchange === h.exchange)) led.deleteHolding(h.id, actor)
+      for (const r of p.rows) {
+        if (r.error) {
+          skipped++
+          continue
+        }
+        const cur = existing.find((h) => h.symbol === r.symbol && h.exchange === r.exchange)
+        led.saveHolding({ id: cur?.id, accountId, symbol: r.symbol, exchange: r.exchange, name: r.name || cur?.name || '', assetClass: cur?.assetClass ?? 'stock', quantityMicro: r.quantityMicro, cost: r.cost ?? cur?.cost ?? null, currency: r.currency ?? cur?.currency ?? acct.currency }, actor)
+        if (cur) updated++
+        else added++
+      }
+    })()
+    this.d.finance.snapshot()
+    this.d.changed?.()
+    return { added, updated, skipped }
+  }
+
+  // ---------- watchlist ----------
+
+  watchlist(): { symbol: string; exchange: string; name: string; currency: string | null; addedAt: string }[] {
+    return this.d.db.prepare('SELECT symbol, exchange, name, currency, added_at AS addedAt FROM fin_watchlist ORDER BY added_at DESC').all() as never
+  }
+  watch(symbol: string, exchange: string, name = '', currency: string | null = null): void {
+    this.d.db.prepare('INSERT INTO fin_watchlist (symbol, exchange, name, currency, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(symbol, exchange) DO NOTHING').run(symbol.toUpperCase(), exchange.toUpperCase(), name.slice(0, 120), currency, this.now().toISOString())
+    this.d.changed?.()
+  }
+  unwatch(symbol: string, exchange: string): void {
+    this.d.db.prepare('DELETE FROM fin_watchlist WHERE symbol = ? AND exchange = ?').run(symbol.toUpperCase(), exchange.toUpperCase())
+    this.d.changed?.()
+  }
+
+  // ---------- news ----------
+
+  async news(symbol: string, exchange: string, name?: string): Promise<Section<{ items: NewsItem[] }>> {
+    if (!this.d.news) return { available: false, reason: 'no-key', message: 'Company news needs a Tavily key (Settings → AI Providers, free tier available). Twelve Data has no news feed.' }
+    const who = name && name !== symbol ? name : symbol
+    try {
+      const items = await this.cached(`news:${symbol}:${exchange}`, 2 * H, () => this.d.news!(`${who} (${symbol}) stock news`))
+      return { available: true, items }
+    } catch (e) {
+      return this.unavailable(e)
+    }
+  }
+
+  // ---------- alerts ----------
+
+  alertSettings(): AlertSettings {
+    const v = this.kv('alerts')
+    return { ...DEFAULT_ALERTS, ...(v ? (JSON.parse(v) as Partial<AlertSettings>) : {}) }
+  }
+  setAlertSettings(p: Partial<AlertSettings>): AlertSettings {
+    const cur = this.alertSettings()
+    const clamp = (n: unknown, lo: number, hi: number, d: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d)
+    const next: AlertSettings = {
+      enabled: p.enabled ?? cur.enabled,
+      priceMovePct: clamp(p.priceMovePct, 0.5, 50, cur.priceMovePct),
+      portfolioMovePct: clamp(p.portfolioMovePct, 0.25, 25, cur.portfolioMovePct),
+      concentrationPct: clamp(p.concentrationPct, 5, 100, cur.concentrationPct),
+      earnings: p.earnings ?? cur.earnings,
+      classificationChanges: p.classificationChanges ?? cur.classificationChanges,
+      news: p.news ?? cur.news,
+      muted: Array.isArray(p.muted) ? [...new Set(p.muted.map((s) => String(s).toUpperCase()).filter(Boolean))].slice(0, 200) : cur.muted
+    }
+    this.setKv('alerts', JSON.stringify(next))
+    return next
+  }
+
+  /** Fire an alert once per key (the key encodes the event and its day/date). */
+  private fire(key: string, title: string, body: string, level: 'info' | 'warn'): boolean {
+    const done = this.d.db.prepare('INSERT INTO fin_alert_log (key, fired_at, detail) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING').run(key, this.now().toISOString(), title).changes
+    if (!done) return false
+    this.d.notify?.(title, body, level)
+    return true
+  }
+
+  async checkAlerts(): Promise<string[]> {
+    const a = this.alertSettings()
+    if (!a.enabled) return []
+    const fired: string[] = []
+    const day = this.now().toISOString().slice(0, 10)
+    const intel = this.portfolioIntel()
+    for (const h of intel.holdings) {
+      if (a.muted.includes(h.symbol) || h.dayChangePct === null || h.stamp.source !== 'Twelve Data') continue
+      if (Math.abs(h.dayChangePct) * 100 >= a.priceMovePct && this.fire(`move:${h.symbol}:${h.exchange}:${day}`, `${h.symbol} ${h.dayChangePct > 0 ? 'up' : 'down'} ${(Math.abs(h.dayChangePct) * 100).toFixed(1)}% today`, `${h.name || h.symbol}: ${h.price?.toFixed(2)} ${h.currency}. Your alert threshold is ${a.priceMovePct}%. (${h.stamp.freshness} data)`, 'warn')) fired.push(`move:${h.symbol}`)
+    }
+    if (intel.dayChangePct !== null && Math.abs(intel.dayChangePct) * 100 >= a.portfolioMovePct && this.fire(`pmove:${day}`, `Investments ${intel.dayChangePct > 0 ? 'up' : 'down'} ${(Math.abs(intel.dayChangePct) * 100).toFixed(1)}% today`, `Change: ${(intel.dayChange! / 100).toFixed(2)} ${intel.currency}.`, 'warn')) fired.push('pmove')
+    const top = intel.concentration.top
+    if (top && top.weight * 100 > a.concentrationPct && !a.muted.includes(top.symbol) && this.fire(`conc:${top.symbol}:${day.slice(0, 7)}`, `${top.symbol} is ${(top.weight * 100).toFixed(0)}% of your investments`, `Above your ${a.concentrationPct}% concentration threshold.`, 'info')) fired.push('conc')
+    if (a.earnings)
+      for (const h of intel.holdings) {
+        const r = this.d.db.prepare('SELECT value FROM fin_market_cache WHERE key = ?').get(`earn:${h.symbol}:${h.exchange}`) as { value: string } | undefined
+        const rows = r ? ((JSON.parse(r.value) as { ok?: EarningsRow[] }).ok ?? []) : []
+        const soon = rows.find((e) => e.epsActual === null && e.date >= day && Date.parse(e.date) - this.now().getTime() <= 3 * D)
+        if (soon && !a.muted.includes(h.symbol) && this.fire(`earn:${h.symbol}:${soon.date}`, `${h.symbol} reports earnings ${soon.date}`, `${soon.time ?? ''}${soon.epsEstimate !== null ? ` · EPS estimate ${soon.epsEstimate}` : ''}`.trim(), 'info')) fired.push(`earn:${h.symbol}`)
+      }
+    return fired
+  }
+
+  // ---------- lists for the brain ----------
+
+  incomeOf(symbol: string, exchange: string): IncomeYear[] | null {
+    const r = this.d.db.prepare('SELECT value FROM fin_market_cache WHERE key = ?').get(`income:${symbol}:${exchange}`) as { value: string } | undefined
+    return r ? ((JSON.parse(r.value) as { ok?: IncomeYear[] }).ok ?? null) : null
+  }
+}

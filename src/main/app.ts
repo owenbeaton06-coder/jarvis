@@ -2571,13 +2571,14 @@ export class JarvisApp {
 
   /** CLI helpers write their results (never secrets) into the data folder. */
   /**
-   * CLI bridge (`--watch=<url or path>[|question]`): watch a video in the running app; result in watch.json.
+   * CLI bridge (`--watch=<url or path>[|question][|refresh]`): watch a video in the running app; result in watch.json.
    */
   async watchToFile(arg: string): Promise<string> {
-    const [source, ...q] = arg.split('|')
+    // <source>|<question>|refresh  (refresh = watch again instead of reusing what was stored)
+    const [source, question, flag] = arg.split('|')
     const t0 = Date.now()
     try {
-      const r = await this.video.watch(source.trim(), { question: q.join('|').trim() || undefined })
+      const r = await this.video.watch(source.trim(), { question: question?.trim() || undefined, refresh: flag?.trim() === 'refresh' })
       this.writeResult('watch.json', { ok: true, ms: Date.now() - t0, reused: r.reused, answer: r.answer, video: { ...r.video, transcript: undefined, frames: r.video.frames.length } })
     } catch (e) {
       this.writeResult('watch.json', { ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) })

@@ -2,7 +2,7 @@
 # Talk to the running JARVIS from a terminal (Claude Code uses this so what you share with it reaches JARVIS).
 #   scripts/jarvis-cli.sh ask   "What's on my calendar tomorrow?"
 #   scripts/jarvis-cli.sh learn "text, a file path or a URL"     → JARVIS keeps it (memory / Notes)
-#   scripts/jarvis-cli.sh watch "https://youtu.be/…|optional question"  → JARVIS watches the video
+#   scripts/jarvis-cli.sh watch "https://youtu.be/…|optional question|refresh"  → JARVIS watches the video (refresh = again)
 # The request runs inside the already-running app; the result (JSON) is printed when it is ready.
 set -e
 cmd="$1"

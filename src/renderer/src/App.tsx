@@ -251,8 +251,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks'} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution'} /> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && (
             <aside className="min-h-0">
               <Comms />
             </aside>

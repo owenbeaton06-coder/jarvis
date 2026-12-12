@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -188,6 +188,16 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     settings: [
       { label: 'Google, calendars, permissions', section: 'system' }
     ]
+  },
+  evolution: {
+    id: 'evolution',
+    name: 'Self-Improvement',
+    description: 'Measures JARVIS, finds weaknesses, proposes and tests improvements under your approval — and helps you develop your own skills and goals.',
+    responsibilities: ['System monitoring and capability assessment', 'Improvement proposals with evidence', 'Isolated experiments and verified deployments', 'Technology discovery', 'Human development: skills, assessments, plans, insights'],
+    groups: ['evolution'],
+    tools: ['self_improvement_status', 'propose_improvement', 'development_status', 'record_skill_self_rating'],
+    dependencies: ['Software Engineering Intelligence (code changes)', 'Performance Intelligence (goals)', 'Tavily (technology discovery)', 'AI provider (evaluations and suggestions)'],
+    settings: [{ label: 'Evolution Centre settings', section: 'system' }]
   }
 }
 

@@ -37,6 +37,8 @@ export interface BranchDeps {
   strategy?: () => { opportunities: number; fresh: number; sources: { name: string; enabled: boolean; lastError: string | null; needs: string | null }[]; lastScan: string | null; scanFailed: boolean }
   science?: () => import('@shared/science/types').ScienceOverview & { calibration: { attempted: number; recovered: number } }
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
+  /** Self-Improvement Intelligence: governance state and lifecycle counts. */
+  evolution?: () => { enabled: boolean; paused: boolean; autonomous: boolean; proposals: number; pending: number; experiments: number; lastMonitor: string | null; lastAnalysis: string | null; busy: boolean; lastError: string | null }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
   studio?: () => { projects: number; active: number; failed: number; providers: import('@shared/studio').ProviderInfo[]; renderer: boolean; spend: number; limit: number }
 }
@@ -138,6 +140,7 @@ export class BranchService {
       return !!s && s.pending + s.analysing > 0
     }
     if (id === 'studio') return (this.d.studio?.().active ?? 0) > 0
+    if (id === 'evolution') return !!this.d.evolution?.().busy
     return false
   }
 
@@ -515,6 +518,24 @@ export class BranchService {
             { label: 'Projects', value: String(s.projects) },
             { label: 'Jobs running', value: String(s.active) },
             { label: 'Spend this month', value: `$${s.spend.toFixed(2)}` }
+          ]
+        }
+      }
+      case 'evolution': {
+        const ev = this.d.evolution?.()
+        if (!ev) return { ok: false, why: 'Self-Improvement Intelligence runs in the JARVIS Mac app.', connections: [] }
+        return {
+          ok: ev.enabled,
+          attention: ev.pending > 0,
+          degraded: !!ev.lastError,
+          verified: !!ev.lastMonitor,
+          why: !ev.enabled ? 'Turned off in Evolution Centre settings' : ev.paused ? 'Emergency pause is on' : ev.pending ? `${ev.pending} approval(s) waiting for you` : ev.lastMonitor ? `Monitoring · ${ev.proposals} active proposal(s) · last pass ${ev.lastMonitor.slice(0, 16).replace('T', ' ')}` : 'No monitoring pass yet',
+          connections: [aiConn, { name: 'Software Engineering Intelligence', state: 'connected', detail: 'Code changes run in isolated branches; merges need your approval' }, { name: 'Technology discovery (Tavily)', state: this.d.secretConfigured('tavily') ? 'connected' : 'not-configured', detail: this.d.secretConfigured('tavily') ? 'Search available' : 'Add a Tavily key to research new technology', settings: 'providers' }],
+          facts: [
+            { label: 'Active proposals', value: String(ev.proposals) },
+            { label: 'Pending approvals', value: String(ev.pending) },
+            { label: 'Experiments running', value: String(ev.experiments) },
+            { label: 'Autonomous operations', value: ev.paused ? 'Paused' : ev.autonomous ? 'On' : 'Off' }
           ]
         }
       }

@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design', 'web', 'looks', 'engineering', 'strategy'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design', 'web', 'looks', 'engineering', 'strategy', 'evolution'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 export const GROUP_INFO: Record<ToolGroup, string> = {
@@ -32,6 +32,7 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
   science: 'SCIENTIFIC INTELLIGENCE / Planet Discovery: the autonomous astronomy research engine, exoplanet candidates found in NASA TESS data, their evidence and status, the indexed astronomy literature (arXiv, NASA reports), NASA Exoplanet Archive catalogues, starting/pausing research, investigating a star by TIC number',
   engineering: 'SOFTWARE ENGINEERING INTELLIGENCE: connected repositories and their knowledge graph (architecture, dependencies, impact of changes, unfinished work), engineering tasks (develop in an isolated branch, run tests in a sandbox, code review, debugging), task status, discarding or merging JARVIS branches, the autonomy audit trail',
   strategy: 'STRATEGIC INTELLIGENCE: opportunities JARVIS discovered (technology, business, science, software, your JARVIS, market) with evidence and reports; discovery scans; approve/reject/research/convert to a project',
+  evolution: 'SELF-IMPROVEMENT INTELLIGENCE: how JARVIS measures and improves itself (capabilities, proposals, approvals, experiments) and the user\'s own development (skills, assessments, plans, insights)',
   looks: 'LOOKSMAXXING INTELLIGENCE (personal presentation and care): hairstyle suggestions and barber instructions, face-shape estimate for styling, skincare/haircare/grooming/wellness routines with reminders, ingredient analysis of products, wardrobe and outfit ideas, saved hairstyles and personal-care preferences, progress reports',
   web: 'WEB INTELLIGENCE: JARVIS’s own live browser the user watches and can take over — carry out web objectives (open sites, navigate, click, type, find and highlight where a page discusses something, play Chess.com computer practice games, multi-source research with citations), website monitoring for changes, browser sessions, saving web results',
   design: 'TOOLS / 3D Design Studio: create editable 3D designs of rooms, homes, buildings, gardens and pools from a description; read and change the open design (furniture, materials, rooms, lighting, outdoor features); measurements and rough cost estimates',
@@ -39,6 +40,7 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
 }
 
 const RULES: [ToolGroup, RegExp][] = [
+  ['evolution', /\b(self[- ]?improv\w*|improve yourself|your (?:own )?(?:weakness|weaknesses|capabilit\w*|performance)|evolution cent(?:re|er)|improvement proposals?|how are you improving|my skills?|skill (?:level|assessment)|assess my|development plan|personal development|learning plan|what should i (?:learn|practi[cs]e))\b/i],
   ['productivity', /\b(overnight|in the background|background job|jobs?|every (?:day|morning|evening|week|monday|tuesday|wednesday|thursday|friday)|recurring|while i(?:'m| am) (?:asleep|away|out)|tonight|tomorrow morning|task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],
   ['calendar', /\b(calendar|calender|calander|calandar|calendars|unsubscribe|subscription|subscribed|practice|appointments?|lesson|recurring|occurrences?|cancel my|schedule|scheduled|meeting|meetings|event|events|appointment|agenda|busy|free (?:time|slot)|remind(?:er|ers)?|tomorrow|today|tonight|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|conflict|book (?:a|me)|reschedule)/i],
   ['email', /\b(e-?mail|emails|mail|inbox|gmail|unread|reply|replies|draft|drafts|send (?:a|an|the)? ?(?:message|note) to|thread|newsletter|from (?:my )?(?:boss|manager))\b/i],

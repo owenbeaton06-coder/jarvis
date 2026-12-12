@@ -1298,3 +1298,84 @@ button:hover > .nexus-chat-orb {
   background: rgba(8, 32, 60, 0.95);
   box-shadow: 0 0 16px -4px var(--c);
 }
+
+/* ---------- Evolution Orb (Self-Improvement): colour and motion follow the real activity state ---------- */
+.evo-orb {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--orb) 70%, white 25%), color-mix(in srgb, var(--orb) 30%, rgba(3, 9, 18, 0.95)) 55%, rgba(3, 9, 18, 0.95) 72%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--orb) 50%, transparent),
+    0 0 22px -2px var(--orb),
+    inset 0 0 14px -2px var(--orb);
+  transition:
+    box-shadow 0.6s ease,
+    background 0.6s ease,
+    transform 0.2s ease;
+  animation: evo-breathe 5s ease-in-out infinite;
+}
+.evo-orb:hover {
+  transform: scale(1.06);
+}
+.evo-orb::before,
+.evo-orb::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.evo-orb::before {
+  inset: -7px;
+  border: 1px dashed color-mix(in srgb, var(--orb) 45%, transparent);
+  animation: orb-spin 18s linear infinite;
+}
+.evo-orb::after {
+  inset: -13px;
+  border: 1px solid color-mix(in srgb, var(--orb) 18%, transparent);
+}
+.evo-orb .core {
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--orb) 40%, white 60%);
+  box-shadow: 0 0 12px 2px var(--orb);
+}
+/* Working (research / analysis): the ring turns faster and solid. */
+.evo-orb.busy::before {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--orb) 75%, transparent) transparent;
+  animation-duration: 1.8s;
+}
+/* Waiting for the user: a slow pulse. */
+.evo-orb.alert {
+  animation: evo-alert 1.6s ease-in-out infinite;
+}
+/* Off / paused: no motion. */
+.evo-orb.still,
+.evo-orb.still::before {
+  animation: none;
+}
+@keyframes evo-breathe {
+  50% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--orb) 50%, transparent),
+      0 0 30px 2px var(--orb),
+      inset 0 0 18px -2px var(--orb);
+  }
+}
+@keyframes evo-alert {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--orb),
+      0 0 34px 6px var(--orb),
+      inset 0 0 18px 0 var(--orb);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evo-orb,
+  .evo-orb::before {
+    animation: none;
+  }
+}

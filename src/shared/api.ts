@@ -674,6 +674,75 @@ export interface Rpc {
   'plugins.sync': (id: import('./plugins').PluginId) => import('./plugins').PluginInfo
   'branches.list': () => import('./branches').BranchSummary[]
   'branches.detail': (id: import('./branches').BranchId) => import('./branches').BranchDetail
+
+  // ---------- Self-Improvement Intelligence (JARVIS Evolution + Human Development) ----------
+  'sii.overview': () => import('./sii').Overview
+  'sii.updateSettings': (patch: Partial<import('./sii').SiiSettings>) => import('./sii').SiiSettings
+  'sii.capabilities': () => import('./sii').Capability[]
+  'sii.capabilityHistory': (id: import('./branches').BranchId) => { at: string; score: number | null }[]
+  'sii.assess': () => number
+  'sii.analyze': () => { created: number; refreshed: number }
+  'sii.monitor': () => string
+  'sii.proposals': (status?: import('./sii').ProposalStatus[]) => import('./sii').Proposal[]
+  'sii.trace': (id: string) => { proposal: import('./sii').Proposal; approvals: import('./sii').ApprovalRequest[]; experiments: (import('./sii').Experiment & { results: { arm: string; metric: string; value: number | null; n: number; detail: Record<string, unknown> | null; at: string }[] })[]; devTasks: import('./sii').DevTask[]; history: import('./sii').HistoryRow[] }
+  'sii.propose': (input: { title: string; description: string; kind: import('./sii').ProposalKind; level: import('./sii').Level; capabilityId?: import('./branches').BranchId | null; successCriteria?: import('./sii').Criterion[] }) => import('./sii').Proposal
+  'sii.submit': (id: string) => import('./sii').Proposal
+  'sii.reject': (id: string, note?: string) => import('./sii').Proposal
+  'sii.archive': (id: string) => import('./sii').Proposal
+  'sii.reopen': (id: string) => import('./sii').Proposal
+  'sii.approvals': (status?: 'pending' | 'decided') => import('./sii').ApprovalRequest[]
+  'sii.decide': (approvalId: number, decision: 'approve' | 'reject', note?: string | null) => import('./sii').Proposal
+  'sii.experiments': () => (import('./sii').Experiment & { results: { arm: string; metric: string; value: number | null; n: number; detail: Record<string, unknown> | null; at: string }[] })[]
+  'sii.startExperiment': (id: string, o?: { candidateModel?: string }) => import('./sii').Experiment
+  'sii.models': () => { current: { provider: string; model: string }; models: string[] }
+  'sii.deploy': (id: string) => import('./sii').Proposal
+  'sii.verify': (id: string) => import('./sii').Proposal
+  'sii.requestRollback': (id: string) => import('./sii').ApprovalRequest | import('./sii').Proposal
+  'sii.devTasks': () => import('./sii').DevTask[]
+  'sii.metrics': (keys: string[], days: number) => { key: string; unit: string; points: { at: string; value: number }[] }[]
+  'sii.metricKeys': () => string[]
+  'sii.llm': (days: number) => { calls: number; errors: number; p50: number | null; p95: number | null; inputTokens: number; outputTokens: number; withUsage: number; byModel: { model: string; calls: number; p50: number | null; errors: number; input: number; output: number }[]; topErrors: { error: string; count: number }[]; costUsd: number | null }
+  'sii.research': (topics?: string[]) => number
+  'sii.discoveries': () => import('./sii').Discovery[]
+  'sii.discoveryStatus': (id: number, status: 'new' | 'dismissed') => void
+  'sii.proposeFromDiscovery': (id: number) => import('./sii').Proposal
+  'sii.history': (domain?: 'evolution' | 'human') => import('./sii').HistoryRow[]
+  'sii.audit': () => import('./sii').AuditRow[]
+  'sii.repoProjects': () => { id: number; name: string; root: string; analyzedAt: string | null }[]
+  'sii.export': () => Record<string, unknown>
+  'hd.profile': () => import('./sii').HdProfile
+  'hd.saveProfile': (p: Partial<Omit<import('./sii').HdProfile, 'updatedAt'>>) => import('./sii').HdProfile
+  'hd.domains': () => import('./sii').HdDomain[]
+  'hd.addDomain': (name: string) => import('./sii').HdDomain
+  'hd.setDomainActive': (id: number, active: boolean) => void
+  'hd.deleteDomain': (id: number) => void
+  'hd.skills': () => import('./sii').Skill[]
+  'hd.addSkill': (i: { domainId: number; name: string; description?: string; targetLevel?: number }) => import('./sii').Skill
+  'hd.updateSkill': (id: number, p: Partial<{ name: string; description: string; targetLevel: number; status: import('./sii').Skill['status']; domainId: number }>) => import('./sii').Skill
+  'hd.deleteSkill': (id: number) => void
+  'hd.assessments': (skillId?: number) => import('./sii').Assessment[]
+  'hd.assess': (skillId: number, a: { kind: import('./sii').Assessment['kind']; level: number; evidence?: string }) => import('./sii').Assessment
+  'hd.exercises': (skillId?: number) => import('./sii').Exercise[]
+  'hd.addExercise': (skillId: number, prompt: string) => import('./sii').Exercise
+  'hd.suggestExercise': (skillId: number) => import('./sii').Exercise
+  'hd.submitExercise': (id: number, submission: string) => import('./sii').Exercise
+  'hd.evaluateExercise': (id: number) => { exercise: import('./sii').Exercise; assessment: import('./sii').Assessment }
+  'hd.goals': () => (import('./performance').GoalView & { skills: number[]; domainId: number | null; planId: number | null })[]
+  'hd.createGoal': (i: { name: string; description?: string; category?: string | null; targetDate?: string | null; startDate?: string | null; priority?: import('./performance').Priority; skillIds?: number[]; domainId?: number | null }) => import('./performance').GoalView
+  'hd.linkGoal': (goalId: number, skillIds: number[], domainId: number | null) => void
+  'hd.suggestMilestones': (goalId: number) => { name: string; deadline: string | null; why: string }[]
+  'hd.plans': () => import('./sii').DevPlan[]
+  'hd.createPlan': (i: { objective: string; domainId?: number | null; skillId?: number | null; targetDate?: string | null; ai?: boolean; steps?: { title: string; kind: import('./sii').PlanStep['kind']; resource: string | null; due: string | null }[] }) => import('./sii').DevPlan
+  'hd.setStep': (planId: number, index: number, done: boolean) => import('./sii').DevPlan
+  'hd.adaptPlan': (planId: number) => import('./sii').DevPlan
+  'hd.archivePlan': (planId: number) => void
+  'hd.insights': (status?: import('./sii').Insight['status'] | 'all') => import('./sii').Insight[]
+  'hd.generateInsights': () => number
+  'hd.setInsight': (id: number, status: import('./sii').Insight['status'], note?: string) => import('./sii').Insight
+  'hd.reviews': () => import('./sii').Review[]
+  'hd.weeklyReview': () => import('./sii').Review
+  'hd.export': () => Record<string, unknown>
+  'hd.deleteAll': () => void
   'jobs.status': () => { running: number; paused: boolean; agentRunsToday: number; breakers: { kind: import('./jobs').JobKind; openUntil: string }[] }
   'jobs.approve': (id: string) => import('./jobs').Job
   'jobs.cancel': (id: string) => import('./jobs').Job
@@ -784,7 +853,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'browser.state', 'browser.setMode', 'browser.pause',
   'library.status', 'library.reindex', 'library.search', 'library.duplicates', 'library.open', 'library.reveal',
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
-  'system.snapshot', 'system.detail', 'system.history', 'system.refresh', 'system.monitorFocus', 'finance.overview', 'finance.portfolio', 'finance.report', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'tickr.status', 'tickr.connect', 'tickr.connectAlphaVantage', 'tickr.checkListings', 'tickr.listingIssues', 'tickr.confirmListing', 'tickr.refresh', 'tickr.search', 'tickr.quote', 'tickr.history', 'tickr.company', 'tickr.recommendation', 'tickr.recommendations', 'tickr.evaluateAll', 'tickr.intel', 'tickr.trades', 'tickr.recordTrade', 'tickr.undoTrade', 'tickr.previewHoldings', 'tickr.commitHoldings', 'tickr.watchlist', 'tickr.watch', 'tickr.unwatch', 'tickr.news', 'tickr.alerts', 'tickr.setAlerts', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'branches.list', 'branches.detail', 'plugins.list', 'plugins.get', 'plugins.configure', 'plugins.connect', 'plugins.cancel', 'plugins.disconnect', 'plugins.test', 'plugins.sync', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.history', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
+  'system.snapshot', 'system.detail', 'system.history', 'system.refresh', 'system.monitorFocus', 'finance.overview', 'finance.portfolio', 'finance.report', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'tickr.status', 'tickr.connect', 'tickr.connectAlphaVantage', 'tickr.checkListings', 'tickr.listingIssues', 'tickr.confirmListing', 'tickr.refresh', 'tickr.search', 'tickr.quote', 'tickr.history', 'tickr.company', 'tickr.recommendation', 'tickr.recommendations', 'tickr.evaluateAll', 'tickr.intel', 'tickr.trades', 'tickr.recordTrade', 'tickr.undoTrade', 'tickr.previewHoldings', 'tickr.commitHoldings', 'tickr.watchlist', 'tickr.watch', 'tickr.unwatch', 'tickr.news', 'tickr.alerts', 'tickr.setAlerts', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'branches.list', 'branches.detail', 'sii.overview', 'sii.updateSettings', 'sii.capabilities', 'sii.capabilityHistory', 'sii.assess', 'sii.analyze', 'sii.monitor', 'sii.proposals', 'sii.trace', 'sii.propose', 'sii.submit', 'sii.reject', 'sii.archive', 'sii.reopen', 'sii.approvals', 'sii.decide', 'sii.experiments', 'sii.startExperiment', 'sii.models', 'sii.deploy', 'sii.verify', 'sii.requestRollback', 'sii.devTasks', 'sii.metrics', 'sii.metricKeys', 'sii.llm', 'sii.research', 'sii.discoveries', 'sii.discoveryStatus', 'sii.proposeFromDiscovery', 'sii.history', 'sii.audit', 'sii.repoProjects', 'sii.export', 'hd.profile', 'hd.saveProfile', 'hd.domains', 'hd.addDomain', 'hd.setDomainActive', 'hd.deleteDomain', 'hd.skills', 'hd.addSkill', 'hd.updateSkill', 'hd.deleteSkill', 'hd.assessments', 'hd.assess', 'hd.exercises', 'hd.addExercise', 'hd.suggestExercise', 'hd.submitExercise', 'hd.evaluateExercise', 'hd.goals', 'hd.createGoal', 'hd.linkGoal', 'hd.suggestMilestones', 'hd.plans', 'hd.createPlan', 'hd.setStep', 'hd.adaptPlan', 'hd.archivePlan', 'hd.insights', 'hd.generateInsights', 'hd.setInsight', 'hd.reviews', 'hd.weeklyReview', 'hd.export', 'hd.deleteAll', 'plugins.list', 'plugins.get', 'plugins.configure', 'plugins.connect', 'plugins.cancel', 'plugins.disconnect', 'plugins.test', 'plugins.sync', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.history', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
   'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.openPrivacy'

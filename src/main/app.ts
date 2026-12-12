@@ -6,6 +6,8 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { UserPaths } from './security/userPaths'
 import { createIntelligenceModule } from './modules/intelligence'
+import { createSiiModule, type SiiModule } from './sii/module'
+import { app as electronApp } from 'electron'
 import { MarketService } from './finance/market/service'
 import { marketsOpenOrJustClosed } from './finance/market/hours'
 import type { AppModule } from './modules/types'
@@ -205,6 +207,8 @@ export class JarvisApp {
   }
 
   private intelligence!: import('./modules/intelligence').IntelligenceModule
+  /** Self-Improvement Intelligence (JARVIS Evolution + Human Development). */
+  sii!: SiiModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -608,6 +612,9 @@ export class JarvisApp {
         get strategy() {
           return app.strategy
         },
+        get sii() {
+          return app.sii
+        },
         get autonomy() {
           return app.autonomy
         },
@@ -693,6 +700,7 @@ export class JarvisApp {
     })
     this.vision = new VisionService({ providers: this.providers, settings: () => this.settings, log: this.log, probeImage: () => this.visionProbeImage() })
     this.branches = new BranchService({
+      evolution: () => this.sii?.branchInfo(),
       runs: this.brainRuns,
       repos: this.repos,
       registry: this.registry,
@@ -907,6 +915,45 @@ export class JarvisApp {
     this.autonomy = intel.autonomy
     this.engineering = intel.engineering
     this.strategy = intel.strategy
+    // ---------------- Self-Improvement Intelligence (module) ----------------
+    this.sii = createSiiModule({
+      db: this.repos.db.$raw,
+      jobs: this.jobs,
+      emit,
+      log: this.log,
+      notify: (title, body, level) => this.notifier.notify(title, body, 'job', level),
+      branches: () => this.branches.list(),
+      branchDetail: (id) => this.branches.detail(id),
+      rawProvider: () => this.providers.build(),
+      providerFor: (model) => this.providers.buildFor(model),
+      currentModel: () => this.providers.current(),
+      setModel: (model) => {
+        // Only reached through an approved Self-Improvement deployment or rollback.
+        this.repos.settings.update({ [this.providers.modelKey()]: model } as Partial<Settings>)
+        void this.providers.refresh()
+        emit({ type: 'data-changed', entity: 'settings' })
+      },
+      aiReady: () => this.providers.canSend().ok,
+      memory: this.memory,
+      memoryList: () => this.repos.memories.list(),
+      perf: this.performance,
+      engineering: () => this.engineering ?? null,
+      tavily: () => {
+        const key = this.vault.get('tavily')
+        return key ? async (q) => (await new Tavily(key).search(q, { maxResults: 6 })).map((x) => ({ title: x.title, url: x.url, content: x.content, published: x.publishedDate ?? null })) : null
+      },
+      systemSamples: (sinceMs) => this.monitor.samples(Math.max(0, Date.now() - sinceMs)).map((x) => ({ at: x.t, cpu: x.cpu, mem: x.mem })),
+      appMetrics: () => {
+        try {
+          const m = electronApp.getAppMetrics()
+          return { cpu: Math.round(m.reduce((a, p) => a + p.cpu.percentCPUUsage, 0) * 10) / 10, memMb: Math.round(m.reduce((a, p) => a + p.memory.workingSetSize, 0) / 1024) }
+        } catch {
+          return null
+        }
+      },
+      locked: () => this.locked
+    })
+    this.register(this.sii)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -2110,7 +2157,9 @@ export class JarvisApp {
   }
 
   provider(): LLMProvider {
-    return this.providers.build()
+    const p = this.providers.build()
+    // Self-Improvement measures every model call (latency, success, tokens); behaviour is unchanged.
+    return this.sii ? this.sii.instrument(p) : p
   }
 
   /** Turn renderer attachments into model content: images as vision input, documents as extracted text. */
@@ -2960,6 +3009,7 @@ export class JarvisApp {
       ...this.webHandlers(),
       ...this.looksHandlers(),
       ...this.intelligence.handlers(),
+      ...(this.sii.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sii.${string}` | `hd.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

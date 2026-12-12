@@ -78,6 +78,8 @@ export class OpenAICompatProvider implements LLMProvider {
         messages: this.toWire(p.system, p.messages),
         tools: p.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
         stream: true as const,
+        // OpenAI and Groq report token usage in a final chunk when asked (other servers may reject the field).
+        ...(this.id !== 'custom' ? { stream_options: { include_usage: true } } : {}),
         max_completion_tokens: p.maxTokens ?? 8000
       }
       const isToolFail = (err: unknown) => err instanceof OpenAI.BadRequestError && /tool_use_failed|tool call validation failed|failed to call a function/i.test(err.message)
@@ -102,9 +104,11 @@ export class OpenAICompatProvider implements LLMProvider {
       let text = ''
       let finish: string | null = null
       let model = this.model
+      let usage: TurnResult['usage']
       const calls = new Map<number, { id: string; name: string; args: string }>()
       for await (const chunk of stream) {
         model = chunk.model || model
+        if (chunk.usage) usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens }
         const choice = chunk.choices[0]
         if (!choice) continue
         const d = choice.delta
@@ -133,7 +137,7 @@ export class OpenAICompatProvider implements LLMProvider {
         content.push({ type: 'tool_use', id: c.id || `call_${i}`, name: c.name, input })
       }
       const stopReason: StopReason = calls.size ? 'tool_use' : finish === 'length' ? 'max_tokens' : finish === 'content_filter' ? 'refusal' : 'end'
-      return { message: { role: 'assistant', content }, stopReason, model }
+      return { message: { role: 'assistant', content }, stopReason, model, usage }
     } catch (err) {
       throw mapOpenAIError(err, p.signal)
     }

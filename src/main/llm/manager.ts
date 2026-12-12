@@ -40,6 +40,17 @@ export class ProviderManager {
     return null
   }
 
+  /** The model key for the active provider (the setting a model change writes). */
+  modelKey(): 'groqModel' | 'anthropicModel' | 'openaiModel' | 'customModel' {
+    const p = this.settings().provider
+    return p === 'groq' ? 'groqModel' : p === 'anthropic' ? 'anthropicModel' : p === 'openai' ? 'openaiModel' : 'customModel'
+  }
+
+  current(): { provider: string; model: string } {
+    const s = this.settings()
+    return { provider: s.provider, model: this.modelOf(s) }
+  }
+
   build(): LLMProvider {
     const s = this.settings()
     const why = this.missing(s)

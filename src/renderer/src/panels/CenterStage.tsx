@@ -22,20 +22,17 @@ export function CenterStage({ compact = false, holo = false }: { compact?: boole
   const mode = settings?.mode ?? 'standby'
 
   const memPct = system ? (system.memUsed / system.memTotal) * 100 : null
-  const wakeReady = voice.micOn && voice.wakeWord === 'ready' && settings?.voice.wakeWordEnabled
   const sub =
     assistant === 'error'
       ? blocked ?? 'Something went wrong — see Comms'
       : assistant === 'idle'
         ? voice.micOn
-          ? wakeReady
-            ? 'Say “Hey JARVIS”'
-            : 'Click the core to talk'
+          ? 'Click the core to talk'
           : 'Microphone off · type, or click the core to talk'
         : assistant === 'listening'
           ? 'Go ahead…'
           : assistant === 'speaking'
-            ? 'Say “Hey JARVIS” or click the core to interrupt'
+            ? 'Click the core to interrupt'
             : (activity ?? 'Working')
 
   const talk = async () => {

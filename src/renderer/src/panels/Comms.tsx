@@ -269,7 +269,7 @@ export function Comms({ controls = false }: { controls?: boolean } = {}) {
                 </button>
               ))}
             </div>
-            <p className="text-[11.5px] text-faint">{isWeb() ? 'Tap the microphone to talk.' : 'Say “Hey JARVIS”, click the globe, or type. Drop files here to analyse them.'}</p>
+            <p className="text-[11.5px] text-faint">{isWeb() ? 'Tap the microphone to talk.' : 'Click the globe or type. Drop files here to analyse them.'}</p>
           </div>
         )}
         {messages.map((m) =>

@@ -78,7 +78,8 @@ interface Geo {
 function geometry(w: number, h: number): Geo {
   const cx = w / 2
   const cy = h / 2
-  const orb = Math.max(200, Math.min(w * 0.5, h * 0.56))
+  // The core is the centrepiece: as large as the ring of nodes allows (its box includes the caption).
+  const orb = Math.max(220, Math.min(w * 0.5, h * 0.72))
   const inner = orb * 0.24
   const rx = Math.max(orb * 0.66, w / 2 - 100)
   const ry = Math.max(orb * 0.58, h / 2 - 74)
@@ -384,7 +385,7 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
             className="no-drag absolute -translate-x-1/2 font-display text-[9px] tracking-[0.3em] uppercase transition hover:text-accent"
             style={{
               left: geo.cx,
-              top: Math.max(4, geo.cy - geo.orb / 2 - 4),
+              top: Math.max(4, geo.cy - geo.orb * 0.4),
               color: states.brain === 'idle' ? 'var(--color-muted)' : LINK[states.brain].color
             }}
             onClick={() => setOpen('brain')}
@@ -487,7 +488,7 @@ function Node(props: {
 }
 
 function Tooltip({ id, geo, b, st, label, jobs }: { id: BranchId; geo: Geo; b: BranchSummary | undefined; st: LinkState; label: string | null; jobs?: string[] }) {
-  const p = id === 'brain' ? { x: geo.cx, y: geo.cy - geo.orb / 2 + 14 } : geo.nodes[id]
+  const p = id === 'brain' ? { x: geo.cx, y: geo.cy - geo.orb * 0.4 + 18 } : geo.nodes[id]
   const right = p.x < geo.w / 2
   const below = p.y < geo.h * 0.3
   return (

@@ -141,7 +141,7 @@ export function collect(store: SiiStore, d: CollectorDeps, sinceIso: string): st
     put('jobs.success_rate', (jobs.done ?? 0) / Math.max(1, (jobs.done ?? 0) + (jobs.failed ?? 0)), 'ratio')
   }
   // Corrections the user made to what JARVIS remembered (a signal of extraction quality).
-  const corrections = q<{ n: number }>("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected'", sinceIso)
+  const corrections = q<{ n: number }>("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected' AND source = 'user'", sinceIso) // JARVIS's own updates are not corrections
   put('memory.corrections', corrections?.n ?? 0, 'edits')
   const recall = store.metrics('memory.recall', sinceIso).map((r) => r.value)
   if (recall.length) put('memory.recall_ms_p95', percentile(recall, 95), 'ms', { n: recall.length })

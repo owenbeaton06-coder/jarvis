@@ -150,12 +150,24 @@ export class Evolution {
     this.d.gov.authorize('diagnostics', actor, { target: 'memory', detail: 'Memory recall benchmark' })
     const pool = this.d.memories().filter((m) => m.status === 'active' && !m.sensitive)
     if (pool.length < 5) return null
-    const sample = pool.filter((_, i) => i % Math.max(1, Math.floor(pool.length / 25)) === 0).slice(0, 25)
+    // Cues are each memory's rarest words across all memories (a fair test: they could identify it).
+    // Memories whose cues are shared by many others (near-duplicates) cannot be told apart and are skipped.
+    const tokens = (t: string) => [...new Set(t.toLowerCase().match(/[a-z][a-z'-]{3,}/g) ?? [])].filter((w) => !STOP.has(w))
+    const df = new Map<string, number>()
+    for (const m of pool) for (const w of tokens(m.content)) df.set(w, (df.get(w) ?? 0) + 1)
+    const cues = (m: { content: string }) => tokens(m.content).sort((a, b) => (df.get(a)! - df.get(b)!) || b.length - a.length).slice(0, 3)
+    const identifiable = pool.filter((m) => {
+      const c = cues(m)
+      if (c.length < 2) return false
+      const holders = pool.filter((o) => c.every((w) => o.content.toLowerCase().includes(w)))
+      return holders.length <= 2
+    })
+    if (identifiable.length < 5) return null
+    const sample = identifiable.filter((_, i) => i % Math.max(1, Math.floor(identifiable.length / 25)) === 0).slice(0, 25)
     let hits = 0
     const times: number[] = []
     for (const m of sample) {
-      const words = [...new Set(m.content.toLowerCase().match(/[a-z][a-z'-]{3,}/g) ?? [])].filter((w) => !STOP.has(w)).sort((a, b) => b.length - a.length).slice(0, 3)
-      if (words.length < 2) continue
+      const words = cues(m)
       const t0 = performance.now()
       const ids = await this.d.recall(words.join(' '))
       times.push(performance.now() - t0)
@@ -163,7 +175,7 @@ export class Evolution {
     }
     if (!times.length) return null
     const r = { recallAt5: hits / times.length, n: times.length, p95: percentile(times, 95) }
-    this.d.store.benchmark('memory', 'recall_at_5', 'Partial-cue recall@5', r.recallAt5, 'ratio', { n: r.n })
+    this.d.store.benchmark('memory', 'recall_at_5', 'Partial-cue recall@5', r.recallAt5, 'ratio', { n: r.n, identifiable: identifiable.length, memories: pool.length })
     if (r.p95 !== null) this.d.store.benchmark('memory', 'recall_ms_p95', 'Recall time (p95)', Math.round(r.p95), 'ms', { n: r.n })
     return r
   }
@@ -199,7 +211,11 @@ export class Evolution {
       const cfg = this.d.store.settings()
       const created: Proposal[] = []
       let refreshed = 0
+      const seen = new Set<string>()
+      // Rule families that had enough data to be judged this pass (only those can say "no longer observed").
+      const evaluated = new Set<string>(['restore:', 'reliability:', 'job-error:', 'memory-corrections'])
       const add = (p: Parameters<SiiStore['upsertProposal']>[0]) => {
+        if (p.dedupeKey) seen.add(p.dedupeKey)
         this.d.gov.authorize('propose', actor, { target: p.dedupeKey ?? p.title })
         const r = this.d.store.upsertProposal({ ...p, status: 'proposed' })
         if (r.created) {
@@ -215,7 +231,7 @@ export class Evolution {
         // Degraded (0.5) or offline (0); "needs attention" (0.6) means waiting for the user, not broken.
         if (avail && avail.score !== null && avail.score <= 0.5) {
           add({
-            title: `Restore ${c.name}`,
+            title: `${c.status === 'offline' ? 'Restore' : 'Resolve degraded'} ${c.name}`,
             description: `${c.name} reports “${c.status}”. Find out why and restore it (often a missing connection or permission).`,
             problem: avail.evidence,
             evidence: [{ kind: 'capability', ref: c.id, summary: avail.evidence, measured: true, at: a.at }, ...c.limitations.map((l) => ({ kind: 'record' as const, ref: c.id, summary: l, measured: true, at: a.at }))],
@@ -255,6 +271,7 @@ export class Evolution {
         }
       }
       const week = llmStats(this.d.store, ago(7 * DAY))
+      if (week.calls >= 20) ['model-latency:', 'llm-errors'].forEach((f) => evaluated.add(f))
       if (week.calls >= 20 && week.p50 !== null && week.p50 > cfg.latencyTargetMs) {
         const cur = this.d.currentModel()
         add({
@@ -299,6 +316,7 @@ export class Evolution {
         })
       }
       const mem = this.d.store.latestBenchmarks('memory').find((b) => b.key === 'recall_at_5')
+      if (mem && Date.now() - Date.parse(mem.at) < DAY) evaluated.add('memory-recall')
       if (mem && mem.value < 0.8) {
         add({
           title: 'Improve memory retrieval',
@@ -340,11 +358,11 @@ export class Evolution {
           dedupeKey: `job-error:${r.title.slice(0, 40)}:${r.error.slice(0, 40)}`
         })
       }
-      const corr = this.d.store.db.prepare("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected'").get(ago(7 * DAY)) as { n: number }
+      const corr = this.d.store.db.prepare("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected' AND source = 'user'").get(ago(7 * DAY)) as { n: number }
       if (corr.n >= 5) {
         add({
           title: 'Review how memories are extracted',
-          description: `You corrected ${corr.n} memories this week. Look at what was wrong and tighten extraction.`,
+          description: `You corrected ${corr.n} memories this week (your own edits, not JARVIS's updates). Look at what was wrong and tighten extraction.`,
           problem: `${corr.n} memory corrections in 7 days.`,
           evidence: [{ kind: 'metric', ref: 'memory.corrections', summary: `${corr.n} corrections (7 days)`, measured: true, at: now }],
           origin: 'measured',
@@ -363,6 +381,7 @@ export class Evolution {
       // Code health of the JARVIS repository (from Software Engineering Intelligence's analysis).
       const repo = this.repo()
       if (repo?.summary) {
+        evaluated.add('repo-')
         const markers = repo.summary.markers.filter((m) => /todo|fixme|hack|xxx/i.test(m.kind)).length
         if (repo.summary.duplicates.length >= 5)
           add({
@@ -400,6 +419,11 @@ export class Evolution {
             dedupeKey: `repo-markers:${repo.id}`
           })
       }
+      // Measured problems that are no longer observed: proposals nobody has acted on are archived.
+      for (const p of this.d.store.proposals({ status: ['identified', 'proposed'] })) {
+        const key = (this.d.store.db.prepare('SELECT dedupe_key AS k FROM sii_proposals WHERE id = ?').get(p.id) as { k: string | null }).k
+        if (p.origin === 'measured' && key && !seen.has(key) && [...evaluated].some((f) => key.startsWith(f))) this.move(p, 'archived', actor === 'user' ? 'user' : 'jarvis', 'No longer observed in the latest measurements')
+      }
       this.d.store.setKv('lastAnalysis', new Date().toISOString())
       if (created.length) this.d.notify('Self-Improvement: new proposals', created.map((p) => `${p.id} ${p.title}`).join('\n').slice(0, 300), 'info')
       return { created, refreshed }
@@ -425,7 +449,7 @@ export class Evolution {
     }
     if (key === 'llm.latency_p50') return llmStats(this.d.store, since).p50
     if (key === 'memory.recall_at_5') return (await this.memoryBenchmark('jarvis'))?.recallAt5 ?? null
-    if (key === 'memory.corrections.7d') return (this.d.store.db.prepare("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected'").get(since) as { n: number }).n
+    if (key === 'memory.corrections.7d') return (this.d.store.db.prepare("SELECT count(*) AS n FROM memory_revisions WHERE at >= ? AND kind = 'corrected' AND source = 'user'").get(since) as { n: number }).n
     const jf = /^jobs\.failures\.(.+)$/.exec(key)
     if (jf) return (this.d.store.db.prepare("SELECT count(*) AS n FROM job_events e JOIN jobs j ON j.id = e.job_id WHERE e.at >= ? AND e.message LIKE 'Failed%' AND j.title LIKE ?").get(since, `${jf[1]}%`) as { n: number }).n
     if (key === 'repo.duplicates') return this.repo()?.summary?.duplicates.length ?? null

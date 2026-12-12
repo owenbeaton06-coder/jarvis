@@ -277,6 +277,42 @@ describe('real-data fixes', () => {
     expect(r.store.metrics('app.mem', since)[0].value).toBe(300)
   })
 
+  it('only the user’s own corrections count; a problem no longer observed is archived', async () => {
+    const r = rig()
+    const raw = r.repos.db.$raw
+    const rev = (source: string) => raw.prepare("INSERT INTO memory_revisions (memory_id, at, kind, before, after, reason, source) VALUES (1, ?, 'corrected', 'a', 'b', '', ?)").run(new Date().toISOString(), source)
+    for (let i = 0; i < 11; i++) rev('jarvis') // e.g. Scientific Intelligence refreshing its own records
+    await r.evo.assessAll('jarvis')
+    expect((await r.evo.analyze('jarvis')).created.some((p) => p.title === 'Review how memories are extracted')).toBe(false)
+    for (let i = 0; i < 6; i++) rev('user')
+    const p = (await r.evo.analyze('jarvis')).created.find((x) => x.title === 'Review how memories are extracted')!
+    expect(p.problem).toBe('6 memory corrections in 7 days.')
+    raw.prepare("DELETE FROM memory_revisions WHERE source = 'user'").run()
+    await r.evo.analyze('jarvis')
+    expect(r.store.proposal(p.id)!.status).toBe('archived')
+    expect(r.store.historyRows().find((h) => h.ref === p.id && h.kind === 'archived')!.detail).toMatch(/No longer observed/)
+  })
+
+  it('the memory benchmark uses rare cue words and skips memories that near-duplicates make unidentifiable', async () => {
+    const r = rig()
+    const mems = [
+      ...Array.from({ length: 12 }, (_, i) => ({ id: i + 1, content: `Scientific Intelligence: planet candidate JRV-${3000 + i}`, sensitive: false, status: 'active' })),
+      { id: 101, content: 'My espresso grinder is set to twelve clicks for medium roast', sensitive: false, status: 'active' },
+      { id: 102, content: 'Clara is my sister and lives in Montreal', sensitive: false, status: 'active' },
+      { id: 103, content: 'The JARVIS repository lives under Projects on the laptop', sensitive: false, status: 'active' },
+      { id: 104, content: 'Gym schedule is Tuesday and Thursday evenings with kettlebells', sensitive: false, status: 'active' },
+      { id: 105, content: 'Preferred airline seat is the window near the front', sensitive: false, status: 'active' },
+      { id: 106, content: 'Dentist appointment reminders should come two days early', sensitive: false, status: 'active' }
+    ]
+    const ev = r.evo as unknown as { d: EvolutionDeps }
+    ev.d.memories = () => mems
+    // A recall that ranks by how many query words a memory contains.
+    ev.d.recall = async (q) => mems.map((m) => ({ id: m.id, n: q.split(' ').filter((w) => m.content.toLowerCase().includes(w)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.id)
+    const b = (await r.evo.memoryBenchmark('user'))!
+    expect(b.n).toBe(6) // the 12 near-identical candidate records are not identifiable from three words
+    expect(b.recallAt5).toBe(1)
+  })
+
   it('technology JARVIS is built on is not a discovery', () => {
     for (const t of ['Electron', 'electron.js', 'SQLite', 'Tavily', 'React']) expect(ALREADY_USED.test(t)).toBe(true)
     for (const t of ['Tauri', 'Graph Memory Architecture', 'LanceDB']) expect(ALREADY_USED.test(t)).toBe(false)

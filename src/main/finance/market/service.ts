@@ -4,7 +4,7 @@
 // restarts don't spend credits again), refreshes respect the plan's limits, and anything a plan or
 // provider does not supply is reported as unavailable. Nothing here buys, sells or moves money.
 import type Database from 'better-sqlite3'
-import type { AlertSettings, Candle, CompanyView, DataStamp, EarningsRow, Fundamentals, HistoryRange, IncomeYear, MarketQuote, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade, Unavailable } from '@shared/finance/market'
+import type { AlertSettings, Candle, CompanyView, DataStamp, EarningsRow, Fundamentals, HistoryRange, IncomeYear, MarketQuote, ListingIssue, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade, Unavailable } from '@shared/finance/market'
 import { DEFAULT_ALERTS } from '@shared/finance/market'
 import { INVESTMENT_KINDS, type FinHolding } from '@shared/finance/types'
 import { parseCsv } from '@shared/finance/analysis'
@@ -15,6 +15,9 @@ import { AV_DAILY_LIMIT, AlphaVantage, avSymbol } from './alphavantage'
 
 /** Market data providers whose quotes JARVIS records (anything else is a price the user entered). */
 export const PROVIDERS = new Set(['Twelve Data', 'Alpha Vantage'])
+const PROVIDER_LIST = [...PROVIDERS]
+/** A provider price this many times above (or below) the user's own price is treated as a different company. */
+export const IDENTITY_RATIO = 2.5
 
 export interface MarketDeps {
   db: Database.Database
@@ -76,6 +79,9 @@ export class MarketService {
   }
   private kv(key: string): string | null {
     return (this.d.db.prepare('SELECT value FROM fin_market_kv WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null
+  }
+  private delKv(key: string): void {
+    this.d.db.prepare('DELETE FROM fin_market_kv WHERE key = ?').run(key)
   }
   private setKv(key: string, value: string): void {
     this.d.db.prepare('INSERT INTO fin_market_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
@@ -186,6 +192,7 @@ export class MarketService {
     if (!this.d.key() && !this.d.avKey?.()) return false
     return this.d.finance.ledger.holdings().some((h) => {
       if (h.quantityMicro <= 0 || h.assetClass === 'cash' || !this.priceable(h.exchange)) return false
+      if (this.kv(this.idKey('issue', h.symbol, h.exchange))) return false // waiting on the user, not on a refresh
       const q = this.d.finance.ledger.latestQuote(h.symbol, h.exchange)
       return !q || !PROVIDERS.has(q.source)
     })
@@ -200,6 +207,7 @@ export class MarketService {
     const out: { id: number; symbol: string; exchange: string; listed: boolean; suggestions: SearchHit[]; message: string }[] = []
     for (const h of this.d.finance.ledger.holdings()) {
       if (h.quantityMicro <= 0 || h.assetClass === 'cash') continue
+      if (this.kv(this.idKey('issue', h.symbol, h.exchange))) continue // shown as a possible wrong company instead
       const q = this.d.finance.ledger.latestQuote(h.symbol, h.exchange)
       if (q && PROVIDERS.has(q.source)) continue
       const hits = (await this.search(h.symbol)).filter((x) => x.symbol.toUpperCase() === h.symbol.toUpperCase())
@@ -225,11 +233,100 @@ export class MarketService {
   async quote(symbol: string, exchange: string, signal?: AbortSignal): Promise<MarketQuote> {
     // End-of-day Canadian quotes change once a day: cached for 12 hours to protect the 25-request allowance.
     const q = this.useAv(exchange) ? await this.cached(`avquote:${symbol}:${exchange}`, 12 * H, () => this.av.quote(symbol, exchange)) : await this.cached(`quote:${symbol}:${exchange}`, 60_000, () => this.provider.quote(symbol, exchange, signal))
-    this.record(q, exchange)
+    this.record(q, exchange, this.identityCheck(symbol, exchange, q.price, q.currency))
     return q
   }
 
-  private record(q: MarketQuote, exchange: string): void {
+  // ---------- listing identity ----------
+  // A ticker means different companies on different exchanges (TSX:BYD is Boyd Group Services; BYD the
+  // carmaker is HKEX:1211 / OTC:BYDDF). A provider price wildly unlike the user's own price for a holding
+  // is kept but never used for values until the user confirms the listing or picks the right one.
+
+  private idKey(kind: 'issue' | 'ok', symbol: string, exchange: string): string {
+    return `listing:${kind}:${symbol.toUpperCase()}:${exchange}`
+  }
+
+  /** The user's own price for a held listing: the price they entered, else their average cost. */
+  private reference(symbol: string, exchange: string): { priceMicro: number; currency: string; label: string } | null {
+    const led = this.d.finance.ledger
+    const own = led.latestQuoteFrom(symbol, exchange, PROVIDER_LIST, false)
+    if (own) return { priceMicro: own.priceMicro ?? own.price * 10_000, currency: own.currency, label: `the price you entered (${own.asOf.slice(0, 10)})` }
+    const hs = led.holdings().filter((h) => h.symbol.toUpperCase() === symbol.toUpperCase() && h.exchange === exchange && h.cost !== null && h.quantityMicro > 0)
+    if (!hs.length) return null
+    const qty = hs.reduce((a, h) => a + h.quantityMicro, 0)
+    const cost = hs.reduce((a, h) => a + (h.cost ?? 0), 0)
+    return { priceMicro: Math.round((cost * 10_000 * 1e6) / qty), currency: hs[0].currency, label: 'your average cost' }
+  }
+
+  /**
+   * null when the price is plausible for the user's holding (or the listing isn't held, or was confirmed);
+   * otherwise the reason it looks like a different company. Records or clears the open issue.
+   */
+  private identityCheck(symbol: string, exchange: string, price: number, currency: string): string | null {
+    const held = this.d.finance.ledger.holdings().some((h) => h.symbol.toUpperCase() === symbol.toUpperCase() && h.exchange === exchange && h.quantityMicro > 0)
+    if (!held || this.kv(this.idKey('ok', symbol, exchange))) return null
+    const ref = this.reference(symbol, exchange)
+    if (!ref || ref.priceMicro <= 0) return null
+    let refMicro = ref.priceMicro
+    if (ref.currency !== currency) {
+      const r = this.d.finance.ledger.rate(ref.currency, currency)
+      if (!r) return null // can't compare across currencies without a recorded rate
+      refMicro = (ref.priceMicro * r.rateMicro) / 1e6
+    }
+    const ratio = (price * 1e6) / refMicro
+    if (ratio <= IDENTITY_RATIO && ratio >= 1 / IDENTITY_RATIO) {
+      this.delKv(this.idKey('issue', symbol, exchange))
+      return null
+    }
+    const times = ratio >= 1 ? `${ratio.toFixed(1)}×` : `1/${(1 / ratio).toFixed(1)} of`
+    const reason = `${symbol.toUpperCase()} on ${exchange || 'US'} is ${price.toFixed(2)} ${currency}, ${times} ${ref.label} (${(ref.priceMicro / 1e6).toFixed(2)} ${ref.currency}): probably a different company with the same ticker.`
+    this.setKv(this.idKey('issue', symbol, exchange), JSON.stringify({ symbol: symbol.toUpperCase(), exchange, price, currency, reference: ref.priceMicro / 1e6, referenceCurrency: ref.currency, referenceLabel: ref.label, ratio, at: this.now().toISOString(), message: reason }))
+    return reason
+  }
+
+  /** Re-check the provider prices already stored for every holding (e.g. recorded before this check existed). */
+  auditListings(): number {
+    const led = this.d.finance.ledger
+    let flagged = 0
+    const seen = new Set<string>()
+    for (const h of led.holdings()) {
+      const k = `${h.symbol.toUpperCase()}:${h.exchange}`
+      if (h.quantityMicro <= 0 || h.assetClass === 'cash' || seen.has(k)) continue
+      seen.add(k)
+      const q = led.latestQuoteFrom(h.symbol, h.exchange, PROVIDER_LIST, true)
+      if (!q) continue
+      const reason = this.identityCheck(h.symbol, h.exchange, (q.priceMicro ?? q.price * 10_000) / 1e6, q.currency)
+      if (reason && led.setQuotesRejected(h.symbol, h.exchange, PROVIDER_LIST, reason, 'tickr')) flagged++
+    }
+    if (flagged) this.d.changed?.()
+    return flagged
+  }
+
+  /** Open identity issues for listings still held, with who the listing really is (from symbol search). */
+  async listingIssues(): Promise<ListingIssue[]> {
+    const led = this.d.finance.ledger
+    const out: ListingIssue[] = []
+    for (const h of led.holdings()) {
+      if (h.quantityMicro <= 0 || out.some((x) => x.symbol === h.symbol.toUpperCase() && x.exchange === h.exchange)) continue
+      const raw = this.kv(this.idKey('issue', h.symbol, h.exchange))
+      if (!raw) continue
+      const i = JSON.parse(raw) as Omit<ListingIssue, 'company' | 'holdingName'>
+      let company: string | null = null
+      if (this.d.key()) company = (await this.search(h.symbol).catch(() => [] as SearchHit[])).find((x) => x.symbol.toUpperCase() === h.symbol.toUpperCase() && x.exchange.toUpperCase() === h.exchange.toUpperCase())?.name ?? null
+      out.push({ ...i, company, holdingName: h.name })
+    }
+    return out
+  }
+
+  /** The user says this listing is the right company: use its prices from now on. */
+  confirmListing(symbol: string, exchange: string): void {
+    this.setKv(this.idKey('ok', symbol, exchange), this.now().toISOString())
+    this.delKv(this.idKey('issue', symbol, exchange))
+    this.d.finance.ledger.setQuotesRejected(symbol, exchange, PROVIDER_LIST, null)
+    this.d.changed?.()
+  }
+
+  private record(q: MarketQuote, exchange: string, rejected: string | null = null): void {
     const micro = Math.round(q.price * 1e6)
     this.d.finance.ledger.addMarketQuote({
       symbol: q.symbol,
@@ -241,13 +338,15 @@ export class MarketService {
       source: q.stamp.source,
       delayed: q.stamp.freshness !== 'realtime',
       previousCloseMicro: q.previousClose !== null ? Math.round(q.previousClose * 1e6) : null,
-      freshness: q.stamp.freshness
+      freshness: q.stamp.freshness,
+      rejected
     })
   }
 
   /** Refresh every held position's price (and the FX rate the portfolio needs), then check alerts. */
   async refreshPortfolio(signal?: AbortSignal): Promise<{ updated: number; failed: { symbol: string; reason: string }[] }> {
     if (!this.d.key() && !this.d.avKey?.()) return { updated: 0, failed: [] }
+    this.auditListings()
     const positions = new Map<string, { symbol: string; exchange: string }>()
     for (const h of this.d.finance.ledger.holdings()) if (h.quantityMicro > 0 && h.assetClass !== 'cash') positions.set(`${h.symbol}:${h.exchange}`, { symbol: h.symbol, exchange: h.exchange })
     let updated = 0

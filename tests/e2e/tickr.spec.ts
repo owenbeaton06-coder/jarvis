@@ -3,7 +3,8 @@
 // honestly). Covers: key + plan, search, company view, assessment, watchlist, recording a trade,
 // importing a holdings CSV, the shared positions in Investments, alerts, and no console errors.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -66,6 +67,39 @@ test('TickR: market search, company view, assessment and watchlist (live Twelve 
   await expect(page.getByText('Watchlist (1)')).toBeVisible()
   await page.getByRole('tab', { name: 'Assessments' }).click()
   await expect(page.getByText(/HOLD \/ REVIEW \(1\)|SELL REVIEW \(1\)|NO SIGNAL \(1\)/)).toBeVisible()
+})
+
+test('TickR: a price from a different company with the same ticker is set aside; the user switches to the right listing', async () => {
+  // The user's case: BYD (the carmaker) saved on the TSX, where BYD is Boyd Group Services. A provider
+  // price stored for that listing (109.21) is ~11× the user's own (9.88).
+  const acct = (await call('finance.createAccount', { name: 'E2E Cash', kind: 'investment', currency: 'CAD' })) as { id: number }
+  await call('finance.saveHolding', { accountId: acct.id, symbol: 'BYD', exchange: 'TSX', name: 'BYD Company', quantityMicro: 17_000_000, cost: 27_512, currency: 'CAD', assetClass: 'stock' })
+  await call('finance.addQuote', { symbol: 'BYD', exchange: 'TSX', price: 988, currency: 'CAD', asOf: '2026-12-05' })
+  const db = join(dataDir, 'jarvis.db')
+  expect(existsSync(db)).toBe(true)
+  execFileSync('sqlite3', [db, "INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed, freshness) VALUES ('BYD', 'TSX', 10921, 109210000, 'CAD', '2026-12-11T21:00:00.000Z', 'Alpha Vantage', 1, 'eod')"])
+  await call('tickr.refresh') // audits stored prices first
+  const issues = (await call('tickr.listingIssues')) as { symbol: string; company: string | null }[]
+  expect(issues).toMatchObject([{ symbol: 'BYD' }])
+  const byd = ((await call('finance.portfolio')) as { holdings: { symbol: string; value: number }[] }).holdings.find((h) => h.symbol === 'BYD')!
+  expect(byd.value).toBe(16_796) // 17 × the user's 9.88, not Boyd Group's price
+
+  await page.getByRole('tab', { name: 'Portfolio' }).click()
+  const card = page.getByTestId('listing-issue-BYD')
+  await expect(card).toContainText(/BYD on TSX is/)
+  await expect(card).toContainText(/not counted in your totals/)
+  await card.getByRole('button', { name: 'Find the company I own' }).click()
+  await card.getByLabel('Company to search for').fill('BYD')
+  await card.getByRole('button', { name: 'Search' }).click()
+  const row = card.locator('li', { hasText: 'BYDDF · OTC' }).first()
+  await expect(row).toBeVisible({ timeout: 15000 })
+  await page.screenshot({ path: 'test-results/tickr-listing-issue.png' })
+  await row.getByRole('button', { name: 'Use this listing' }).click()
+  await expect(page.getByText(/BYD now follows/)).toBeVisible({ timeout: 15000 })
+  const moved = ((await call('finance.holdings')) as { symbol: string; exchange: string; quantityMicro: number; cost: number; currency: string }[]).find((h) => h.symbol === 'BYDDF')
+  expect(moved).toMatchObject({ exchange: 'OTC', quantityMicro: 17_000_000, cost: 27_512, currency: 'CAD' }) // shares and cost unchanged
+  expect(await call('tickr.listingIssues')).toEqual([])
+  await call('finance.deleteHolding', (moved as unknown as { id: number }).id)
 })
 
 test('TickR: record a sell through the UI; Investments shows the same positions', async () => {

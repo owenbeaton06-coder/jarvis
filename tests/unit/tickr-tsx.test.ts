@@ -135,7 +135,7 @@ describe('Canadian prices in TickR', () => {
     await r.svc.connect()
     const acct = r.finance.ledger.accounts().find((a) => a.name === 'TFSA')!
     for (const h of r.finance.ledger.holdings()) r.finance.ledger.deleteHolding(h.id)
-    for (const sym of ['BYD', 'IONQ', 'BMW', 'CACR']) r.finance.ledger.saveHolding({ accountId: acct.id, symbol: sym, exchange: 'TSX', quantityMicro: 1e6, cost: 1000, currency: 'CAD' })
+    for (const sym of ['BYD', 'IONQ', 'BMW', 'CACR']) r.finance.ledger.saveHolding({ accountId: acct.id, symbol: sym, exchange: 'TSX', quantityMicro: 1e6, cost: 27_000, currency: 'CAD' }) // cost near the fake's 275.30, so no identity flag
     expect(r.svc.needsPricing()).toBe(true)
     const res = await r.svc.refreshPortfolio() // all TSX → Alpha Vantage: BYD is real there; the fake answers every symbol
     expect(res.updated).toBe(4)

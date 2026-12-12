@@ -5,7 +5,7 @@
 // provider does not supply is shown as unavailable with the reason. JARVIS never trades.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowUpRight, Bell, Eye, EyeOff, FileUp, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, Sparkles, Trash2, Undo2 } from 'lucide-react'
-import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
+import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, ListingIssue, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
 import { CLASSIFICATION_LABEL, REC_DISCLAIMER } from '@shared/finance/market'
 import type { FinAccount, FinHolding } from '@shared/finance/types'
 import { format, parseMicro } from '@shared/finance/money'
@@ -771,6 +771,129 @@ export function HoldingsImport({ onDone }: { onDone: () => void }) {
 
 // ---------------- portfolio ----------------
 
+/**
+ * Provider prices that look like a different company with the same ticker (TSX:BYD is Boyd Group, not
+ * BYD the carmaker). They are not counted; the user confirms the listing or switches to the right one.
+ */
+function rankHit(h: SearchHit, i: ListingIssue): number {
+  const name = h.name.toUpperCase()
+  const want = (i.holdingName || i.symbol).toUpperCase()
+  if (i.company && h.name === i.company) return 3
+  if (name.startsWith(`${i.symbol} `) || name.startsWith(want)) return 0
+  return /stock|depositary/i.test(h.type ?? '') ? 1 : 2
+}
+
+function ListingIssues({ tick, onChanged }: { tick: number; onChanged: () => void }) {
+  const [issues, setIssues] = useState<ListingIssue[] | null>(null)
+  const [finding, setFinding] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<SearchHit[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void call('tickr.listingIssues').then((x) => alive && setIssues(x), () => alive && setIssues([]))
+    return () => {
+      alive = false
+    }
+  }, [tick])
+  if (!issues?.length) return null
+  const key = (i: ListingIssue) => `${i.symbol}:${i.exchange}`
+  const search = async () => {
+    if (!query.trim()) return
+    setSearching(true)
+    setHits(await act(() => call('tickr.search', query.trim())))
+    setSearching(false)
+  }
+  const use = async (i: ListingIssue, h: SearchHit) => {
+    // Every holding on the old listing moves; shares, cost and its currency are kept exactly as stored.
+    const raws = ((await call('finance.holdings')) as FinHolding[]).filter((x) => x.symbol.toUpperCase() === i.symbol && x.exchange === i.exchange)
+    for (const raw of raws) {
+      const ok = await act(() => call('finance.saveHolding', { id: raw.id, accountId: raw.accountId, symbol: h.symbol, exchange: h.exchange, name: h.name, assetClass: raw.assetClass, quantityMicro: raw.quantityMicro, cost: raw.cost, currency: raw.currency }))
+      if (ok === null) return
+    }
+    toast(`${i.symbol} now follows ${h.name} (${h.symbol} · ${h.exchange}).`, 'info')
+    setFinding(null)
+    setHits(null)
+    await act(() => call('tickr.refresh'))
+    onChanged()
+  }
+  return (
+    <Card title="Prices that may be the wrong company">
+      <ul className="space-y-3 text-[12.5px]">
+        {issues.map((i) => (
+          <li key={key(i)} className="space-y-1.5" data-testid={`listing-issue-${i.symbol}`}>
+            <div className="text-amber">
+              {i.symbol} on {i.exchange || 'US'} is {i.company ? <b>{i.company}</b> : 'a different listing'}
+              {i.holdingName ? ` — not ${i.holdingName}?` : '.'}
+            </div>
+            <div className="text-muted">
+              Its price, {i.price.toFixed(2)} {i.currency}, is {i.ratio >= 1 ? `${i.ratio.toFixed(1)}×` : `1/${(1 / i.ratio).toFixed(1)} of`} {i.referenceLabel} ({i.reference.toFixed(2)} {i.referenceCurrency}). It is not counted in your totals; your own price is used until you choose.
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                className="hud-btn !py-0.5"
+                onClick={() => {
+                  setFinding(key(i))
+                  setQuery(i.holdingName || i.symbol)
+                  setHits(null)
+                }}
+              >
+                <Search size={11} className="mr-1 inline" />
+                Find the company I own
+              </button>
+              <button className="hud-btn !py-0.5" onClick={async () => (await act(() => call('tickr.confirmListing', i.symbol, i.exchange), `${i.symbol} on ${i.exchange} confirmed; its price is used again.`)) !== null && onChanged()}>
+                It’s the right company
+              </button>
+            </div>
+            {finding === key(i) && (
+              <div className="space-y-1.5 rounded-sm border border-white/10 p-2">
+                <form
+                  className="flex gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void search()
+                  }}
+                >
+                  <input className="hud-input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Company name or ticker, e.g. BYD Company" aria-label="Company to search for" autoFocus />
+                  <button className="hud-btn !py-0.5" disabled={searching || !query.trim()}>
+                    {searching ? <Loader2 size={11} className="animate-spin" /> : 'Search'}
+                  </button>
+                </form>
+                {hits && !hits.length && <div className="text-muted">No listings found. Try the full company name.</div>}
+                {hits && hits.length > 0 && (
+                  <ul className="max-h-60 space-y-0.5 overflow-y-auto scroll-thin">
+                    {[...hits]
+                      // Companies named after the ticker first (BYD Co. Ltd. for BYD), the flagged company last.
+                      .sort((a, b) => rankHit(a, i) - rankHit(b, i))
+                      .slice(0, 20)
+                      .map((h) => (
+                      <li key={`${h.symbol}:${h.exchange}:${h.type}`} className="flex items-center gap-2 border-t border-white/5 py-1">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-ink/90">{h.name}</div>
+                          <div className="text-[11px] text-faint">
+                            {h.symbol} · {h.exchange}
+                            {h.country ? ` · ${h.country}` : ''}
+                            {h.currency ? ` · ${h.currency}` : ''}
+                            {h.type ? ` · ${h.type}` : ''}
+                          </div>
+                        </div>
+                        <button className="hud-btn shrink-0 !py-0.5" onClick={() => void use(i, h)}>
+                          Use this listing
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="text-[11px] text-faint">Your shares and cost stay as recorded. Check the share count matches the listing: a depositary receipt (ADR/CDR) can represent several shares.</div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen: (symbol: string, exchange: string) => void; compact?: boolean }) {
   const [p, setP] = useState<PortfolioIntel | null>(null)
   const [trades, setTrades] = useState<Trade[]>([])
@@ -832,6 +955,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
         <p className="text-[12.5px] text-muted">No holdings yet. Add them in Investments, record a trade, or import your broker’s CSV.</p>
       ) : (
         <>
+          <ListingIssues tick={own + tick} onChanged={() => setOwn((x) => x + 1)} />
           {p.holdings.some((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage') && (
             <Card
               title="Holdings without a market price"

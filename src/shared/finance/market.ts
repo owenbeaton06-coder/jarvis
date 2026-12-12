@@ -52,6 +52,29 @@ export interface Candle {
 
 export type HistoryRange = '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y'
 
+/**
+ * A provider price that is too far from the user's own price for the holding to be the same company
+ * (the ticker can belong to someone else on that exchange). Not used for values until resolved.
+ */
+export interface ListingIssue {
+  symbol: string
+  exchange: string
+  /** The provider's price for this listing. */
+  price: number
+  currency: string
+  /** The user's own reference: the price they entered, or their average cost. */
+  reference: number
+  referenceCurrency: string
+  referenceLabel: string
+  /** price ÷ reference. */
+  ratio: number
+  /** Who this listing actually is, per the provider's symbol search (null when unknown). */
+  company: string | null
+  holdingName: string
+  at: string
+  message: string
+}
+
 export interface SearchHit {
   symbol: string
   name: string

@@ -294,6 +294,13 @@ export class JarvisApp {
       complete: (p) => this.provider().complete(p),
       aiReady: () => this.providers.canSend().ok
     })
+    // Provider prices stored before the identity check existed may belong to another company that
+    // shares the ticker; set those aside now so no value is built on them.
+    try {
+      this.market.auditListings()
+    } catch (e) {
+      this.log('tickr listing audit failed', e)
+    }
     // ARCHIVE CENTRE: the one media service every branch uses (files stay on this Mac).
     this.archive = new ArchiveService({
       db: this.repos.db,
@@ -1646,6 +1653,8 @@ export class JarvisApp {
       'tickr.connect': () => this.market.connect(),
       'tickr.connectAlphaVantage': () => this.market.connectAlphaVantage(),
       'tickr.checkListings': () => this.market.checkListings(),
+      'tickr.listingIssues': () => this.market.listingIssues(),
+      'tickr.confirmListing': (symbol: string, exchange: string) => this.market.confirmListing(symbol, exchange),
       'tickr.refresh': () => this.market.refreshPortfolio(),
       'tickr.search': (q: string) => this.market.search(z.string().max(60).parse(q)),
       'tickr.quote': (s: string, e: string) => this.market.quote(sym.parse(s), exch.parse(e ?? '')),

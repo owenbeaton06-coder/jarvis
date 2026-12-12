@@ -28,6 +28,7 @@ import { startCapture, stopCapture } from './audio/capture'
 import { onPlaybackChange, setCaptionListener } from './audio/player'
 import { levels } from './audio/levels'
 import { useAppearance } from './lib/appearance'
+import { Nexus } from './nexus/Nexus'
 
 export function App() {
   const ready = useStore((s) => s.ready)
@@ -207,6 +208,11 @@ export function App() {
           <HomeDeck className="min-h-0 flex-1" />
         </section>
       </>
+    ),
+    nexus: (
+      <section className="col-span-2 flex min-h-0 flex-col">
+        <Nexus />
+      </section>
     ),
     command: (
       <>

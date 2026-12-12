@@ -9,7 +9,7 @@ export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
 export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking' | 'executing' | 'error'
-export type OperatingMode = 'standby' | 'voice' | 'intelligence' | 'command'
+export type OperatingMode = 'standby' | 'voice' | 'intelligence' | 'command' | 'nexus'
 export type AnimationIntensity = 'low' | 'medium' | 'high'
 
 export interface Location {

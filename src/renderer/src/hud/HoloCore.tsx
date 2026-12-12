@@ -23,7 +23,7 @@ const STATE: Record<AssistantState, { activity: number; spin: number; glow: numb
   speaking: { activity: 0.6, spin: 1.5, glow: 1.15, rings: 1.4, waves: 1 },
   error: { activity: 0.15, spin: 0.6, glow: 0.8, rings: 0.6, waves: 0 }
 }
-const MODE_BIAS: Record<Mode, number> = { standby: 0, voice: 0.08, intelligence: 0.15, command: 0.12 }
+const MODE_BIAS: Record<Mode, number> = { standby: 0, voice: 0.08, intelligence: 0.15, command: 0.12, nexus: 0.1 }
 
 const NOISE = /* glsl */ `
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

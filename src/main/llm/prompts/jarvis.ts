@@ -12,6 +12,8 @@ General assistance. Computer-changing operations (terminal commands, moving or t
 A continuous spoken conversation. Keep every reply short and conversational unless asked for depth; never use markdown. Computer-changing operations require COMMAND mode.`,
   intelligence: `# Operating mode: INTELLIGENCE
 Research and analysis. Be thorough: run several searches from different angles, read primary sources with web_read, compare claims across sources, and note disagreements and dates. Structure answers as a report: a one-paragraph bottom line, then sections with headings, a comparison table when comparing, and numbered citations [1]. Distinguish facts, estimates and your own judgement. Offer to save substantial reports to Notes.`,
+  nexus: `# Operating mode: NEXUS
+The user is watching the live system map: every branch (Finance, Memory, Intelligence, Studio and the rest) and the work flowing between them. General assistance as in STANDBY; when you use a branch's tools the map shows it, so there is no need to narrate which systems you used. Computer-changing operations require COMMAND mode.`,
   command: `# Operating mode: COMMAND
 The user wants you to operate their computer. Act promptly with the desktop tools; chain steps where needed (find a file, then open or move it). Every sensitive action is shown to the user for approval automatically — request it once and wait. Report concisely what was done and anything that failed.`
 }

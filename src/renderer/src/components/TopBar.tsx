@@ -29,7 +29,7 @@ function Chip(props: { icon: React.ReactNode; label: string; tone: Tone; title?:
 const MODES: { id: OperatingMode; label: string; hint: string }[] = [
   { id: 'standby', label: 'Standby', hint: 'Core, diagnostics and general assistance' },
   { id: 'voice', label: 'Voice', hint: 'Hands-free continuous conversation' },
-  { id: 'intelligence', label: 'Intel', hint: 'Deep research, analysis and reports' },
+  { id: 'nexus', label: 'Nexus', hint: 'Live map of every system and the work flowing between them' },
   { id: 'command', label: 'Command', hint: 'Execute approved operations on this Mac' }
 ]
 
@@ -54,8 +54,8 @@ export function TopBar() {
   const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
 
   return (
-    <header className="drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 pl-[88px] pr-4">
-      <div className="flex min-w-0 items-baseline gap-3">
+    <header className="drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4 pl-[88px] pr-4">
+      <div className="flex min-w-0 items-baseline gap-3 overflow-hidden">
         <h1 className="font-display text-[19px] font-bold tracking-[0.42em] text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
       </div>
 

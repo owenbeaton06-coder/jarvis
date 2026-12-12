@@ -31,7 +31,7 @@ export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
 }
 
 /** State colour + text label (never colour alone). */
-const STATE: Record<BranchState, { label: string; color: string }> = {
+export const STATE: Record<BranchState, { label: string; color: string }> = {
   online: { label: 'Online', color: '#3ddc84' },
   idle: { label: 'Idle', color: 'var(--color-faint)' },
   processing: { label: 'Processing', color: 'var(--color-amber)' },
@@ -60,7 +60,7 @@ const ago = (iso: string | null) => {
 }
 
 /** Live branch summaries: refreshed on change events (turn start/end, data changes) and every 20 s. */
-function useBranches(): BranchSummary[] | null {
+export function useBranches(): BranchSummary[] | null {
   const [list, setList] = useState<BranchSummary[] | null>(null)
   useEffect(() => {
     let alive = true

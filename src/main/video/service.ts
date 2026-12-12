@@ -354,12 +354,40 @@ export class VideoService {
     const j = this.json<{ summary?: string; keyPoints?: { t: string | number; text: string }[]; topics?: string[]; answer?: string | null }>(out)
     if (!j?.summary) return { summary: out.trim().slice(0, 2000), keyPoints: [], topics: [], answer: i.question ? out.trim() : null }
     const toSec = (t: string | number) => (typeof t === 'number' ? t : t.split(':').map(Number).reduce((a, x) => a * 60 + (Number.isFinite(x) ? x : 0), 0))
+    const keyPoints = this.cover(
+      (j.keyPoints ?? []).filter((k) => k && k.text).slice(0, 16).map((k) => ({ t: toSec(k.t), text: String(k.text).trim() })),
+      notes.join('\n'),
+      Math.max(...lines.map((l) => l.t), 0)
+    )
     return {
       summary: j.summary.trim(),
-      keyPoints: (j.keyPoints ?? []).filter((k) => k && k.text).slice(0, 16).map((k) => ({ t: toSec(k.t), text: String(k.text).trim() })),
+      keyPoints,
       topics: (j.topics ?? []).map(String).slice(0, 12),
       answer: i.question ? (j.answer ?? null) : null
     }
+  }
+
+  /**
+   * Key points must span the whole video: models tend to pick most of them from the beginning. The video
+   * is split into equal time sections; any section without a key point gets the first noted moment from
+   * that section (from the timestamped notes taken while watching it).
+   */
+  private cover(points: VideoKeyPoint[], notes: string, end: number): VideoKeyPoint[] {
+    if (end < 600) return points
+    const sections = Math.min(8, Math.max(4, Math.round(end / 900)))
+    const size = end / sections
+    const noted = [...notes.matchAll(/\[(\d{1,2}(?::\d{2}){1,2})\]\s*(?:SAID:\s*|SHOWN:\s*)?([^\n]+)/g)]
+      .map((m) => ({ t: m[1].split(':').map(Number).reduce((a, x) => a * 60 + x, 0), text: m[2].replace(/\s*\|\s*ON-SCREEN TEXT:.*$/, '').trim() }))
+      .filter((n) => n.text.length > 12)
+    const out = [...points]
+    for (let k = 0; k < sections; k++) {
+      const a = k * size
+      const z = (k + 1) * size
+      if (out.some((p) => p.t >= a && p.t < z)) continue
+      const n = noted.find((x) => x.t >= a && x.t < z)
+      if (n) out.push({ t: n.t, text: n.text.length > 220 ? `${n.text.slice(0, 217)}…` : n.text })
+    }
+    return out.sort((x, y) => x.t - y.t)
   }
 
   private noteBody(v: { title: string; channel: string | null; url: string | null; duration: number; published: string | null; transcript: VideoSegment[]; frames: VideoFrame[]; source: VideoRecord['transcriptSource']; summary: string; keyPoints: VideoKeyPoint[]; topics: string[] }, gaps: string[]): string {

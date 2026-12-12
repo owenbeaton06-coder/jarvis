@@ -145,6 +145,23 @@ describe('watching a video file', () => {
     expect(Math.max(...last)).toBeGreaterThan(7500) // reaches the end (~2 h 21 m), not cut at the start
   }, 120000)
 
+  it('key points span the whole video even when the model only picks early moments', async () => {
+    const r = rig()
+    ;(r.svc as unknown as { d: { complete: (p: { prompt: string }) => Promise<string> } }).d.complete = async (p) => {
+      if (p.prompt.includes('Return {"summary"')) return JSON.stringify({ summary: 'ok', keyPoints: [{ t: '0:30', text: 'Opening' }, { t: '5:00', text: 'Early point' }], topics: [] })
+      const times = [...p.prompt.matchAll(/\[(\d+:\d{2}(?::\d{2})?)\]/g)].map((m) => m[1])
+      return [...new Set(times)].filter((_, k) => k % 10 === 0).map((t) => `- [${t}] Something specific happened at ${t}`).join('\n')
+    }
+    const transcript = Array.from({ length: 1700 }, (_, k) => ({ start: k * 5, end: k * 5 + 5, text: `Sentence number ${k} about the topic being discussed.` }))
+    const understand = (r.svc as unknown as { understand: (i: object) => Promise<{ keyPoints: { t: number }[] }> }).understand.bind(r.svc)
+    const out = await understand({ title: 'Long talk', channel: null, description: '', chapters: [], transcript, frames: [], step: () => undefined })
+    const t = out.keyPoints.map((k) => k.t)
+    expect(t[0]).toBe(30)
+    const end = 1699 * 5
+    for (let k = 0; k < 8; k++) expect(t.some((x) => x >= (k * end) / 8 && x < ((k + 1) * end) / 8)).toBe(true) // every eighth has one
+    expect(t).toEqual([...t].sort((a, b) => a - b))
+  }, 120000)
+
   it('online videos wait for the downloader the user approves; a missing file is reported', async () => {
     const r = rig()
     await expect(r.svc.watch('https://www.youtube.com/watch?v=jNQXAC9IVRw')).rejects.toBeInstanceOf(NeedsDownloader)

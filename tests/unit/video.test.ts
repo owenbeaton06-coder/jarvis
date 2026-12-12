@@ -108,6 +108,43 @@ describe('watching a video file', () => {
     expect(r.svc.find('the last video')!.id).toBe(v.id)
   }, 120000)
 
+  it('adapts to a vision model that takes fewer images per request', async () => {
+    const r = rig()
+    const calls: number[] = []
+    ;(r.svc as unknown as { d: { vision: () => unknown } }).d.vision = () => ({
+      analyze: async (frames: { label: string }[]) => {
+        calls.push(frames.length)
+        if (frames.length > 2) throw new Error('Provider error 400: Too many images provided.  This model supports up to 2 images')
+        return { answer: frames.map((f) => `${f.label.replace('frame at ', '')} — A slide.`).join('\n') }
+      }
+    })
+    const v = (await r.svc.watch(VIDEO, { refresh: true })).video
+    expect(calls[0]).toBe(3)
+    expect(calls.slice(1).every((n) => n <= 2)).toBe(true)
+    expect(v.frames.every((f) => f.description === 'A slide.')).toBe(true)
+    expect(v.gaps.some((g) => /could not be described/.test(g))).toBe(false)
+  }, 120000)
+
+  it('long videos: the summary is built from the whole video, not just the start', async () => {
+    const r = rig()
+    const finals: string[] = []
+    ;(r.svc as unknown as { d: { complete: (p: { prompt: string }) => Promise<string> } }).d.complete = async (p) => {
+      if (p.prompt.includes('Return {"summary"')) {
+        finals.push(p.prompt)
+        return JSON.stringify({ summary: 'ok', keyPoints: [], topics: [] })
+      }
+      // Notes/condense steps echo the times they were given (one line each).
+      const times = [...p.prompt.matchAll(/\[(\d+:\d{2}(?::\d{2})?)\]/g)].map((m) => m[1])
+      return [...new Set(times)].filter((_, k) => k % 8 === 0).map((t) => `- [${t}] point at ${t} with some detail about what happened`).join('\n')
+    }
+    const transcript = Array.from({ length: 1700 }, (_, k) => ({ start: k * 5, end: k * 5 + 5, text: `Sentence number ${k} about the topic being discussed at length in this long interview.` }))
+    const understand = (r.svc as unknown as { understand: (i: object) => Promise<{ summary: string }> }).understand.bind(r.svc)
+    await understand({ title: 'Long talk', channel: null, description: '', chapters: [], transcript, frames: [], step: () => undefined })
+    expect(finals).toHaveLength(1)
+    const last = [...finals[0].matchAll(/\[(\d+):(\d{2}):(\d{2})\]/g)].map((m) => Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]))
+    expect(Math.max(...last)).toBeGreaterThan(7500) // reaches the end (~2 h 21 m), not cut at the start
+  }, 120000)
+
   it('online videos wait for the downloader the user approves; a missing file is reported', async () => {
     const r = rig()
     await expect(r.svc.watch('https://www.youtube.com/watch?v=jNQXAC9IVRw')).rejects.toBeInstanceOf(NeedsDownloader)

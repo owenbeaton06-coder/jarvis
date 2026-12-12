@@ -224,10 +224,12 @@ export class VideoService {
       // 4. What the frames show (vision model, four frames per call).
       const vision = this.d.vision()
       if (frames.length && vision) {
-        for (let i = 0; i < frames.length; i += 4) {
+        // Most vision models take a few images per request (Groq's: 3); fewer if a model says so.
+        let per = 3
+        for (let i = 0; i < frames.length; ) {
           if (o.signal?.aborted) throw new Error('Stopped.')
-          step(`looking at frames ${i + 1}–${Math.min(frames.length, i + 4)} of ${frames.length}`)
-          const batch = frames.slice(i, i + 4)
+          step(`looking at frames ${i + 1}–${Math.min(frames.length, i + per)} of ${frames.length}`)
+          const batch = frames.slice(i, i + per)
           try {
             const r = await vision.analyze(
               batch.map((f) => ({ label: `frame at ${fmtTime(f.t)}`, mediaType: 'image/jpeg' as const, data: readFileSync(f.path).toString('base64') })),
@@ -239,8 +241,15 @@ export class VideoService {
               const line = r.answer.split('\n').find((l) => l.includes(fmtTime(f.t)))
               f.description = (line ?? (batch.length === 1 ? r.answer : '')).replace(/^[\s*•-]*\[?(?:frame at )?\d{1,2}:\d{2}(?::\d{2})?\]?\s*[—:-]\s*/i, '').trim() || null
             }
+            i += batch.length
           } catch (e) {
-            gaps.push(`Some frames could not be described: ${e instanceof Error ? e.message : e}`)
+            const msg = e instanceof Error ? e.message : String(e)
+            const limit = /(?:up to|maximum of|at most)\s+(\d+)\s+images?/i.exec(msg)
+            if (/too many images|images? (?:per|limit)/i.test(msg) && per > 1) {
+              per = Math.max(1, Math.min(per - 1, limit ? Number(limit[1]) : per - 1))
+              continue
+            }
+            gaps.push(`Some frames could not be described: ${msg}`)
             break
           }
         }
@@ -315,11 +324,30 @@ export class VideoService {
       const out = await this.d.complete({ system: `You take precise, timestamped notes on videos. ${UNTRUSTED}`, prompt: `${head}\nPart ${k + 1} of ${parts.length}:\n<<<\n${parts[k]}>>>\n\nWrite concise notes on this part: 4–10 bullet lines, each starting with a [m:ss] time from the material, covering what is said and shown (facts, numbers, names, steps, on-screen text). No preamble.`, maxTokens: 900, signal: i.signal })
       notes.push(out.trim())
     }
+    // Long videos: condense the notes in stages until they fit, so no part of the video is dropped.
+    let material = notes.join('\n')
+    const BUDGET = 20000
+    for (let round = 1; material.length > BUDGET && round <= 4; round++) {
+      const groups: string[] = []
+      let g = ''
+      for (const n of material.split('\n')) {
+        if (g.length + n.length > 9000 && g) (groups.push(g), (g = ''))
+        g += `${n}\n`
+      }
+      if (g) groups.push(g)
+      const target = Math.max(4, Math.floor(BUDGET / groups.length / 140))
+      const out: string[] = []
+      for (let k = 0; k < groups.length; k++) {
+        if (i.signal?.aborted) throw new Error('Stopped.')
+        i.step(`condensing notes ${k + 1} of ${groups.length}`)
+        out.push((await this.d.complete({ system: `You condense timestamped video notes without losing the most important facts. ${UNTRUSTED}`, prompt: `${head}\nNotes:\n<<<\n${groups[k]}>>>\n\nRewrite as at most ${target} bullet lines, each starting with its [m:ss] time, keeping the most important facts, names, numbers and turning points. No preamble.`, maxTokens: 900, signal: i.signal })).trim())
+      }
+      material = out.join('\n')
+    }
     i.step('writing the summary')
-    const material = notes.join('\n')
     const out = await this.d.complete({
       system: `You summarise videos faithfully from the evidence given (what was said and what was shown). ${UNTRUSTED} Output JSON only.`,
-      prompt: `${head}${i.description ? `\nDescription (from the page): ${i.description.slice(0, 800)}` : ''}\n\nEvidence (timestamped):\n<<<\n${material.slice(0, 24000)}\n>>>\n\nReturn {"summary":"5–8 sentences","keyPoints":[{"t":"m:ss","text":"…"}],"topics":["…"],"answer":${i.question ? '"a direct answer to the question, citing [m:ss] times; say if the video does not show it"' : 'null'}} with 6–14 key points in time order.${i.question ? `\nQuestion: ${i.question}` : ''}`,
+      prompt: `${head}${i.description ? `\nDescription (from the page): ${i.description.slice(0, 800)}` : ''}\n\nEvidence (timestamped, covering the whole video):\n<<<\n${material.slice(0, 24000)}\n>>>\n\nReturn {"summary":"5–8 sentences","keyPoints":[{"t":"m:ss","text":"…"}],"topics":["…"],"answer":${i.question ? '"a direct answer to the question, citing [m:ss] times; say if the video does not show it"' : 'null'}} with 6–14 key points in time order spread across the WHOLE video (beginning, middle and end).${i.question ? `\nQuestion: ${i.question}` : ''}`,
       maxTokens: 1800,
       signal: i.signal
     })

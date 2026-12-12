@@ -586,7 +586,7 @@ export type MainEvent =
   | { type: 'companion-suggestion'; suggestion: CompanionSuggestion | null }
   | { type: 'screen-capture'; app: string; destination: string }
   | { type: 'system-sample'; snapshot: SystemSnapshot; sample: import('./system').SystemSample }
-  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'view:web' | 'view:looks' | 'view:engineering' | 'view:strategy' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
+  | { type: 'navigate'; target: 'home' | 'settings:plugins' | 'memory-universe' | 'view:learn' | 'view:archive' | 'view:documents' | 'view:performance' | 'view:science' | 'view:tools' | 'view:web' | 'view:looks' | 'view:videos' | 'view:engineering' | 'view:strategy' | 'workspace:system' | 'view:system' | 'view:finance' | 'overlay:finance' | 'workspace:finance' | 'workspace:branches' | 'deck:memory' | 'deck:tasks' | 'settings:appearance' | 'calendar'; tab?: string }
   | { type: 'chat-user'; conversationId: number; message: ChatMessageView }
   | { type: 'chat-delta'; conversationId: number; messageId: string; text: string }
   | { type: 'chat-tool'; conversationId: number; messageId: string; tool: ToolCallView }

@@ -41,7 +41,69 @@ export interface VideoRecord {
   error: string | null
   /** What could not be used (e.g. no vision model, no captions and no speech-to-text). */
   gaps: string[]
+  /** Broad subject for filtering (one of SUBJECTS). */
+  subject: string
   createdAt: string
+}
+
+/** A watched video as the library lists it (no transcript or frames). */
+export interface VideoCard {
+  id: number
+  title: string
+  channel: string | null
+  url: string | null
+  source: string
+  durationSec: number
+  publishedAt: string | null
+  subject: string
+  topics: string[]
+  summary: string
+  keyPoints: number
+  status: VideoRecord['status']
+  error: string | null
+  /** Small JPEG thumbnail as a data URL (from a frame JARVIS took), or null. */
+  thumb: string | null
+  createdAt: string
+}
+
+/** Personal action items drawn from a video (AI-generated, labelled as such). */
+export interface VideoApplication {
+  action: string
+  why: string
+  goal: string | null
+  effort: string | null
+  firstStep: string | null
+}
+export interface VideoApplications {
+  items: VideoApplication[]
+  /** What the suggestions were based on (the user's own context). */
+  basedOn: string[]
+  generatedAt: string
+  origin: 'ai'
+}
+
+export const SUBJECTS = ['Business', 'Money & investing', 'Technology', 'AI', 'Programming', 'Science', 'Health & fitness', 'Self-improvement', 'Education', 'Productivity', 'News & politics', 'Podcast & interview', 'Entertainment', 'Sports', 'Gaming', 'Music', 'Lifestyle', 'Other'] as const
+
+/** A subject from topics and title when the model gave none (older videos). Deterministic. */
+export function subjectOf(topics: string[], title: string): string {
+  const t = `${title} ${topics.join(' ')}`.toLowerCase()
+  const rules: [string, RegExp][] = [
+    ['AI', /\b(ai|artificial intelligence|llm|gpt|claude|machine learning|neural)\b/],
+    ['Programming', /\b(code|coding|programming|javascript|typescript|python|developer|software)\b/],
+    ['Money & investing', /\b(invest\w*|stocks?|crypto|finance|money|wealth|trading|portfolio)\b/],
+    ['Business', /\b(business|startup|entrepreneur\w*|marketing|sales|sponsor\w*|booking)\b/],
+    ['Health & fitness', /\b(health|fitness|workout|gym|nutrition|diet|sleep|surgery|looks?-?maxx?\w*)\b/],
+    ['Podcast & interview', /\b(podcast|interview|conversation|guest|talk show)\b/],
+    ['Science', /\b(science|physics|biology|chemistry|space|research)\b/],
+    ['Productivity', /\b(productivity|habits?|focus|time management)\b/],
+    ['Self-improvement', /\b(self[- ]improvement|mindset|motivation|discipline|confidence)\b/],
+    ['News & politics', /\b(politic\w*|election|news|government|conspirac\w*)\b/],
+    ['Technology', /\b(tech|technology|gadget|iphone|apple|computer)\b/],
+    ['Sports', /\b(sports?|nba|nfl|football|soccer|basketball)\b/],
+    ['Gaming', /\b(gam(e|ing)|minecraft|fortnite)\b/],
+    ['Music', /\b(music|song|album|rapper)\b/]
+  ]
+  return rules.find(([, re]) => re.test(t))?.[0] ?? 'Other'
 }
 
 export const fmtTime = (s: number): string => {

@@ -25,7 +25,7 @@ export const videoTools: Tool[] = [
         const r = await svc(ctx).watch(i.source, { question: i.question, start: parseTime(i.start) ?? undefined, end: parseTime(i.end) ?? undefined, refresh: i.refresh, signal: ctx.signal })
         const v = r.video
         return [
-          `${r.reused ? 'Already watched' : 'Watched'} “${v.title}”${v.channel ? ` by ${v.channel}` : ''} (${fmtTime(v.durationSec)}; transcript from ${v.transcriptSource}; ${v.frames.length} frames). Saved in Notes as “Video: ${v.title}” (video #${v.id}).`,
+          `${r.reused ? 'Already watched' : 'Watched'} “${v.title}”${v.channel ? ` by ${v.channel}` : ''} (${fmtTime(v.durationSec)}; transcript from ${v.transcriptSource}; ${v.frames.length} frames). Saved in Notes as “Video: ${v.title}” and in the Video Library (video #${v.id}).`,
           `Summary: ${v.summary}`,
           `Key points:\n${v.keyPoints.map((k) => `[${fmtTime(k.t)}] ${k.text}`).join('\n')}`,
           r.answer ? `Answer to the question: ${r.answer}` : '',
@@ -62,6 +62,18 @@ export const videoTools: Tool[] = [
     run: async (_i, ctx) => {
       const list = svc(ctx).list()
       return list.length ? list.slice(0, 20).map((v) => `#${v.id} ${v.status === 'ready' ? '' : '(failed) '}“${v.title}”${v.channel ? ` — ${v.channel}` : ''} · ${fmtTime(v.durationSec)} · ${v.createdAt.slice(0, 10)}${v.status === 'ready' ? `\n   ${v.summary.slice(0, 200)}` : v.error ? `\n   ${v.error}` : ''}`).join('\n') : 'No videos watched yet.'
+    }
+  }),
+  defineTool({
+    name: 'open_video_library',
+    description: 'Open the Video Library: every video JARVIS watched, with thumbnails, filters by subject/time/length/channel, key points and how to apply each video to the user’s life.',
+    schema: z.object({}),
+    risk: 'safe',
+    category: 'video',
+    describe: () => ({ title: 'Open the Video Library', detail: '' }),
+    run: async (_i, ctx) => {
+      ctx.emit({ type: 'navigate', target: 'view:videos' })
+      return 'Opened the Video Library.'
     }
   }),
   defineTool({

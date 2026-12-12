@@ -11,7 +11,7 @@ import { createRepos } from '../../src/main/db'
 import { NativeBridge } from '../../src/main/integrations/native'
 import { NeedsDownloader, VideoService } from '../../src/main/video/service'
 import { YtDlp } from '../../src/main/video/ytdlp'
-import { parseVtt, pickFrameTimes } from '@shared/video'
+import { parseVtt, pickFrameTimes, subjectOf } from '@shared/video'
 
 const BIN = join(__dirname, '../../resources/bin/jarvis-native')
 const dir = mkdtempSync(join(tmpdir(), 'jarvis-video-'))
@@ -73,6 +73,7 @@ describe('watching a video file', () => {
       saveNote: (title, body) => (notes.push({ id: notes.length + 1, title, body }), notes.length),
       updateNote: (id, title, body) => Object.assign(notes[id - 1], { title, body }),
       remember: async (t) => void memories.push(t),
+      context: async () => ({ profile: ['objective: install solar at the cottage'], goals: ['Cottage solar project'], memories: ['The cottage roof faces south'] }),
       progress: () => undefined,
       log: () => undefined
     })
@@ -160,6 +161,39 @@ describe('watching a video file', () => {
     const end = 1699 * 5
     for (let k = 0; k < 8; k++) expect(t.some((x) => x >= (k * end) / 8 && x < ((k + 1) * end) / 8)).toBe(true) // every eighth has one
     expect(t).toEqual([...t].sort((a, b) => a - b))
+  }, 120000)
+
+  it('library: cards with a real thumbnail and subject; detail with frame thumbnails; personal "apply it" items', async () => {
+    const r = rig()
+    const { video } = await r.svc.watch(VIDEO, { refresh: true })
+    const cards = await r.svc.cards()
+    const c = cards.find((x) => x.id === video.id)!
+    expect(c.thumb).toMatch(/^data:image\/jpeg;base64,/)
+    expect(c.subject).toBeTruthy()
+    expect(c).not.toHaveProperty('transcript')
+    const d = (await r.svc.detail(video.id))!
+    expect(d.frameThumbs.length).toBe(video.frames.length)
+    expect(d.frameThumbs.every((f) => f.src?.startsWith('data:image/jpeg'))).toBe(true)
+    expect(d.applications).toBeNull()
+    let seen = ''
+    ;(r.svc as unknown as { d: { complete: (p: { prompt: string }) => Promise<string> } }).d.complete = async (p) => {
+      seen = p.prompt
+      return JSON.stringify({ items: [{ action: 'Plan the cottage rail layout', why: 'Step 1 of the video; your solar project', goal: 'Cottage solar project', effort: '1 hour', firstStep: 'Measure the south roof' }, { action: 'Buy clamps', why: 'Step 2', goal: 'A goal you do not have', effort: null, firstStep: null }] })
+    }
+    const apps = await r.svc.applications(video.id)
+    expect(seen).toMatch(/objective: install solar at the cottage/)
+    expect(seen).toMatch(/Active goals: Cottage solar project/)
+    expect(apps.items[0]).toMatchObject({ goal: 'Cottage solar project', firstStep: 'Measure the south roof' })
+    expect(apps.items[1].goal).toBeNull() // never invents a goal the user does not have
+    expect(apps.origin).toBe('ai')
+    expect(apps.basedOn.join(' ')).toMatch(/1 active goal/)
+    // Saved: opening it again does not regenerate.
+    seen = ''
+    expect((await r.svc.applications(video.id)).items).toHaveLength(2)
+    expect(seen).toBe('')
+    expect((await r.svc.detail(video.id))!.applications!.items).toHaveLength(2)
+    expect(subjectOf(['podcast booking strategies', 'looks-maxing and surgery'], 'I Tried to Have a Serious Conversation')).toBe('Business')
+    expect(subjectOf([], 'Untitled')).toBe('Other')
   }, 120000)
 
   it('online videos wait for the downloader the user approves; a missing file is reported', async () => {

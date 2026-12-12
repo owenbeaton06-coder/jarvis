@@ -741,6 +741,20 @@ export class JarvisApp {
         emit({ type: 'data-changed', entity: 'memories' })
       },
       progress: (text) => emit({ type: 'activity-line', text }),
+      // Personal context for "apply this to my life": the user's own profile, goals and memories.
+      context: async (about) => {
+        const profile: string[] = []
+        try {
+          const p = this.sii?.human.profile()
+          if (p) profile.push(...p.objectives.map((o) => `objective: ${o}`), ...p.priorities.map((o) => `priority: ${o}`), ...p.interests.map((o) => `interest: ${o}`), ...(p.weeklyHours ? [`about ${p.weeklyHours} h/week for development`] : []))
+        } catch {
+          /* SII unavailable */
+        }
+        const goals = this.performance.views().filter((g) => g.status === 'active' || g.status === 'at_risk' || g.status === 'not_started').map((g) => g.name).slice(0, 15)
+        const rec = await this.memory.recall(about, { limit: 6, episodes: 0, touch: false }).catch(() => null)
+        const memories = (rec?.memories ?? []).filter((m) => !m.sensitive && !/^Watched the video/.test(m.content)).map((m) => m.content.slice(0, 200))
+        return { profile, goals, memories }
+      },
       log: this.log
     })
     this.branches = new BranchService({
@@ -3141,6 +3155,20 @@ export class JarvisApp {
       ...this.webHandlers(),
       ...this.looksHandlers(),
       ...this.intelligence.handlers(),
+      // Video Library
+      'video.list': () => this.video.cards(),
+      'video.detail': (id: number) => this.video.detail(z.number().int().positive().parse(id)),
+      'video.apply': (id: number, refresh?: boolean) => this.video.applications(z.number().int().positive().parse(id), z.boolean().optional().parse(refresh) ?? false),
+      'video.ask': (id: number, question: string) => this.video.ask(z.number().int().positive().parse(id), z.string().min(2).max(1000).parse(question)),
+      'video.watch': async (source: string, question?: string) => {
+        const r = await this.video.watch(z.string().min(3).max(2000).parse(source), { question: z.string().max(1000).optional().parse(question) })
+        return { id: r.video.id, title: r.video.title, answer: r.answer, reused: r.reused }
+      },
+      'video.delete': (id: number) => {
+        this.video.delete(z.number().int().positive().parse(id))
+        changed('notes')
+      },
+      'video.downloader': () => ({ installed: this.ytdlp.installed() }),
       ...(this.sii.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sii.${string}` | `hd.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {

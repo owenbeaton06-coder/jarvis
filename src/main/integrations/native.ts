@@ -53,6 +53,11 @@ export class NativeBridge {
   videoFrames(path: string, times: number[], outDir: string, max = 768): Promise<{ duration: number; frames: { t: number; actual: number; path: string; text?: string }[]; error?: string }> {
     return this.call('video-frames', { path, times, outDir, max, ocr: true }, 60000 + times.length * 8000)
   }
+  /** A small JPEG copy of an image (video thumbnails). */
+  async thumb(path: string, out: string, max: number): Promise<boolean> {
+    const r = await this.call<{ items: { thumb?: boolean; error?: string }[] }>('media-ingest', { items: [{ path, kind: 'photo', thumb: out }], max }, 30000)
+    return r.items[0]?.thumb === true
+  }
   /** Video watching: a scene-change scan (difference between thumbnails every `step` seconds). */
   videoScan(path: string, step: number): Promise<{ duration: number; samples: { t: number; diff: number }[]; error?: string }> {
     return this.call('video-scan', { path, step }, 15 * 60000)

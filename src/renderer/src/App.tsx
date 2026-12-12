@@ -105,6 +105,7 @@ export function App() {
         else if (e.target === 'workspace:finance' || e.target === 'view:finance') openFinance(e.tab)
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
+        else if (e.target === 'view:videos') useStore.setState({ centerView: 'videos', workspace: null, financeOverlay: false })
         else if (e.target === 'view:learn') useStore.setState({ centerView: 'learn', workspace: null, financeOverlay: false, ...(e.tab?.startsWith('chess') ? { learnActivity: 'chess' as const, chessFocus: e.tab.slice(6) || 'overview' } : {}) })
         else if (e.target === 'view:looks') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: 'looks', looksFocus: e.tab ?? 'dashboard' })
         else if (e.target === 'view:web') useStore.setState({ centerView: 'web', workspace: null, financeOverlay: false, webFocus: e.tab ?? 'operator' })
@@ -251,8 +252,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution'} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos'} /> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && (
             <aside className="min-h-0">
               <Comms />
             </aside>

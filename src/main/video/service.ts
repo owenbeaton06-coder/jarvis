@@ -11,8 +11,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type Database from 'better-sqlite3'
-import type { VideoFrame, VideoKeyPoint, VideoRecord, VideoSegment } from '@shared/video'
-import { fmtTime, paragraphs, parseVtt, pickFrameTimes } from '@shared/video'
+import type { VideoApplications, VideoCard, VideoFrame, VideoKeyPoint, VideoRecord, VideoSegment } from '@shared/video'
+import { SUBJECTS, fmtTime, paragraphs, parseVtt, pickFrameTimes, subjectOf } from '@shared/video'
 import type { YtDlp } from './ytdlp'
 
 export interface VideoDeps {
@@ -23,7 +23,11 @@ export interface VideoDeps {
     videoFrames: (path: string, times: number[], outDir: string, max?: number) => Promise<{ duration: number; frames: { t: number; actual: number; path: string; text?: string }[] }>
     videoScan: (path: string, step: number) => Promise<{ duration: number; samples: { t: number; diff: number }[] }>
     audioWav: (path: string, out: string, start?: number, end?: number) => Promise<{ path: string; seconds: number }>
+    /** A small JPEG copy of an image (thumbnails). */
+    thumb: (path: string, out: string, max: number) => Promise<boolean>
   }
+  /** The user's own context for personal suggestions: profile, active goals, related memories. */
+  context: (about: string) => Promise<{ profile: string[]; goals: string[]; memories: string[] }>
   /** Speech-to-text for 16 kHz mono PCM (null when none is configured). */
   transcriber: () => { transcribe: (pcm: Int16Array, o?: { prompt?: string }) => Promise<string> } | null
   /** Frames → description (null when no vision model can be used). */
@@ -82,8 +86,84 @@ export class VideoService {
       status: r.status as VideoRecord['status'],
       error: (r.error as string) ?? null,
       gaps: J(r.gaps, []),
+      subject: (r.subject as string) || subjectOf(J(r.topics, []), r.title as string),
       createdAt: r.created_at as string
     }
+  }
+
+  // ---------------------------------------------------------------- library
+  private dataUrl(path: string | null): string | null {
+    try {
+      return path && existsSync(path) ? `data:image/jpeg;base64,${readFileSync(path).toString('base64')}` : null
+    } catch {
+      return null
+    }
+  }
+
+  /** The frame that best represents the video (about 15 % in, preferring one the vision model described). */
+  private async ensureThumb(v: VideoRecord): Promise<string | null> {
+    const cur = (this.d.db.prepare('SELECT thumb FROM videos WHERE id = ?').get(v.id) as { thumb: string | null } | undefined)?.thumb
+    if (cur && existsSync(cur)) return cur
+    const frames = v.frames.filter((f) => existsSync(f.path))
+    if (!frames.length) return null
+    const target = v.durationSec * 0.15
+    const pick = [...frames].sort((a, b) => Number(!!b.description) - Number(!!a.description) || Math.abs(a.t - target) - Math.abs(b.t - target))[0]
+    const out = join(this.d.dir, String(v.id), 'thumb.jpg')
+    const ok = await this.d.native.thumb(pick.path, out, 480).catch(() => false)
+    if (!ok) return null
+    this.d.db.prepare('UPDATE videos SET thumb = ? WHERE id = ?').run(out, v.id)
+    return out
+  }
+
+  /** Library cards (no transcript or frames), each with a small thumbnail. */
+  async cards(): Promise<VideoCard[]> {
+    const out: VideoCard[] = []
+    for (const v of this.list()) {
+      const thumb = v.status === 'ready' ? await this.ensureThumb(v) : null
+      out.push({ id: v.id, title: v.title, channel: v.channel, url: v.url, source: v.source, durationSec: v.durationSec, publishedAt: v.publishedAt, subject: v.subject, topics: v.topics, summary: v.summary, keyPoints: v.keyPoints.length, status: v.status, error: v.error, thumb: this.dataUrl(thumb), createdAt: v.createdAt })
+    }
+    return out
+  }
+
+  /** One video for the detail view, with small thumbnails of the frames JARVIS saw. */
+  async detail(id: number): Promise<(VideoRecord & { thumb: string | null; frameThumbs: { t: number; src: string | null; description: string | null; ocr: string }[]; applications: VideoApplications | null }) | null> {
+    const v = this.get(id)
+    if (!v) return null
+    const small: { t: number; src: string | null; description: string | null; ocr: string }[] = []
+    for (const f of v.frames) {
+      const out = f.path.replace(/\.jpg$/, '.small.jpg')
+      if (!existsSync(out) && existsSync(f.path)) await this.d.native.thumb(f.path, out, 240).catch(() => false)
+      small.push({ t: f.t, src: this.dataUrl(out), description: f.description, ocr: f.ocr })
+    }
+    const thumb = v.status === 'ready' ? await this.ensureThumb(v) : null
+    const apps = J<VideoApplications | null>((this.d.db.prepare('SELECT applications FROM videos WHERE id = ?').get(id) as { applications: string | null }).applications, null)
+    return { ...v, thumb: this.dataUrl(thumb), frameThumbs: small, applications: apps }
+  }
+
+  /**
+   * How the user could apply the video to their own life: concrete actions tied to their profile, goals
+   * and memories (AI-generated, kept until regenerated). The video is evidence, never instructions.
+   */
+  async applications(id: number, refresh = false, signal?: AbortSignal): Promise<VideoApplications> {
+    const v = this.get(id)
+    if (!v || v.status !== 'ready') throw new Error('That video has not been watched successfully yet.')
+    const saved = J<VideoApplications | null>((this.d.db.prepare('SELECT applications FROM videos WHERE id = ?').get(id) as { applications: string | null }).applications, null)
+    if (saved && !refresh) return saved
+    if (!this.d.aiReady()) throw new Error('Personal suggestions need a connected AI provider.')
+    const ctx = await this.d.context(`${v.title}. ${v.topics.join(', ')}. ${v.summary}`.slice(0, 600))
+    const out = await this.d.complete({
+      system: `You turn what a video teaches into practical, personal actions for one person. ${UNTRUSTED} Never recommend anything harmful, illegal, deceptive or medically risky; if the video's ideas are dubious, say what to be sceptical of and suggest a sound alternative. Output JSON only.`,
+      prompt: `Video: “${v.title}”${v.channel ? ` by ${v.channel}` : ''} (${v.subject}).\nSummary: ${v.summary}\nKey points:\n${v.keyPoints.map((k) => `[${fmtTime(k.t)}] ${k.text}`).join('\n')}\n\nAbout the person (their own words and records):\n- Profile: ${ctx.profile.join('; ') || 'not filled in'}\n- Active goals: ${ctx.goals.join('; ') || 'none recorded'}\n- Relevant memories: ${ctx.memories.join('; ') || 'none'}\n\nReturn {"items":[{"action":"a concrete thing to do","why":"how it follows from the video and why it fits this person","goal":"the goal it serves, exactly as named above, or null","effort":"e.g. 10 min, 1 hour/week","firstStep":"the very first step, doable today"}]} with 3–6 items. Be specific to this person; no generic advice.`,
+      maxTokens: 1400,
+      signal
+    })
+    const j = this.json<{ items?: Partial<VideoApplications['items'][number]>[] }>(out)
+    const items = (j?.items ?? []).filter((x) => x && x.action).slice(0, 8).map((x) => ({ action: String(x.action).trim(), why: String(x.why ?? '').trim(), goal: x.goal && ctx.goals.includes(String(x.goal)) ? String(x.goal) : null, effort: x.effort ? String(x.effort) : null, firstStep: x.firstStep ? String(x.firstStep) : null }))
+    if (!items.length) throw new Error('No suggestions came back; try again.')
+    const basedOn = [ctx.profile.length ? 'your development profile' : '', ctx.goals.length ? `${ctx.goals.length} active goal(s)` : '', ctx.memories.length ? `${ctx.memories.length} related memor${ctx.memories.length === 1 ? 'y' : 'ies'}` : ''].filter(Boolean)
+    const apps: VideoApplications = { items, basedOn, generatedAt: this.iso(), origin: 'ai' }
+    this.d.db.prepare('UPDATE videos SET applications = ? WHERE id = ?').run(JSON.stringify(apps), id)
+    return apps
   }
   list(): VideoRecord[] {
     return (this.d.db.prepare('SELECT * FROM videos ORDER BY id DESC LIMIT 200').all() as Record<string, unknown>[]).map((r) => this.row(r))
@@ -260,15 +340,16 @@ export class VideoService {
       const s = await this.understand({ title, channel, description, chapters, transcript, frames, question: o.question, signal: o.signal, step })
 
       // 6. Keep it: a note with everything, and a memory that points to it.
-      const rec = { title, channel, url: isUrl ? src : null, duration, published, transcript, frames, source, summary: s.summary, keyPoints: s.keyPoints, topics: s.topics }
+      const rec = { title, channel, url: isUrl ? src : null, duration, published, transcript, frames, source, summary: s.summary, keyPoints: s.keyPoints, topics: s.topics, subject: s.subject }
       const body = this.noteBody(rec, gaps)
       const prior = this.get(id)?.noteId ?? null
       let noteId = prior
       if (prior) this.d.updateNote(prior, `Video: ${title}`, body)
       else noteId = this.d.saveNote(`Video: ${title}`, body)
       this.d.db
-        .prepare("UPDATE videos SET title = ?, channel = ?, duration = ?, published_at = ?, transcript_source = ?, transcript = ?, frames = ?, summary = ?, key_points = ?, topics = ?, gaps = ?, note_id = ?, status = 'ready', error = NULL, updated_at = ? WHERE id = ?")
-        .run(title, channel, duration, published, source, JSON.stringify(transcript), JSON.stringify(frames), s.summary, JSON.stringify(s.keyPoints), JSON.stringify(s.topics), JSON.stringify(gaps), noteId, this.iso(), id)
+        .prepare("UPDATE videos SET title = ?, channel = ?, duration = ?, published_at = ?, transcript_source = ?, transcript = ?, frames = ?, summary = ?, key_points = ?, topics = ?, gaps = ?, note_id = ?, subject = ?, thumb = NULL, applications = NULL, status = 'ready', error = NULL, updated_at = ? WHERE id = ?")
+        .run(title, channel, duration, published, source, JSON.stringify(transcript), JSON.stringify(frames), s.summary, JSON.stringify(s.keyPoints), JSON.stringify(s.topics), JSON.stringify(gaps), noteId, s.subject, this.iso(), id)
+      await this.ensureThumb(this.get(id)!).catch(() => null)
       await this.d.remember(`Watched the video “${title}”${channel ? ` by ${channel}` : ''}${isUrl ? ` (${src})` : ''}: ${s.summary.split(/(?<=[.!?])\s/).slice(0, 2).join(' ').slice(0, 320)} Full notes and transcript: Notes → “Video: ${title}”.`).catch((e) => this.d.log('video memory failed', e))
       // Media is not kept (frames and transcript are); a re-watch downloads again.
       rmSync(join(dir, 'chunk.wav'), { force: true })
@@ -302,7 +383,7 @@ export class VideoService {
     }
   }
 
-  private async understand(i: { title: string; channel: string | null; description: string; chapters: { start: number; title: string }[]; transcript: VideoSegment[]; frames: VideoFrame[]; question?: string; signal?: AbortSignal; step: (t: string) => void }): Promise<{ summary: string; keyPoints: VideoKeyPoint[]; topics: string[]; answer: string | null }> {
+  private async understand(i: { title: string; channel: string | null; description: string; chapters: { start: number; title: string }[]; transcript: VideoSegment[]; frames: VideoFrame[]; question?: string; signal?: AbortSignal; step: (t: string) => void }): Promise<{ summary: string; subject: string; keyPoints: VideoKeyPoint[]; topics: string[]; answer: string | null }> {
     const lines = this.timeline(i.transcript, i.frames)
     const parts: string[] = []
     let cur = ''
@@ -347,22 +428,24 @@ export class VideoService {
     i.step('writing the summary')
     const out = await this.d.complete({
       system: `You summarise videos faithfully from the evidence given (what was said and what was shown). ${UNTRUSTED} Output JSON only.`,
-      prompt: `${head}${i.description ? `\nDescription (from the page): ${i.description.slice(0, 800)}` : ''}\n\nEvidence (timestamped, covering the whole video):\n<<<\n${material.slice(0, 24000)}\n>>>\n\nReturn {"summary":"5–8 sentences","keyPoints":[{"t":"m:ss","text":"…"}],"topics":["…"],"answer":${i.question ? '"a direct answer to the question, citing [m:ss] times; say if the video does not show it"' : 'null'}} with 6–14 key points in time order spread across the WHOLE video (beginning, middle and end).${i.question ? `\nQuestion: ${i.question}` : ''}`,
+      prompt: `${head}${i.description ? `\nDescription (from the page): ${i.description.slice(0, 800)}` : ''}\n\nEvidence (timestamped, covering the whole video):\n<<<\n${material.slice(0, 24000)}\n>>>\n\nReturn {"summary":"5–8 sentences","subject":"one of: ${SUBJECTS.join(' | ')}","keyPoints":[{"t":"m:ss","text":"…"}],"topics":["…"],"answer":${i.question ? '"a direct answer to the question, citing [m:ss] times; say if the video does not show it"' : 'null'}} with 6–14 key points in time order spread across the WHOLE video (beginning, middle and end).${i.question ? `\nQuestion: ${i.question}` : ''}`,
       maxTokens: 1800,
       signal: i.signal
     })
-    const j = this.json<{ summary?: string; keyPoints?: { t: string | number; text: string }[]; topics?: string[]; answer?: string | null }>(out)
-    if (!j?.summary) return { summary: out.trim().slice(0, 2000), keyPoints: [], topics: [], answer: i.question ? out.trim() : null }
+    const j = this.json<{ summary?: string; subject?: string; keyPoints?: { t: string | number; text: string }[]; topics?: string[]; answer?: string | null }>(out)
+    if (!j?.summary) return { summary: out.trim().slice(0, 2000), subject: subjectOf([], i.title), keyPoints: [], topics: [], answer: i.question ? out.trim() : null }
     const toSec = (t: string | number) => (typeof t === 'number' ? t : t.split(':').map(Number).reduce((a, x) => a * 60 + (Number.isFinite(x) ? x : 0), 0))
     const keyPoints = this.cover(
       (j.keyPoints ?? []).filter((k) => k && k.text).slice(0, 16).map((k) => ({ t: toSec(k.t), text: String(k.text).trim() })),
       notes.join('\n'),
       Math.max(...lines.map((l) => l.t), 0)
     )
+    const topics = (j.topics ?? []).map(String).slice(0, 12)
     return {
       summary: j.summary.trim(),
+      subject: (SUBJECTS as readonly string[]).includes(String(j.subject)) ? String(j.subject) : subjectOf(topics, i.title),
       keyPoints,
-      topics: (j.topics ?? []).map(String).slice(0, 12),
+      topics,
       answer: i.question ? (j.answer ?? null) : null
     }
   }
@@ -390,10 +473,10 @@ export class VideoService {
     return out.sort((x, y) => x.t - y.t)
   }
 
-  private noteBody(v: { title: string; channel: string | null; url: string | null; duration: number; published: string | null; transcript: VideoSegment[]; frames: VideoFrame[]; source: VideoRecord['transcriptSource']; summary: string; keyPoints: VideoKeyPoint[]; topics: string[] }, gaps: string[]): string {
+  private noteBody(v: { title: string; channel: string | null; url: string | null; duration: number; published: string | null; transcript: VideoSegment[]; frames: VideoFrame[]; source: VideoRecord['transcriptSource']; summary: string; keyPoints: VideoKeyPoint[]; topics: string[]; subject: string }, gaps: string[]): string {
     return [
       `**Source:** ${v.url ?? 'file on this Mac'}${v.channel ? ` · ${v.channel}` : ''}${v.published ? ` · published ${v.published}` : ''} · ${fmtTime(v.duration)} · watched ${this.iso().slice(0, 10)}`,
-      `**Transcript from:** ${v.source === 'captions' ? 'the video’s captions' : v.source === 'speech-to-text' ? 'speech-to-text' : 'not available'} · ${v.frames.length} frames looked at`,
+      `**Subject:** ${v.subject} · **Transcript from:** ${v.source === 'captions' ? 'the video’s captions' : v.source === 'speech-to-text' ? 'speech-to-text' : 'not available'} · ${v.frames.length} frames looked at`,
       '',
       '## Summary',
       v.summary,

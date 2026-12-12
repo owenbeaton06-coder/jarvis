@@ -460,7 +460,7 @@ export class VideoService {
     const sections = Math.min(8, Math.max(4, Math.round(end / 900)))
     const size = end / sections
     const noted = [...notes.matchAll(/\[(\d{1,2}(?::\d{2}){1,2})\]\s*(?:SAID:\s*|SHOWN:\s*)?([^\n]+)/g)]
-      .map((m) => ({ t: m[1].split(':').map(Number).reduce((a, x) => a * 60 + x, 0), text: m[2].replace(/\s*\|\s*ON-SCREEN TEXT:.*$/, '').trim() }))
+      .map((m) => ({ t: m[1].split(':').map(Number).reduce((a, x) => a * 60 + x, 0), text: m[2].replace(/\s*\|\s*ON-SCREEN TEXT:.*$/, '').replace(/\*\*|__/g, '').replace(/^[\s*•–-]+/, '').trim() }))
       .filter((n) => n.text.length > 12)
     const out = [...points]
     for (let k = 0; k < sections; k++) {

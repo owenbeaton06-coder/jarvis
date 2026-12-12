@@ -1,7 +1,7 @@
 // 3D Memory Universe data: every node is a real record (a memory, a remembered conversation or a
 // project) and every link is real metadata or a measured association, each with its evidence.
 
-export const UNIVERSE_GROUPS = ['personal', 'preferences', 'projects', 'knowledge', 'events', 'conversations'] as const
+export const UNIVERSE_GROUPS = ['personal', 'preferences', 'projects', 'knowledge', 'events', 'conversations', 'videos'] as const
 export type UniverseGroup = (typeof UNIVERSE_GROUPS)[number]
 
 export const GROUP_INFO: Record<UniverseGroup, { label: string; describe: string }> = {
@@ -10,7 +10,8 @@ export const GROUP_INFO: Record<UniverseGroup, { label: string; describe: string
   projects: { label: 'Projects', describe: 'Projects, decisions and objectives' },
   knowledge: { label: 'Knowledge', describe: 'Facts and workflows' },
   events: { label: 'Time-bound', describe: 'Memories with an expiry date (events, temporary context)' },
-  conversations: { label: 'Conversations', describe: 'Summaries of past conversations' }
+  conversations: { label: 'Conversations', describe: 'Summaries of past conversations' },
+  videos: { label: 'Videos', describe: 'Videos JARVIS watched: their summaries and key points' }
 }
 
 /** Memory category → universe group (time-bound memories go to "events" whatever their category). */
@@ -25,7 +26,7 @@ export function groupOf(category: string, expiresAt: string | null): UniverseGro
 export interface UniverseNode {
   /** memory:<id> · conversation:<id> · project:<id> */
   id: string
-  kind: 'memory' | 'conversation' | 'project'
+  kind: 'memory' | 'conversation' | 'project' | 'video'
   group: UniverseGroup
   label: string
   /** Full text (null for sensitive memories: never sent to the view). */
@@ -44,9 +45,11 @@ export interface UniverseNode {
   source: string
   conversationId: number | null
   projectId: number | null
+  /** For video nodes: the Video Library id. */
+  videoId?: number
 }
 
-export type UniverseEdgeKind = 'project' | 'mentions' | 'learned-in' | 'replaced' | 'conflict' | 'similar'
+export type UniverseEdgeKind = 'project' | 'mentions' | 'learned-in' | 'replaced' | 'conflict' | 'similar' | 'about'
 export interface UniverseEdge {
   source: string
   target: string
@@ -69,5 +72,6 @@ export const EDGE_LABEL: Record<UniverseEdgeKind, string> = {
   'learned-in': 'learned in conversation',
   replaced: 'replaced by newer memory',
   conflict: 'conflicts with',
-  similar: 'similar meaning'
+  similar: 'similar meaning',
+  about: 'about this video'
 }

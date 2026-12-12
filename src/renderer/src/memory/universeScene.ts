@@ -13,7 +13,8 @@ export const GROUP_COLOR: Record<UniverseGroup, string> = {
   projects: '#00a888',
   knowledge: '#a46ee8',
   events: '#d9b310',
-  conversations: '#e05a9a'
+  conversations: '#e05a9a',
+  videos: '#c2d93a'
 }
 
 /** Cluster directions: the six axes around the core, so clusters never overlap. */
@@ -23,7 +24,9 @@ const DIRS: Record<UniverseGroup, THREE.Vector3> = {
   projects: new THREE.Vector3(0, 1, 0.1),
   knowledge: new THREE.Vector3(0, -1, 0.1),
   events: new THREE.Vector3(0.1, 0, 1),
-  conversations: new THREE.Vector3(-0.1, 0, -1)
+  conversations: new THREE.Vector3(-0.1, 0, -1),
+  // Between the axes, away from the other six clusters.
+  videos: new THREE.Vector3(0.75, -0.6, -0.75)
 }
 const CLUSTER_DIST = 70
 const ORIGIN = new THREE.Vector3()
@@ -35,7 +38,8 @@ export const NEXUS_GROUP_COLOR: Record<UniverseGroup, string> = {
   projects: '#3fe6c8',
   knowledge: '#b49cff',
   events: '#ffd36b',
-  conversations: '#d8f6ff'
+  conversations: '#d8f6ff',
+  videos: '#ff9ec7'
 }
 
 /**

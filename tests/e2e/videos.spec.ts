@@ -75,3 +75,18 @@ test('Video Library: top-bar entry, filters, sort, thumbnail → key points, fra
   await expect(lib).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('Memory has a Videos section that opens the video in the Video Library', async () => {
+  await page.getByRole('button', { name: /Home/ }).first().click()
+  await page.getByRole('button', { name: 'More sections' }).click()
+  await page.getByRole('menuitem', { name: 'Memory' }).click()
+  await page.getByRole('button', { name: /^Videos \(1\)/ }).click()
+  const row = page.getByTestId('memory-video-1')
+  await expect(row).toContainText('The 5 AM Morning Routine')
+  await expect(row).toContainText('Productivity')
+  await expect(row.locator('img')).toHaveAttribute('src', /^data:image\/jpeg/)
+  await row.click()
+  await expect(page.getByTestId('video-detail')).toContainText('Take a two-minute cold shower')
+  await page.screenshot({ path: 'test-results/memory-videos.png' })
+  expect(errors).toEqual([])
+})

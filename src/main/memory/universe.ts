@@ -23,7 +23,7 @@ let cache: { key: string; data: UniverseData } | null = null
 export function memoryUniverse(r: Repos): UniverseData {
   const k = r.db.$raw
     .prepare(
-      "SELECT (SELECT count(*) || ':' || count(embedding) || ':' || ifnull(max(updated_at), '') FROM memories) || '|' || (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM episodes) || '|' || (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM projects) AS k"
+      "SELECT (SELECT count(*) || ':' || count(embedding) || ':' || ifnull(max(updated_at), '') FROM memories) || '|' || (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM episodes) || '|' || (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM projects) || '|' || (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM videos WHERE status = 'ready') AS k"
     )
     .get() as { k: string }
   if (cache?.key === k.k) return cache.data
@@ -89,6 +89,20 @@ export function buildUniverse(r: Repos, opts: { limit?: number } = {}): Universe
     if (m.conversationId) link({ source: id, target: `conversation:${m.conversationId}`, kind: 'learned-in', evidence: 'Learned in this conversation' })
     if (m.supersededBy) link({ source: id, target: `memory:${m.supersededBy}`, kind: 'replaced', evidence: 'Replaced by the newer memory' })
     if (m.conflictWith) link({ source: id, target: `memory:${m.conflictWith}`, kind: 'conflict', evidence: 'Flagged as contradicting it (waiting for your review)' })
+  }
+
+  // Videos JARVIS watched: one node each, linked to the memory JARVIS saved about it.
+  const videos = db.prepare("SELECT id, title, channel, subject, summary, key_points, created_at, updated_at FROM videos WHERE status = 'ready' ORDER BY id DESC LIMIT 500").all() as { id: number; title: string; channel: string | null; subject: string | null; summary: string; key_points: string; created_at: string; updated_at: string }[]
+  for (const v of videos) {
+    let points: { t: number; text: string }[] = []
+    try {
+      points = JSON.parse(v.key_points)
+    } catch {
+      /* none */
+    }
+    const at = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+    add({ id: `video:${v.id}`, kind: 'video', group: 'videos', label: v.title, content: [v.summary, ...points.map((p) => `• [${at(p.t)}] ${p.text}`)].join('\n'), category: v.subject ?? 'video', createdAt: v.created_at, updatedAt: v.updated_at, lastUsedAt: null, useCount: 0, importance: 2, confidence: null, verified: null, status: 'watched', sensitive: false, source: `Video JARVIS watched${v.channel ? ` · ${v.channel}` : ''}`, conversationId: null, projectId: null, videoId: v.id })
+    for (const m of mems) if (!m.sensitive && m.content.includes(`Watched the video “${v.title}”`)) link({ source: `memory:${m.id}`, target: `video:${v.id}`, kind: 'about', evidence: 'JARVIS saved this memory when it watched the video' })
   }
 
   // Meaning: on-device embeddings (the same ones memory recall uses); top matches above the threshold.

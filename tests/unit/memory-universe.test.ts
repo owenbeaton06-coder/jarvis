@@ -9,6 +9,21 @@ import { groupOf } from '../../src/shared/memoryUniverse'
 import { harness } from './helpers'
 
 describe('Memory Universe graph', () => {
+  it('videos JARVIS watched are their own cluster, linked to the memory saved about each', () => {
+    const h = harness()
+    const raw = h.repos.db.$raw
+    const at = '2026-12-12T10:00:00.000Z'
+    raw.prepare("INSERT INTO videos (key, source, url, title, channel, duration, transcript_source, summary, key_points, topics, subject, status, created_at, updated_at) VALUES ('youtube:x', 'u', 'u', 'The 5 AM Morning Routine', 'Habit Lab', 754, 'captions', 'Waking early, a cold shower, planning.', ?, '[]', 'Productivity', 'ready', ?, ?)").run(JSON.stringify([{ t: 240, text: 'Take a two-minute cold shower' }]), at, at)
+    raw.prepare("INSERT INTO videos (key, source, title, duration, transcript_source, status, created_at, updated_at) VALUES ('file:y', '/x.mp4', 'Broken clip', 0, 'none', 'failed', ?, ?)").run(at, at)
+    const m = h.repos.memories.add('Watched the video “The 5 AM Morning Routine” by Habit Lab: waking early helps. Full notes and transcript: Notes → “Video: The 5 AM Morning Routine”.', { source: 'manual', category: 'fact' })
+    const u = buildUniverse(h.repos)
+    const v = u.nodes.filter((n) => n.kind === 'video')
+    expect(v).toHaveLength(1) // failed watches are not knowledge
+    expect(v[0]).toMatchObject({ group: 'videos', label: 'The 5 AM Morning Routine', category: 'Productivity', source: 'Video JARVIS watched · Habit Lab', videoId: 1 })
+    expect(v[0].content).toMatch(/• \[4:00\] Take a two-minute cold shower/)
+    expect(u.edges).toContainEqual({ source: `memory:${m.id}`, target: 'video:1', kind: 'about', evidence: 'JARVIS saved this memory when it watched the video' })
+  })
+
   it('maps categories to clusters, with time-bound memories as events', () => {
     expect(groupOf('preference', null)).toBe('preferences')
     expect(groupOf('person', null)).toBe('personal')

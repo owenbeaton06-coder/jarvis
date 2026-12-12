@@ -10,6 +10,8 @@ import { exportReportPdf } from '../lib/exportPdf'
 import { call, errText } from '../lib/rpc'
 import { fmtDay, fmtTime, relDue } from '../lib/format'
 import { Projects } from './Projects'
+import type { VideoCard } from '@shared/video'
+import { fmtTime as fmtClock } from '@shared/video'
 import { Notifications } from './Notifications'
 
 export function IntelCentre({ className = '' }: { className?: string }) {
@@ -460,7 +462,8 @@ function Memories() {
   const stats = useStore((s) => s.memStats)
   const memPending = useStore((s) => s.memPending)
   const q = useStore((s) => s.memoryQuery)
-  const [view, setView] = useState<'memories' | 'review' | 'episodes' | 'timeline'>('memories')
+  const [view, setView] = useState<'memories' | 'review' | 'episodes' | 'timeline' | 'videos'>('memories')
+  const [videos, setVideos] = useState<VideoCard[] | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const [cat, setCat] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: number; content: string; category: string } | null>(null)
@@ -478,6 +481,7 @@ function Memories() {
     void call('memory.pending').then(setPending)
     void call('memory.episodes').then(setEpisodes)
     void call('memory.engine').then(setEngine)
+    void call('video.list').then(setVideos, () => setVideos([]))
   }, [memories, memPending])
   const save = async (m: Memory) => {
     if (!editing) return
@@ -532,8 +536,12 @@ function Memories() {
         <FilterChip active={view === 'timeline'} onClick={() => setView(view === 'timeline' ? 'memories' : 'timeline')}>
           Timeline
         </FilterChip>
+        <FilterChip active={view === 'videos'} onClick={() => setView(view === 'videos' ? 'memories' : 'videos')}>
+          Videos{videos?.filter((v) => v.status === 'ready').length ? ` (${videos.filter((v) => v.status === 'ready').length})` : ''}
+        </FilterChip>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 scroll-thin" data-testid={`memory-${view}`}>
+        {view === 'videos' && <MemoryVideos videos={videos} q={q} />}
         {view === 'review' && (
           <>
             <p className="py-1.5 text-[11.5px] text-muted">JARVIS will not use these until you decide: personal details (health, finances, contact information…), and things it inferred that contradict what it already knows.</p>
@@ -888,6 +896,32 @@ function ActivityLog() {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+/** Memory → Videos: what JARVIS learned from videos it watched (opens them in the Video Library). */
+function MemoryVideos({ videos, q }: { videos: VideoCard[] | null; q: string }) {
+  if (!videos) return <Empty>Loading…</Empty>
+  const needle = q.trim().toLowerCase()
+  const list = videos.filter((v) => v.status === 'ready' && (!needle || `${v.title} ${v.channel ?? ''} ${v.subject} ${v.topics.join(' ')} ${v.summary}`.toLowerCase().includes(needle)))
+  if (!list.length) return <Empty>{needle ? 'No watched video matches.' : 'No videos yet. Ask JARVIS to watch one — what it learns is kept here, in Notes and in the Video Library.'}</Empty>
+  return (
+    <div className="space-y-1.5 py-1">
+      <p className="text-[11.5px] text-muted">What JARVIS learned from videos it watched. Open one for its key points and how to apply it.</p>
+      {list.map((v) => (
+        <button key={v.id} className="flex w-full gap-2.5 rounded-sm border border-white/[0.06] p-1.5 text-left hover:border-[rgba(var(--accent-rgb),0.4)]" onClick={() => useStore.setState({ centerView: 'videos', videoFocus: v.id, workspace: null })} data-testid={`memory-video-${v.id}`}>
+          <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-sm bg-black/60">
+            {v.thumb && <img src={v.thumb} alt="" className="h-full w-full object-cover" />}
+            <span className="absolute right-0.5 bottom-0.5 rounded-sm bg-black/75 px-1 font-mono text-[9px] text-white">{fmtClock(v.durationSec)}</span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[12.5px] text-ink">{v.title}</div>
+            <div className="text-[10.5px] text-faint">{v.subject}{v.channel ? ` · ${v.channel}` : ''} · watched {new Date(v.createdAt).toLocaleDateString()}</div>
+            <div className="line-clamp-2 text-[11.5px] text-muted">{v.summary}</div>
+          </div>
+        </button>
+      ))}
     </div>
   )
 }

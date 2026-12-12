@@ -122,6 +122,8 @@ interface State {
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
   centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | null
+  /** Video Library: open this video's page when the library opens (from Memory). */
+  videoFocus: number | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -234,6 +236,7 @@ export const useStore = create<State>(() => ({
   financeTab: null,
   tickrFocus: null,
   centerView: null,
+  videoFocus: null,
   archiveFocus: null,
   studioFocus: null,
   studioChat: false,

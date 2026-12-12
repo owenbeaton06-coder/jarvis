@@ -302,6 +302,11 @@ export function Detail({ node, data, byId, onSelect, onClose, colors = GROUP_COL
       ) : (
         node.content && <p className="leading-relaxed whitespace-pre-wrap text-ink/90">{node.content}</p>
       )}
+      {node.kind === 'video' && node.videoId && (
+        <button className="hud-btn flex items-center gap-1" onClick={() => useStore.setState({ centerView: 'videos', videoFocus: node.videoId!, workspace: null, memoryUniverse: false })}>
+          Open in Video Library
+        </button>
+      )}
       {memId !== null && !editing && (
         <div className="flex flex-wrap gap-1.5">
           {!node.sensitive && (

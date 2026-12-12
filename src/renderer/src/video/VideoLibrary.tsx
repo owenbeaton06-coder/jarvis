@@ -7,7 +7,7 @@ import { ArrowLeft, Clock, ExternalLink, Film, ListPlus, Loader2, MessageSquare,
 import type { VideoCard } from '@shared/video'
 import { SUBJECTS, fmtTime } from '@shared/video'
 import { call, errText } from '../lib/rpc'
-import { toast } from '../state/store'
+import { toast, useStore } from '../state/store'
 import { useLive } from '../sii/ui'
 
 type Sort = 'watched-desc' | 'watched-asc' | 'longest' | 'shortest' | 'title' | 'published'
@@ -33,7 +33,12 @@ const at = (url: string | null, t: number) => {
 export function VideoLibrary() {
   const vids = useLive(() => call('video.list'), [], ['notes', 'memories'])
   const dl = useLive(() => call('video.downloader'), [])
-  const [open, setOpen] = useState<number | null>(null)
+  // Opened from Memory on a particular video: show its page first.
+  const [open, setOpen] = useState<number | null>(() => {
+    const f = useStore.getState().videoFocus
+    if (f !== null) useStore.setState({ videoFocus: null })
+    return f
+  })
   const [q, setQ] = useState('')
   const [subject, setSubject] = useState<string>('all')
   const [when, setWhen] = useState<(typeof WHEN)[number]['id']>('all')

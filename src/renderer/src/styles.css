@@ -1109,26 +1109,49 @@ select.hud-input option {
 }
 .nexus-node {
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--node) 55%, transparent);
-  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--node) 16%, rgba(4, 14, 26, 0.92)), rgba(3, 9, 18, 0.95) 70%);
-  box-shadow: 0 0 0 3px rgba(3, 9, 18, 0.9), 0 0 14px -4px var(--node);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  border: 1.5px solid color-mix(in srgb, var(--node) 60%, transparent);
+  background:
+    radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--node) 26%, transparent), transparent 62%),
+    radial-gradient(circle at 50% 50%, rgba(6, 20, 36, 0.96), rgba(2, 7, 15, 0.98) 72%);
+  box-shadow:
+    0 0 0 4px rgba(3, 9, 18, 0.92),
+    0 0 22px -4px var(--node),
+    inset 0 0 14px -4px var(--node);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 .nexus-node::before {
   /* outer HUD ring */
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -9px;
   border-radius: 50%;
-  border: 1px dashed color-mix(in srgb, var(--node) 30%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--node) 34%, transparent);
+}
+.nexus-node::after {
+  /* inner ring */
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--node) 18%, transparent);
+  pointer-events: none;
+}
+.nexus-node > svg {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--node) 70%, transparent));
 }
 .nexus-node.hot {
-  transform: scale(1.1);
-  box-shadow: 0 0 0 3px rgba(3, 9, 18, 0.9), 0 0 24px -2px var(--node);
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 4px rgba(3, 9, 18, 0.92),
+    0 0 34px 0 var(--node),
+    inset 0 0 18px -2px var(--node);
 }
 .nexus-node.busy::before {
   border-style: solid;
-  border-color: color-mix(in srgb, var(--node) 55%, transparent) transparent;
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--node) 60%, transparent) transparent;
   animation: orb-spin 2.4s linear infinite;
 }
 .nexus-packet {

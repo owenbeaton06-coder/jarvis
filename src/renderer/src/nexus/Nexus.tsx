@@ -80,8 +80,8 @@ function geometry(w: number, h: number): Geo {
   const cy = h / 2
   const orb = Math.max(200, Math.min(w * 0.5, h * 0.56))
   const inner = orb * 0.24
-  const rx = Math.max(orb * 0.62, w / 2 - 78)
-  const ry = Math.max(orb * 0.55, h / 2 - 56)
+  const rx = Math.max(orb * 0.66, w / 2 - 100)
+  const ry = Math.max(orb * 0.58, h / 2 - 74)
   const nodes: Geo['nodes'] = {}
   RING.forEach((id, i) => {
     const a = -Math.PI / 2 + (i / RING.length) * Math.PI * 2
@@ -277,7 +277,7 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
               </radialGradient>
             </defs>
             <circle cx={geo.cx} cy={geo.cy} r={geo.orb * 0.62} fill="url(#nexus-halo)" />
-            <ellipse cx={geo.cx} cy={geo.cy} rx={geo.w / 2 - 78} ry={geo.h / 2 - 56} fill="none" stroke="rgba(64,196,255,0.07)" strokeDasharray="2 6" />
+            <ellipse cx={geo.cx} cy={geo.cy} rx={geo.w / 2 - 100} ry={geo.h / 2 - 74} fill="none" stroke="rgba(64,196,255,0.07)" strokeDasharray="2 6" />
             {RING.map((id) => {
               const st = states[id]
               const hot = hover === id || open === id
@@ -424,7 +424,7 @@ function Node(props: {
   const name = b?.name ?? id
   return (
     <button
-      className="no-drag group absolute flex w-[112px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 outline-none"
+      className="no-drag group absolute flex w-[150px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 outline-none"
       style={{ left: p.x, top: p.y }}
       onMouseEnter={() => props.onHover(id)}
       onMouseLeave={() => props.onHover(null)}
@@ -436,17 +436,17 @@ function Node(props: {
       data-state={st}
     >
       <span
-        className={`nexus-node relative flex h-11 w-11 items-center justify-center ${busy ? 'busy' : ''} ${hot ? 'hot' : ''}`}
+        className={`nexus-node relative flex h-16 w-16 items-center justify-center ${busy ? 'busy' : ''} ${hot ? 'hot' : ''}`}
         style={{
           color: st === 'offline' ? 'var(--color-faint)' : st === 'idle' ? 'var(--color-ink)' : color,
           ['--node' as string]: color
         }}
       >
-        {BRANCH_ICON[id](17)}
-        {b && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-black/60" style={{ background: STATE[b.state].color }} />}
+        {BRANCH_ICON[id](26)}
+        {b && <span className="absolute top-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#030912]" style={{ background: STATE[b.state].color }} />}
       </span>
-      <span className={`max-w-full truncate font-display text-[9.5px] tracking-[0.2em] uppercase ${hot ? 'text-accent' : 'text-ink/85'}`}>{SHORT[id]}</span>
-      <span className="h-3 max-w-full truncate text-[10px] leading-3" style={{ color: st === 'idle' ? 'var(--color-faint)' : color }}>
+      <span className={`max-w-full truncate font-display text-[11.5px] tracking-[0.22em] uppercase ${hot ? 'text-accent' : 'text-ink/85'}`}>{SHORT[id]}</span>
+      <span className="h-3.5 max-w-full truncate text-[11px] leading-[14px]" style={{ color: st === 'idle' ? 'var(--color-faint)' : color }}>
         {busy || st === 'completed' || st === 'error' ? (props.label ?? props.jobs?.[0] ?? LINK[st].label) : st === 'offline' ? 'Offline' : ''}
       </span>
     </button>
@@ -461,7 +461,7 @@ function Tooltip({ id, geo, b, st, label, jobs }: { id: BranchId; geo: Geo; b: B
     <div
       className="pointer-events-none absolute z-20 w-[250px]"
       style={{
-        left: right ? p.x + 62 : p.x - 312,
+        left: right ? p.x + 84 : p.x - 334,
         top: below ? p.y + 10 : p.y - 70
       }}
       role="tooltip"

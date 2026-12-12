@@ -59,8 +59,8 @@ export const LINK: Record<LinkState, { label: string; color: string }> = {
   processing: { label: 'Processing', color: '#ffd36b' },
   completed: { label: 'Completed', color: '#3ddc84' },
   error: { label: 'Error', color: 'var(--color-crimson)' },
-  idle: { label: 'Idle', color: 'rgba(110, 200, 255, 0.55)' },
-  offline: { label: 'Offline', color: 'rgba(150, 160, 175, 0.55)' }
+  idle: { label: 'Idle', color: 'rgba(125, 215, 255, 0.95)' },
+  offline: { label: 'Offline', color: 'rgba(160, 170, 185, 0.7)' }
 }
 
 const reduced = () => !!useStore.getState().settings?.appearance.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -87,6 +87,10 @@ function geometry(w: number, h: number): Geo {
     const a = -Math.PI / 2 + (i / RING.length) * Math.PI * 2
     const x = cx + Math.cos(a) * rx
     const y = cy + Math.sin(a) * ry
+    // Stop at the node's outer ring so the conduit plugs into it rather than running under it.
+    const len = Math.hypot(x - cx, y - cy)
+    const ex = x - ((x - cx) / len) * 40
+    const ey = y - ((y - cy) / len) * 40
     const sx = cx + Math.cos(a) * inner
     const sy = cy + Math.sin(a) * inner
     // A slight curve (perpendicular offset) reads as a holographic conduit rather than a spoke.
@@ -95,7 +99,7 @@ function geometry(w: number, h: number): Geo {
     nodes[id] = {
       x,
       y,
-      path: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`
+      path: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`
     }
   })
   return { w, h, cx, cy, orb, inner, nodes }
@@ -275,29 +279,58 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
                 <stop offset="0%" stopColor="rgba(64,196,255,0.16)" />
                 <stop offset="100%" stopColor="rgba(64,196,255,0)" />
               </radialGradient>
+              <filter id="nexus-glow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="3" />
+              </filter>
+              {/* Keep the conduits from running through text: the core's caption and the node labels. */}
+              <mask id="nexus-text-mask" maskUnits="userSpaceOnUse" x="0" y="0" width={geo.w} height={geo.h}>
+                <rect x="0" y="0" width={geo.w} height={geo.h} fill="white" />
+                <rect x={geo.cx - geo.orb * 0.34} y={geo.cy + geo.orb * 0.24} width={geo.orb * 0.68} height={geo.orb * 0.22} rx="14" fill="black" />
+                {RING.map((id) => {
+                  const n = geo.nodes[id]
+                  const lw = SHORT[id].length * 11 + 14
+                  return <rect key={id} x={n.x - lw / 2} y={n.y + 34} width={lw} height={34} rx="6" fill="black" />
+                })}
+              </mask>
             </defs>
             <circle cx={geo.cx} cy={geo.cy} r={geo.orb * 0.62} fill="url(#nexus-halo)" />
             <ellipse cx={geo.cx} cy={geo.cy} rx={geo.w / 2 - 100} ry={geo.h / 2 - 74} fill="none" stroke="rgba(64,196,255,0.07)" strokeDasharray="2 6" />
-            {RING.map((id) => {
-              const st = states[id]
-              const hot = hover === id || open === id
-              const flowing = motion && (st === 'active' || st === 'processing')
-              return (
-                <path
-                  key={id}
-                  d={geo.nodes[id].path}
-                  fill="none"
-                  stroke={LINK[st].color}
-                  strokeWidth={hot ? 2.4 : st === 'idle' || st === 'offline' ? 1 : 1.8}
-                  strokeOpacity={hover && !hot ? 0.25 : st === 'idle' ? 0.45 : st === 'offline' ? 0.5 : 0.95}
-                  strokeDasharray={st === 'offline' ? '1 5' : st === 'idle' ? '3 6' : flowing ? '8 7' : undefined}
-                  className={flowing ? (st === 'active' ? 'nexus-flow' : 'nexus-flow slow') : st === 'completed' || st === 'error' ? 'nexus-fade' : undefined}
-                  style={st === 'active' || st === 'error' || hot ? { filter: `drop-shadow(0 0 4px ${LINK[st].color})` } : undefined}
-                  data-link={id}
-                  data-state={st}
-                />
-              )
-            })}
+            <g mask="url(#nexus-text-mask)">
+              {RING.map((id) => {
+                const st = states[id]
+                const hot = hover === id || open === id
+                const live = st !== 'idle' && st !== 'offline'
+                const flowing = motion && (st === 'active' || st === 'processing')
+                const dim = hover && !hot ? 0.35 : 1
+                return (
+                  <g key={id}>
+                    {/* Glow: a wide, blurred copy of the conduit (static, so it costs nothing per frame). */}
+                    <path
+                      d={geo.nodes[id].path}
+                      fill="none"
+                      stroke={LINK[st].color}
+                      strokeWidth={hot ? 10 : live ? 8 : 5}
+                      strokeOpacity={(hot ? 0.6 : live ? 0.45 : st === 'offline' ? 0.08 : 0.24) * dim}
+                      strokeLinecap="round"
+                      filter="url(#nexus-glow)"
+                    />
+                    <path
+                      d={geo.nodes[id].path}
+                      fill="none"
+                      stroke={LINK[st].color}
+                      strokeWidth={hot ? 3 : live ? 2.2 : st === 'offline' ? 1.1 : 1.5}
+                      strokeOpacity={(st === 'idle' ? 0.8 : st === 'offline' ? 0.6 : 1) * dim}
+                      strokeDasharray={st === 'offline' ? '1 5' : st === 'idle' ? '4 5' : flowing ? '8 7' : undefined}
+                      strokeLinecap="round"
+                      className={flowing ? (st === 'active' ? 'nexus-flow' : 'nexus-flow slow') : st === 'completed' || st === 'error' ? 'nexus-fade' : undefined}
+                      style={live || hot ? { filter: `drop-shadow(0 0 5px ${LINK[st].color})` } : undefined}
+                      data-link={id}
+                      data-state={st}
+                    />
+                  </g>
+                )
+              })}
+            </g>
           </svg>
 
           {/* Packets: a dot travelling along the real path, e.g. Intelligence → Brain → Finance. */}

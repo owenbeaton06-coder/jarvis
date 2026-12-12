@@ -191,6 +191,8 @@ export interface PortfolioIntel {
   dayChangePct: number | null
   holdings: {
     id: number
+    accountId: number
+    assetClass: string
     symbol: string
     exchange: string
     name: string

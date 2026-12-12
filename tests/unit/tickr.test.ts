@@ -11,6 +11,8 @@ import { MarketService, coverage } from '../../src/main/finance/market/service'
 import { MarketError, TwelveData, classify, parseIncome, parseQuote, parseSeries, parseStatistics, quoteFreshness } from '../../src/main/finance/market/twelvedata'
 import { applyTrade, concentration, recommend, technicalFactors } from '../../src/main/finance/market/analysis'
 import type { Candle } from '../../src/shared/finance/market'
+import { routeGroups } from '../../src/main/llm/toolRouter'
+import { ALL_TOOLS } from '../../src/main/tools'
 
 const fx = (name: string) => JSON.parse(readFileSync(join(__dirname, '../fixtures/twelvedata', `${name}.json`), 'utf8')) as Record<string, unknown>
 const NOW = new Date('2026-12-11T21:00:00Z')
@@ -38,10 +40,10 @@ function fakeApi(o: { plan?: string; errors?: Record<string, { code: number; mes
   return { fetch, calls }
 }
 
-function rig(o: { plan?: string; key?: string | null; news?: boolean } = {}) {
+function rig(o: { plan?: string; key?: string | null; news?: boolean; errors?: Record<string, { code: number; message: string }> } = {}) {
   const repos = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-tickr-')), 'db.sqlite'))
   const finance = new FinanceService(repos.db)
-  const api = fakeApi({ plan: o.plan })
+  const api = fakeApi({ plan: o.plan, errors: o.errors })
   const notes: string[] = []
   let now = NOW
   const svc = new MarketService({ db: repos.db.$raw, finance, key: () => (o.key === undefined ? 'test-key' : o.key), fetch: api.fetch, notify: (t) => notes.push(t), now: () => now, news: o.news ? async (q) => [{ title: `News for ${q}`, url: 'https://example.com/a', source: 'example.com', publishedAt: '2026-12-10', summary: 's' }] : null })
@@ -235,5 +237,29 @@ describe('TickR market service (real database)', () => {
     expect(c.quote).toMatchObject({ available: false, reason: 'no-key' })
     expect(r.api.calls).toHaveLength(0)
     await expect(r.svc.search('apple')).rejects.toBeInstanceOf(MarketError)
+  })
+
+  it('says exactly what is missing (an exchange rate, not a price) and labels a manual price by its age', async () => {
+    const r = rig({ errors: { exchange_rate: { code: 403, message: 'This endpoint is available exclusively with pro plans' }, 'quote:VFV': { code: 403, message: 'TSX data is available with Grow plans and above' } } })
+    const acct = r.finance.ledger.createAccount({ name: 'TFSA', kind: 'tfsa', currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: acct.id, symbol: 'AAPL', exchange: 'NASDAQ', quantityMicro: 1e6, cost: 30000, currency: 'USD' })
+    r.finance.ledger.saveHolding({ accountId: acct.id, symbol: 'VFV', exchange: 'TSX', quantityMicro: 1e6, cost: 10000, currency: 'CAD' })
+    r.finance.ledger.addQuote({ symbol: 'VFV', exchange: 'TSX', price: 15000, currency: 'CAD', asOf: NOW.toISOString().slice(0, 10), source: 'manual', delayed: true })
+    await r.svc.refreshPortfolio()
+    const intel = r.svc.portfolioIntel()
+    expect(intel.imbalances.map((x) => x.text)).toEqual(expect.arrayContaining([expect.stringMatching(/No USD→CAD exchange rate for AAPL/)]))
+    expect(intel.imbalances.some((x) => /No price for AAPL/.test(x.text))).toBe(false)
+    expect(intel.holdings.find((h) => h.symbol === 'VFV')!.stamp).toMatchObject({ freshness: 'delayed', note: expect.stringMatching(/entered manually/) })
+    r.setNow(new Date(NOW.getTime() + 10 * 86_400_000))
+    expect(r.svc.portfolioIntel().holdings.find((h) => h.symbol === 'VFV')!.stamp.freshness).toBe('stale')
+  })
+
+  it('JARVIS can reach TickR from chat: routing and tools (read-only, except recording a trade with approval)', () => {
+    for (const q of ['what is shopify trading at', 'how are my stocks doing today', 'I bought 10 shares of apple yesterday', 'is RY a buy watch'])
+      expect([...routeGroups(q, 'standby')], q).toContain('finance')
+    const tools = ALL_TOOLS.filter((t) => t.name.startsWith('tickr_'))
+    expect(tools.map((t) => t.name).sort()).toEqual(['tickr_company', 'tickr_news', 'tickr_portfolio', 'tickr_quote', 'tickr_recommendation', 'tickr_record_trade', 'tickr_search'])
+    expect(tools.filter((t) => t.risk !== 'safe').map((t) => t.name)).toEqual(['tickr_record_trade'])
+    expect(tools.find((t) => t.name === 'tickr_record_trade')!.defaultMode).toBe('ask')
   })
 })

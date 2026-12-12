@@ -10,9 +10,11 @@ import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { WsHeader } from '../workspaces/Workspaces'
 import { BarList, LineChart, SERIES } from './charts'
+import { PortfolioView, TickR, TickRSummary } from './TickR'
+import type { MarketStatus } from '@shared/finance/market'
 
 type Overview = Awaited<ReturnType<typeof window.jarvis.call<'finance.overview'>>>
-type Tab = 'overview' | 'accounts' | 'transactions' | 'budgets' | 'goals' | 'forecasts' | 'subscriptions' | 'investments' | 'reports' | 'activity'
+type Tab = 'overview' | 'accounts' | 'transactions' | 'budgets' | 'goals' | 'forecasts' | 'subscriptions' | 'investments' | 'tickr' | 'reports' | 'activity'
 const TABS: [Tab, string][] = [
   ['overview', 'Overview'],
   ['accounts', 'Accounts'],
@@ -22,6 +24,7 @@ const TABS: [Tab, string][] = [
   ['forecasts', 'Forecasts'],
   ['subscriptions', 'Subscriptions'],
   ['investments', 'Investments'],
+  ['tickr', 'TickR'],
   ['reports', 'Reports'],
   ['activity', 'Activity']
 ]
@@ -66,7 +69,7 @@ export function Finance() {
         ))}
       </nav>
       <div className="min-h-0 flex-1 overflow-y-auto p-5 scroll-thin">
-        {!ov ? null : tab === 'overview' ? <OverviewTab ov={ov} go={setTab} /> : tab === 'accounts' ? <AccountsTab ov={ov} /> : tab === 'transactions' ? <TransactionsTab tick={tick} /> : tab === 'budgets' ? <BudgetsTab /> : tab === 'goals' ? <GoalsTab goals={ov.goals} /> : tab === 'forecasts' ? <ForecastsTab /> : tab === 'subscriptions' ? <SubscriptionsTab ov={ov} /> : tab === 'investments' ? <InvestmentsTab tick={tick} /> : tab === 'reports' ? <ReportsTab tick={tick} /> : <ActivityTab tick={tick} />}
+        {!ov ? null : tab === 'overview' ? <OverviewTab ov={ov} go={setTab} /> : tab === 'accounts' ? <AccountsTab ov={ov} /> : tab === 'transactions' ? <TransactionsTab tick={tick} /> : tab === 'budgets' ? <BudgetsTab /> : tab === 'goals' ? <GoalsTab goals={ov.goals} /> : tab === 'forecasts' ? <ForecastsTab /> : tab === 'subscriptions' ? <SubscriptionsTab ov={ov} /> : tab === 'investments' ? <InvestmentsTab tick={tick} /> : tab === 'tickr' ? <TickR tick={tick} /> : tab === 'reports' ? <ReportsTab tick={tick} /> : <ActivityTab tick={tick} />}
       </div>
     </>
   )
@@ -145,6 +148,7 @@ function OverviewTab({ ov, go }: { ov: Overview; go: (t: Tab) => void }) {
           </div>
         </div>
       </div>
+      <TickRSummary tick={nw.accounts.length} open={() => go('tickr')} />
       {nw.excluded.length > 0 && (
         <div className="flex items-start gap-2 rounded-sm border border-amber/30 bg-amber/5 px-3 py-2 text-[12.5px] text-amber">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" /> Not included in the totals: {nw.excluded.map((e) => `${e.name} (${e.reason})`).join('; ')}.
@@ -695,13 +699,22 @@ function InvestmentsTab({ tick }: { tick: number }) {
   const [accounts, setAccounts] = useState<FinAccount[]>([])
   const [h, setH] = useState({ accountId: '' as number | '', symbol: '', exchange: 'TSX', quantity: '', cost: '', assetClass: 'stock' as 'stock' | 'etf' | 'fund' | 'bond' | 'other' })
   const [q, setQ] = useState({ symbol: '', exchange: 'TSX', price: '', currency: 'CAD', asOf: new Date().toISOString().slice(0, 10) })
+  const [mkt, setMkt] = useState<MarketStatus | null>(null)
+  useEffect(() => void call('tickr.status').then(setMkt), [tick])
   useEffect(() => {
     void call('finance.portfolio').then(setPf)
     void call('finance.accounts').then((a) => setAccounts(a.filter((x) => ['investment', 'tfsa', 'rrsp', 'fhsa', 'resp'].includes(x.kind))))
   }, [tick])
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-muted">Holdings you enter. Live market data is not connected yet (it needs a licensed provider), so prices are the ones you record, labelled with their date; values computed from them are estimates. JARVIS does not trade.</p>
+      <p className="text-[13px] text-muted">
+        {mkt?.configured
+          ? `Prices come from TickR (Twelve Data, ${mkt.plan ?? 'your'} plan) and refresh every 15 minutes while markets are open${mkt.lastRefresh ? ` — last ${new Date(mkt.lastRefresh).toLocaleString()}` : ''}. Each price shows how fresh it is. JARVIS does not trade.`
+          : 'Holdings you enter. Connect a Twelve Data key in TickR for live prices; until then prices are the ones you record, labelled with their date, and values are estimates. JARVIS does not trade.'}{' '}
+        <button className="text-accent hover:underline" onClick={() => useStore.setState({ financeTab: 'tickr' })}>
+          Open TickR
+        </button>
+      </p>
       <Card title="Holdings">
         {!accounts.length && <p className="text-[13px] text-muted">Add an investment account (TFSA, RRSP, FHSA, RESP or investment) first.</p>}
         {accounts.length > 0 && (
@@ -747,49 +760,8 @@ function InvestmentsTab({ tick }: { tick: number }) {
             </button>
           </div>
         )}
-        {pf && pf.holdings.length > 0 && (
-          <table className="w-full text-[12.5px]">
-            <thead className="text-left text-[11px] text-faint">
-              <tr>
-                <th className="py-1 font-normal">Holding</th>
-                <th className="font-normal">Units</th>
-                <th className="font-normal">Avg cost</th>
-                <th className="font-normal">Price (date · source)</th>
-                <th className="text-right font-normal">Market value</th>
-                <th className="text-right font-normal">Unrealised</th>
-                <th className="text-right font-normal">Weight</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {pf.holdings.map((x) => (
-                <tr key={x.id} className="border-t border-white/5">
-                  <td className="py-1">
-                    <span className="font-medium">{x.symbol}</span> <span className="text-faint">{x.exchange} · {x.account}</span>
-                  </td>
-                  <td className="data">{(x.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 6 })}</td>
-                  <td className="data">{x.cost !== null && x.quantityMicro > 0 ? formatMicro(Math.round((x.cost * 1e10) / x.quantityMicro), x.currency) : '—'}</td>
-                  <td className="text-muted">{x.quote ? `${formatMicro(x.quote.priceMicro ?? x.quote.price * 10_000, x.quote.currency)} · ${x.quote.asOf} · ${x.quote.source === 'entered by you' || x.quote.source === 'manual' ? 'entered by you' : `${x.quote.source}, ${x.quote.delayed ? 'delayed' : 'real-time'}`}` : 'no price recorded'}</td>
-                  <td className="data text-right">{x.value !== null ? m(x.value, x.valueCurrency) : '—'}</td>
-                  <td className={`data text-right ${x.gain === null ? '' : x.gain >= 0 ? 'text-ok' : 'text-crimson'}`}>{x.gain !== null ? `${x.gain >= 0 ? '+' : ''}${m(x.gain, x.currency)}${x.gainPct !== null ? ` (${(x.gainPct * 100).toFixed(1)}%)` : ''}` : '—'}</td>
-                  <td className="data text-right">{x.allocation !== null ? `${(x.allocation * 100).toFixed(1)}%` : '—'}</td>
-                  <td className="w-6 text-right">
-                    <button className="text-muted hover:text-crimson" title="Remove holding" onClick={() => void run(() => call('finance.deleteHolding', x.id))}>
-                      <Trash2 size={12} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {pf && pf.holdings.length > 0 && (
-          <p className="mt-2 text-[11.5px] text-faint">
-            Estimated total {m(pf.total, pf.currency)}
-            {pf.unvalued ? ` · ${pf.unvalued} holding(s) not valued (no price or exchange rate)` : ''}. Values use the prices you recorded; they are not live and not advice.
-          </p>
-        )}
       </Card>
+      <PortfolioView tick={tick} compact onOpen={(symbol, exchange) => useStore.setState({ financeTab: 'tickr', tickrFocus: { symbol, exchange } })} />
       {pf && pf.allocation.length > 0 && (
         <Card title="Allocation (by estimated value)">
           <BarList rows={pf.allocation.map((a) => ({ label: `${a.assetClass} · ${(a.share * 100).toFixed(1)}%`, value: a.value }))} format={(v) => m(v, pf.currency)} />

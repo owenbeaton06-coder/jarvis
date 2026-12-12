@@ -122,18 +122,22 @@ function ArchivePreview({ arg }: { arg: string }) {
   )
 }
 
+const FinanceView = lazy(() => import('./finance/Finance').then((m) => ({ default: m.Finance })))
 const SoftwareEng = lazy(() => import('./engineering/SoftwareEngineering').then((m) => ({ default: m.SoftwareEngineering })))
 const StrategicIntel = lazy(() => import('./strategy/StrategicIntelligence').then((m) => ({ default: m.StrategicIntelligence })))
 // Development check surface: SOFTWARE ENGINEERING / STRATEGIC INTELLIGENCE (--intel-preview=<engineering|strategy>[/<tab[:id]>]).
 function IntelPreview({ view, focus }: { view: string; focus: string }) {
   useEffect(() => {
     void load.settings()
-    if (focus) useStore.setState(view === 'strategy' ? { stratFocus: focus } : { engFocus: focus })
+    if (view === 'finance') {
+      const [tab, sym, ex] = focus.split(':')
+      useStore.setState({ financeTab: tab || 'overview', ...(sym ? { tickrFocus: { symbol: sym, exchange: ex ?? '' } } : {}) })
+    } else if (focus) useStore.setState(view === 'strategy' ? { stratFocus: focus } : { engFocus: focus })
   }, [view, focus])
   return (
     <div className="backdrop flex h-full p-3" data-mode="standby">
       <section className="hud-panel flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Suspense fallback={null}>{view === 'strategy' ? <StrategicIntel /> : <SoftwareEng />}</Suspense>
+        <Suspense fallback={null}>{view === 'strategy' ? <StrategicIntel /> : view === 'finance' ? <FinanceView /> : <SoftwareEng />}</Suspense>
       </section>
     </div>
   )

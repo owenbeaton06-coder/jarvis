@@ -359,7 +359,7 @@ app.on('second-instance', (_e, argv) => {
       loadRenderer(w, stArg.startsWith('__intel/') ? `intel-preview/${stArg.slice(8)}` : stArg.startsWith('__looks/') ? `looks-preview/${stArg.slice(8)}` : stArg.startsWith('__web/') ? `web-preview/${stArg.slice(6)}` : stArg.startsWith('__tools/') ? `tools-preview/${stArg.slice(8)}` : stArg.startsWith('__sci/') ? `science-preview/${stArg.slice(6)}` : stArg.startsWith('__chess/') ? `chess-preview/${stArg.slice(8)}` : stArg.startsWith('__perf/') ? `performance-preview/${stArg.slice(7)}` : stArg.startsWith('__docs/') ? `documents-preview/${stArg.slice(7)}` : `studio-preview/${stArg}`)
       await new Promise((r) => setTimeout(r, Number(process.env.JARVIS_PREVIEW_WAIT_MS) || 6000))
       writeFileSync(join(dir, 'studio.png'), (await w.webContents.capturePage()).toPNG())
-      const text = await w.webContents.executeJavaScript('document.body.innerText.slice(0, 800)')
+      const text = await w.webContents.executeJavaScript(`document.body.innerText.slice(0, ${Number(process.env.JARVIS_PREVIEW_TEXT) || 800})`)
       const selfTest = await w.webContents.executeJavaScript('window.__selfTest ? window.__selfTest().catch((e) => ({ error: String(e) })) : null').catch((e) => ({ error: String(e) }))
       jarvis?.writeResult('studio-preview.json', { ok: true, text, consoleErrors, selfTest })
       checkWindows.delete(w.webContents)

@@ -118,6 +118,8 @@ interface State {
   /** Which branch the Branches workspace shows, and which Finance tab to open (deep links from the home screen). */
   workspaceBranch: import('@shared/branches').BranchId
   financeTab: string | null
+  /** TickR: a company to open (from chat, Investments or elsewhere). */
+  tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
   centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
@@ -230,6 +232,7 @@ export const useStore = create<State>(() => ({
   workspaceProject: null,
   workspaceBranch: 'brain',
   financeTab: null,
+  tickrFocus: null,
   centerView: null,
   archiveFocus: null,
   studioFocus: null,

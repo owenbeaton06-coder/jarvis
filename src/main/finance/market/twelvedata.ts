@@ -277,7 +277,8 @@ export function parseEarnings(r: Record<string, unknown>): EarningsRow[] {
 
 export function parseIncome(r: Record<string, unknown>): IncomeYear[] {
   return ((r.income_statement ?? []) as Record<string, unknown>[])
-    .map((y) => ({ year: num(y.year) ?? Number(String(y.fiscal_date ?? '').slice(0, 4)), fiscalDate: String(y.fiscal_date ?? ''), revenue: num(y.sales), grossProfit: num(y.gross_profit), operatingIncome: num(y.operating_income), netIncome: num(y.net_income), epsDiluted: num(y.eps_diluted) }))
+    // Labelled by the fiscal period's end date: the provider's own `year` field can run a year ahead.
+    .map((y) => ({ year: Number(String(y.fiscal_date ?? '').slice(0, 4)) || (num(y.year) ?? 0), fiscalDate: String(y.fiscal_date ?? ''), revenue: num(y.sales), grossProfit: num(y.gross_profit), operatingIncome: num(y.operating_income), netIncome: num(y.net_income), epsDiluted: num(y.eps_diluted) }))
     .filter((y) => y.fiscalDate)
     .sort((a, b) => a.year - b.year)
 }

@@ -309,7 +309,7 @@ export class MarketService {
         notConsidered.push(`earnings history (${e instanceof Error ? e.message : String(e)})`)
       }
     else notConsidered.push('earnings history (not in your Twelve Data plan)')
-    notConsidered.push('analyst ratings (Twelve Data Ultra only)', this.hasNews() ? 'news sentiment (shown separately, not scored)' : 'news (no news source configured)')
+    notConsidered.push(cov.analysts ? 'analyst ratings (not connected yet)' : 'analyst ratings (Twelve Data Ultra only)', this.hasNews() ? 'news sentiment (shown separately, not scored)' : 'news (no news source configured)')
     const rec = recommend({
       symbol: sym,
       exchange,
@@ -396,9 +396,12 @@ export class MarketService {
       const unreal = h.valueDisplay !== null && costDisp !== null ? h.valueDisplay - costDisp : null
       const rz = realizedBy.get(`${h.accountId}:${h.symbol}:${h.exchange}`)
       const prof = cachedProfile(h.symbol, h.exchange)
-      const freshness = (q?.freshness as DataStamp['freshness'] | null) ?? (q ? (q.source === 'Twelve Data' ? 'delayed' : 'stale') : 'unavailable')
+      const manualFresh: DataStamp['freshness'] = q && this.now().getTime() - Date.parse(q.asOf) <= 4 * D ? 'delayed' : 'stale'
+      const freshness = (q?.freshness as DataStamp['freshness'] | null) ?? (q ? (q.source === 'Twelve Data' ? 'delayed' : manualFresh) : 'unavailable')
       return {
         id: h.id,
+        accountId: h.accountId,
+        assetClass: h.assetClass,
         symbol: h.symbol,
         exchange: h.exchange,
         name: h.name,
@@ -416,7 +419,8 @@ export class MarketService {
         dayChangePct: q && q.previousCloseMicro ? q.priceMicro! / q.previousCloseMicro - 1 : null,
         sector: prof?.sector ?? null,
         country: prof?.country ?? (isCanadian(h.exchange) ? 'Canada' : h.exchange ? 'United States' : null),
-        stamp: { freshness: q?.source === 'Twelve Data' ? freshness : q ? 'stale' : 'unavailable', asOf: q?.asOf ?? null, source: q?.source ?? 'none', ...(q && q.source !== 'Twelve Data' ? { note: 'Price entered manually.' } : {}) } as DataStamp
+        stamp: { freshness: q ? freshness : 'unavailable', asOf: q?.asOf ?? null, source: q?.source ?? 'none', ...(q && q.source !== 'Twelve Data' ? { note: `Price entered manually on ${q.asOf.slice(0, 10)}.` } : !q ? { note: 'No price recorded.' } : {}) } as DataStamp,
+        missing: !q ? 'price' : h.valueDisplay === null ? `${q.currency}→${ccy} exchange rate` : null
       }
     })
     const valued = holdings.filter((h) => h.value !== null)
@@ -447,10 +451,12 @@ export class MarketService {
     const cur = group((h) => (h.currency === ccy ? ccy : h.currency))
     if (cur.length === 1 && valued.length >= 3) imbalances.push({ severity: 'info', text: `Everything is in ${cur[0].key}: no currency diversification.` })
     if (valued.length >= 2 && conc.effective < 4) imbalances.push({ severity: 'info', text: `Effectively about ${conc.effective.toFixed(1)} positions' worth of diversification (by weight).` })
-    if (sectors.some((s) => s.key === 'Unknown')) imbalances.push({ severity: 'info', text: 'Sector is unknown for some holdings (company profiles need Twelve Data Grow or higher, or open each company once).' })
+    if (sectors.some((s) => s.key === 'Unknown')) imbalances.push({ severity: 'info', text: coverage(this.plan()).profile ? 'Sector is unknown for some holdings: open each company once (or assess it) to load its profile.' : 'Sector is unknown: company profiles need Twelve Data’s Grow plan or higher.' })
     const unvalued = holdings.filter((h) => h.value === null).map((h) => h.symbol)
-    if (unvalued.length) imbalances.push({ severity: 'warn', text: `No price for ${unvalued.join(', ')}: left out of the totals.` })
+    for (const [what, syms] of [...new Set(holdings.filter((h) => h.missing).map((h) => h.missing!))].map((w) => [w, holdings.filter((h) => h.missing === w).map((h) => h.symbol)] as const))
+      imbalances.push({ severity: 'warn', text: `No ${what} for ${syms.join(', ')}: left out of the totals.` })
     const byUnreal = valued.filter((h) => h.unrealized !== null).map((h) => ({ symbol: h.symbol, amount: (h.unrealized as number) + h.realized }))
+    for (const h of holdings) delete (h as { missing?: unknown }).missing
     return {
       currency: ccy,
       total,

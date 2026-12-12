@@ -12,7 +12,7 @@ export interface Series {
   points: { x: number; y: number }[]
 }
 
-export function LineChart({ series, height = 220, formatX, formatY, title }: { series: Series[]; height?: number; formatX: (x: number) => string; formatY: (y: number) => string; title: string }) {
+export function LineChart({ series, height = 220, formatX, formatY, title, zeroBase = true }: { series: Series[]; height?: number; formatX: (x: number) => string; formatY: (y: number) => string; title: string; /** Amounts start at zero; a price line fits its own range. */ zeroBase?: boolean }) {
   const box = useRef<SVGSVGElement>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
@@ -24,10 +24,13 @@ export function LineChart({ series, height = 220, formatX, formatY, title }: { s
   const ys = all.map((p) => p.y)
   const x0 = Math.min(...xs)
   const x1 = Math.max(...xs)
-  const yMin = Math.min(0, ...ys)
-  const yMax = Math.max(...ys, 1)
+  const lo = Math.min(...ys)
+  const hi = Math.max(...ys)
+  const padY = (hi - lo) * 0.06 || Math.abs(hi) * 0.02 || 1
+  const yMin = zeroBase ? Math.min(0, ...ys) : lo - padY
+  const yMax = zeroBase ? Math.max(...ys, 1) : hi + padY
   const sx = (x: number) => pad.l + ((x - x0) / Math.max(1, x1 - x0)) * (W - pad.l - pad.r)
-  const sy = (y: number) => H - pad.b - ((y - yMin) / Math.max(1, yMax - yMin)) * (H - pad.t - pad.b)
+  const sy = (y: number) => H - pad.b - ((y - yMin) / Math.max(1e-9, yMax - yMin)) * (H - pad.t - pad.b)
   const ticks = useMemo(() => [0, 0.25, 0.5, 0.75, 1].map((k) => yMin + k * (yMax - yMin)), [yMin, yMax])
   const xValues = [...new Set(xs)].sort((a, b) => a - b)
   if (!all.length) return null

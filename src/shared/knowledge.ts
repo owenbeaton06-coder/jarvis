@@ -244,6 +244,7 @@ export function sourceLink(sourceType: string, sourceId: string | null, meta: Re
     case 'doc': return { label: 'Document Centre', open: { view: 'documents' }, url }
     case 'notion': return { label: 'Notion', open: null, url }
     case 'proposal': return { label: 'Evolution Centre', open: { view: 'evolution' }, url }
+    case 'wf_mission': return { label: 'Agent Workforce mission', open: { view: 'workforce', id }, url }
     case 'entity': return { label: 'Found in your records (see its connections)', open: null, url }
     default: return { label: 'JARVIS', open: null, url }
   }

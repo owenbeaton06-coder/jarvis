@@ -58,14 +58,14 @@ export interface EngineDeps {
 /** How many times a job may wait for an external service (rate limits) before it is failed. */
 const MAX_EXTERNAL_WAITS = 12
 
-const TIMEOUT_MS: Record<JobKind, number> = { reminder: 30_000, briefing: 120_000, agent: 10 * 60_000, system: 5 * 60_000, studio: 30 * 60_000, engineering: 60 * 60_000, discovery: 15 * 60_000, workflow: 30 * 60_000, improvement: 20 * 60_000, knowledge: 15 * 60_000 }
+const TIMEOUT_MS: Record<JobKind, number> = { reminder: 30_000, briefing: 120_000, agent: 10 * 60_000, system: 5 * 60_000, studio: 30 * 60_000, engineering: 60 * 60_000, discovery: 15 * 60_000, workflow: 30 * 60_000, improvement: 20 * 60_000, knowledge: 15 * 60_000, mission: 20 * 60_000 }
 const BREAKER = { failures: 3, openMs: 30 * 60_000 }
 /**
  * Concurrency lanes. Time-critical jobs (reminders, the briefing) and housekeeping never wait behind
  * long work (engineering tasks, video generation): each lane has its own limit. The user's
  * `autonomy.concurrency` setting governs the work lane.
  */
-const LANE: Record<JobKind, 'instant' | 'maintenance' | 'work'> = { reminder: 'instant', briefing: 'instant', system: 'maintenance', agent: 'work', studio: 'work', engineering: 'work', discovery: 'work', workflow: 'work', improvement: 'work', knowledge: 'maintenance' }
+const LANE: Record<JobKind, 'instant' | 'maintenance' | 'work'> = { reminder: 'instant', briefing: 'instant', system: 'maintenance', agent: 'work', studio: 'work', engineering: 'work', discovery: 'work', workflow: 'work', improvement: 'work', knowledge: 'maintenance', mission: 'work' }
 const LANE_LIMIT = { instant: 4, maintenance: 1 } as const
 /** A running job's lease: renewed by a heartbeat while its runner is alive in this process. */
 const LEASE_MS = 3 * 60_000
@@ -247,7 +247,7 @@ export class JobEngine {
     const b = this.breaker.get(j.kind)
     if (b && b.openUntil > this.now().getTime()) return 'breaker'
     if (j.kind === 'agent' && this.d.repos.jobs.runsSince('agent', this.startOfDay()) >= a.dailyAgentRuns) return 'budget'
-    if (j.kind === 'agent' && this.d.foregroundBusy?.()) return 'busy'
+    if ((j.kind === 'agent' || j.kind === 'mission') && this.d.foregroundBusy?.()) return 'busy'
     if (!this.d.runners[j.kind]) return 'runner'
     return null
   }

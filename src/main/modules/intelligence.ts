@@ -38,6 +38,8 @@ export interface IntelligenceHost {
   analyzerWorker: () => import('node:worker_threads').Worker
   /** Knowledge graph lookup as a given branch (permission-filtered for that branch). */
   knowledge?: (query: string, branch: 'engineering' | 'strategy', max?: number) => Promise<string[]>
+  /** Something happened (an opportunity, a repository change, a security finding): other modules may react. */
+  onTrigger?: (t: string, data: Record<string, unknown>) => void
 }
 
 export interface IntelligenceModule extends AppModule {
@@ -115,7 +117,7 @@ export function createIntelligenceModule(h: IntelligenceHost): IntelligenceModul
     },
     remember: (text, projectId) => h.memory.save(text, { category: 'engineering', source: 'extracted', importance: 0.5, projectId }),
     notify: (title, body, level) => h.notify(title, body, 'engineering', level),
-    trigger: (t, d) => void autonomy.trigger(t, d),
+    trigger: (t, d) => (void autonomy.trigger(t, d), h.onTrigger?.(t, d)),
     createJarvisProject
   })
   engineering.start()
@@ -131,7 +133,7 @@ export function createIntelligenceModule(h: IntelligenceHost): IntelligenceModul
     complete: (p) => h.provider().complete(p),
     remember: (text, projectId) => h.memory.save(text, { category: 'strategy', source: 'extracted', importance: 0.5, projectId }),
     notify: (title, body, level) => h.notify(title, body, 'discovery', level),
-    trigger: (t, d) => void autonomy.trigger(t, d),
+    trigger: (t, d) => (void autonomy.trigger(t, d), h.onTrigger?.(t, d)),
     createJarvisProject,
     engineering: () => engineering
   })

@@ -96,6 +96,8 @@ export function branchOfJob(kind: string): BranchId {
       return 'engineering'
     case 'discovery':
       return 'strategy'
+    case 'mission':
+      return 'workforce'
     case 'reminder':
     case 'workflow':
     case 'system':

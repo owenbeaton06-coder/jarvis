@@ -308,6 +308,7 @@ function NodePanel({ id, onPick, onClose, onExpand, onShowRelations }: { id: num
     if (!o) return
     const s = useStore.setState
     if (o.view === 'video') s({ centerView: 'videos', videoFocus: Number(o.id) })
+    else if (o.view === 'workforce') s({ centerView: 'workforce', workforceFocus: { missionId: String(o.id), at: Date.now() } })
     else if (['performance', 'science', 'engineering', 'strategy', 'documents', 'finance', 'evolution'].includes(o.view)) s({ centerView: o.view as 'performance' })
     else s({ centerView: null })
   }

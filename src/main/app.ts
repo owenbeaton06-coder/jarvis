@@ -8,6 +8,7 @@ import { UserPaths } from './security/userPaths'
 import { createIntelligenceModule } from './modules/intelligence'
 import { createSiiModule, type SiiModule } from './sii/module'
 import { createKnowledgeModule, type KnowledgeModule } from './knowledge/module'
+import { createWorkforceModule, type WorkforceModule } from './workforce/module'
 import { VideoService } from './video/service'
 import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
@@ -217,6 +218,7 @@ export class JarvisApp {
   /** Self-Improvement Intelligence (JARVIS Evolution + Human Development). */
   sii!: SiiModule
   knowledge!: KnowledgeModule
+  workforce!: WorkforceModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -627,6 +629,9 @@ export class JarvisApp {
         get knowledge() {
           return app.knowledge
         },
+        get workforce() {
+          return app.workforce
+        },
         get video() {
           return app.video
         },
@@ -766,6 +771,12 @@ export class JarvisApp {
     })
     this.branches = new BranchService({
       evolution: () => this.sii?.branchInfo(),
+      workforce: () => {
+        if (!this.workforce) return undefined
+        const w = this.workforce.wf
+        const o = w.overview()
+        return { ...w.health(), tokensToday: o.resources.tokensToday, dailyTokens: o.resources.dailyTokens, running: o.counts.tasksRunning }
+      },
       knowledge: async () => {
         if (!this.knowledge) throw new Error('not started')
         const k = await this.knowledge.status()
@@ -980,7 +991,8 @@ export class JarvisApp {
       window: () => this.window,
       analyzerWorker: () => createAnalyzerWorker({}),
       // The graph module starts later; until then (and on failure) lookups return nothing.
-      knowledge: (q, branch, max) => this.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([])
+      knowledge: (q, branch, max) => this.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([]),
+      onTrigger: (t, d) => this.workforce?.wf.onEvent(t, d)
     })
     this.register(intel)
     this.intelligence = intel
@@ -1053,12 +1065,50 @@ export class JarvisApp {
       complete: (p) => this.provider().complete(p),
       aiReady: () => this.providers.canSend().ok,
       extractBudget: () => Math.max(0, Math.min(20, Math.round(Number(this.settings.memory.graphAiCalls ?? 4)) || 0)),
+      onDiscoveries: (n) => this.workforce?.wf.onEvent('knowledge.discovery', { discoveries: n }),
       notion: () => {
         const c = this.plugins?.notion()
         return c ? { createPage: (parent, title, content) => c.createPage(parent, title, content), append: (id, content) => c.append(id, content) } : null
       }
     })
     this.register(this.knowledge)
+    // ---------------- Agent Workforce (module) ----------------
+    this.workforce = createWorkforceModule({
+      db: this.repos.db.$raw,
+      repos: this.repos,
+      jobs: this.jobs,
+      registry: this.registry,
+      // The central rules every agent tool call is held to (autonomy level, your per-tool settings).
+      central: (name) => backgroundToolFilter(this.registry.get(name), this.settings, this.settings.autonomy),
+      providerFor: (model) => {
+        const p = this.providers.buildFor(model)
+        return this.sii ? this.sii.instrument(p) : p
+      },
+      providerModels: () => {
+        const s = this.settings
+        return s.provider === 'groq' ? { provider: 'groq', main: s.groqModel, utility: s.groqUtilityModel || null } : s.provider === 'anthropic' ? { provider: 'anthropic', main: s.anthropicModel, utility: s.utilityModel || null } : s.provider === 'openai' ? { provider: 'openai', main: s.openaiModel, utility: null } : { provider: s.provider, main: s.customModel, utility: null }
+      },
+      aiReady: () => this.providers.canSend(),
+      knowledge: (q, branch, max) => this.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([]),
+      remember: async (text) => {
+        const r = await this.memory.save(text, { category: 'project', source: 'extracted', importance: 2 })
+        return 'memory' in r ? r.memory.id : null
+      },
+      propose: (p) => {
+        if (!this.sii) return null
+        try {
+          const r = this.sii.store.upsertProposal({ title: p.title, description: p.description, problem: p.description, evidence: [{ kind: 'record', ref: 'workforce', summary: p.description, measured: true, at: new Date().toISOString() }], origin: 'measured', kind: p.kind, benefit: 'A more reliable, cheaper Agent Workforce', complexity: 'low', level: p.level, cost: 'None (configuration)', successCriteria: [], capabilityId: 'workforce', priority: 2, dedupeKey: `workforce:${p.title}`, status: 'proposed' })
+          return r.proposal.id
+        } catch (e) {
+          this.log('workforce proposal failed', e)
+          return null
+        }
+      },
+      notify: (title, body, level) => this.notifier.notify(title, body, 'workforce', level),
+      emit,
+      log: this.log
+    })
+    this.register(this.workforce)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3201,6 +3251,7 @@ export class JarvisApp {
       'video.downloader': () => ({ installed: this.ytdlp.installed() }),
       ...(this.sii.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sii.${string}` | `hd.${string}`>>),
       ...(this.knowledge.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `kg.${string}`>>),
+      ...(this.workforce.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `wf.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

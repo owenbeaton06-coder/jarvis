@@ -1379,3 +1379,18 @@ button:hover > .nexus-chat-orb {
     animation: none;
   }
 }
+
+/* Agent Workforce: dashes travel along a link only while real work flows through it. */
+@keyframes wf-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.wf-flow {
+  animation: wf-dash 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-flow {
+    animation: none;
+  }
+}

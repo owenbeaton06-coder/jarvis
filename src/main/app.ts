@@ -10,6 +10,7 @@ import { createSiiModule, type SiiModule } from './sii/module'
 import { createKnowledgeModule, type KnowledgeModule } from './knowledge/module'
 import { createWorkforceModule, type WorkforceModule } from './workforce/module'
 import { createPaperModule, type PaperModule } from './finance/paper/module'
+import { createHockeyModule, type HockeyModule } from './hockey/module'
 import { VideoService } from './video/service'
 import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
@@ -221,6 +222,7 @@ export class JarvisApp {
   knowledge!: KnowledgeModule
   workforce!: WorkforceModule
   paper!: PaperModule
+  hockey!: HockeyModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -634,6 +636,9 @@ export class JarvisApp {
         get workforce() {
           return app.workforce
         },
+        get hockey() {
+          return app.hockey
+        },
         get video() {
           return app.video
         },
@@ -773,6 +778,11 @@ export class JarvisApp {
     })
     this.branches = new BranchService({
       evolution: () => this.sii?.branchInfo(),
+      hockey: () => {
+        if (!this.hockey) return undefined
+        const r = this.hockey.hockey.researchStatus()
+        return { players: r.counts.players, profiles: r.counts.profiles, prospects: r.counts.prospects, lastCycle: r.lastCycle?.at ?? null, sources: r.sources.map((s) => ({ name: s.name, status: s.status, lastError: s.lastError })) }
+      },
       workforce: () => {
         if (!this.workforce) return undefined
         const w = this.workforce.wf
@@ -1132,6 +1142,27 @@ export class JarvisApp {
       log: this.log
     })
     this.register(this.paper)
+    // ---------------- Hockey Intelligence Centre (module) ----------------
+    this.hockey = createHockeyModule({
+      db: this.repos.db.$raw,
+      jobs: this.jobs,
+      locked: () => this.locked,
+      log: this.log,
+      researchAvailable: () => !!this.vault.get('tavily'),
+      research: async (query, o) => {
+        const key = this.vault.get('tavily')
+        if (!key) return []
+        const r = await new Tavily(key).search(query, o?.news ? { topic: 'news', maxResults: 8, startDate: new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10) } : { maxResults: 6 })
+        return r.map((x) => ({ title: x.title, url: x.url, content: x.content, published: x.publishedDate ?? null }))
+      },
+      complete: (p) => this.provider().complete(p),
+      aiReady: () => this.providers.canSend().ok,
+      notify: (title, body) => this.notifier.notify(title, body, 'hockey'),
+      changed: () => this.emit({ type: 'data-changed', entity: 'hockey' }),
+      secret: (name) => this.vault.get(name as never),
+      askVideo: (videoId, question) => this.video.ask(videoId, question)
+    })
+    this.register(this.hockey)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3277,6 +3308,7 @@ export class JarvisApp {
       ...(this.knowledge.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `kg.${string}`>>),
       ...(this.workforce.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `wf.${string}`>>),
       ...(this.paper.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `paper.${string}`>>),
+      ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

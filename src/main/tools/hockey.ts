@@ -93,9 +93,10 @@ export const hockeyTools: Tool[] = [
         return c.picks.length ? [...c.picks.slice(0, 40).map((p) => `#${p.overall} ${p.team}: ${p.name} (${p.position}, ${p.amateur_club} ${p.amateur_league}) — NHL ${p.nhlGp ?? '—'} GP, ${p.nhlPts ?? '—'} P`), c.note].join('\n') : `No ${i.year} draft picks stored.`
       }
       const d = svc(ctx).draft(i.year)
+      if (i.view === 'mock' && !d.mock.length) return d.notice ?? `No mock draft: no Central Scouting rankings for the ${d.upcoming} draft yet.`
       if (i.view === 'mock') return [...d.mock.map((m) => `${m.pick}. ${m.team}: ${m.prospect ? `${m.prospect.name} (${m.prospect.position}, ${m.prospect.club}, ${m.prospect.league})` : '—'}`), `Method: ${d.method}`].join('\n')
       const lists = Object.entries(d.lists).map(([cat, rows]) => `${cat.replace(/-/g, ' ')}:\n${rows.slice(0, 15).map((r) => `  ${r.final_rank ?? r.midterm_rank}. ${r.name} (${r.position}, shoots ${r.shoots}, ${r.club} — ${r.league}, ${r.country})`).join('\n')}`)
-      return lists.length ? [`${d.year} NHL Draft — NHL Central Scouting rankings as of ${d.day} (external opinion):`, ...lists].join('\n') : `No Central Scouting rankings stored for ${d.year} yet.`
+      return lists.length ? [...(d.notice ? [d.notice] : []), `${d.year} NHL Draft — NHL Central Scouting rankings as of ${d.day} (external opinion):`, ...lists].join('\n') : `No Central Scouting rankings stored for ${d.year} yet.`
     }
   }),
   defineTool({

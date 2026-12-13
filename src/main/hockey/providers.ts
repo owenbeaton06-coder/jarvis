@@ -87,6 +87,7 @@ export class HockeyHttp {
 }
 
 const H = 3600_000
+export const RANKING_CATEGORIES = ['north-american-skater', 'international-skater', 'north-american-goalie', 'international-goalie'] as const
 const name = (v: unknown): string => (v && typeof v === 'object' ? String((v as { default?: string }).default ?? '') : String(v ?? ''))
 
 // ---------------------------------------------------------------- NHL
@@ -163,26 +164,44 @@ export class NhlProvider {
       }
     }
   }
-  async draftRankings(year: number, category: string) {
-    const r = await this.web(`draft/rankings/${year}/${category}`, 24 * H)
-    const b = r.body as { draftYear?: number; rankings?: Record<string, unknown>[] }
-    return { year: b.draftYear ?? year, rows: (b.rankings ?? []).map((x) => ({ name: `${x.firstName ?? ''} ${x.lastName ?? ''}`.trim(), position: String(x.positionCode ?? ''), shoots: String(x.shootsCatches ?? ''), heightIn: num(x.heightInInches), weightLb: num(x.weightInPounds), birthDate: String(x.birthDate ?? ''), country: String(x.birthCountry ?? ''), club: String(x.lastAmateurClub ?? ''), league: String(x.lastAmateurLeague ?? ''), midterm: num(x.midtermRank), final: num(x.finalRank) })), retrievedAt: r.retrievedAt }
+  /** The most recent Central Scouting publication: its draft year. */
+  async draftRankingsLatest(): Promise<number | null> {
+    const r = await this.web('draft/rankings/now', 24 * H)
+    return num((r.body as { draftYear?: unknown }).draftYear)
+  }
+  /** Central Scouting list for a draft year; category 1–4 (NA skater, Intl skater, NA goalie, Intl goalie). */
+  async draftRankings(year: number, categoryId: number) {
+    const r = await this.web(`draft/rankings/${year}/${categoryId}`, 24 * H)
+    const b = r.body as { draftYear?: number; categoryKey?: string; rankings?: Record<string, unknown>[] }
+    return { year: b.draftYear ?? year, category: b.categoryKey ?? RANKING_CATEGORIES[categoryId - 1], rows: (b.rankings ?? []).map((x) => ({ name: `${x.firstName ?? ''} ${x.lastName ?? ''}`.trim(), position: String(x.positionCode ?? ''), shoots: String(x.shootsCatches ?? ''), heightIn: num(x.heightInInches), weightLb: num(x.weightInPounds), birthDate: String(x.birthDate ?? ''), country: String(x.birthCountry ?? ''), club: String(x.lastAmateurClub ?? ''), league: String(x.lastAmateurLeague ?? ''), midterm: num(x.midtermRank), final: num(x.finalRank) })), retrievedAt: r.retrievedAt }
   }
   async draftPicks(year: number) {
     const r = await this.web(`draft/picks/${year}/all`, year < new Date().getUTCFullYear() ? 30 * 24 * H : 24 * H)
     const b = r.body as { picks?: Record<string, unknown>[] }
     return { rows: (b.picks ?? []).map((x) => ({ round: Number(x.round), overall: Number(x.overallPick), team: String(x.teamAbbrev ?? ''), name: `${name(x.firstName)} ${name(x.lastName)}`.trim(), position: String(x.positionCode ?? ''), country: String(x.countryCode ?? ''), heightIn: num(x.height), weightLb: num(x.weight), club: String(x.amateurClubName ?? ''), league: String(x.amateurLeague ?? ''), playerId: num(x.playerId) })), retrievedAt: r.retrievedAt }
   }
-  async skaterSeason(season: number) {
-    const r = await this.stats(`skater/summary?limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, 6 * H)
-    return { rows: (r.body as { data?: Record<string, unknown>[] }).data ?? [], retrievedAt: r.retrievedAt }
+  /** The stats API returns at most 100 rows per request (limit=-1 is ignored): page through with `start`. */
+  private async paged(report: string, season: number, ttl: number) {
+    const rows: Record<string, unknown>[] = []
+    let retrievedAt = ''
+    for (let start = 0, page = 0; page < 30; page++, start += 100) {
+      const r = await this.stats(`${report}?limit=100&start=${start}&sort=playerId&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, ttl)
+      const b = r.body as { data?: Record<string, unknown>[]; total?: number }
+      const data = b.data ?? []
+      rows.push(...data)
+      retrievedAt ||= r.retrievedAt
+      if (data.length < 100 || (typeof b.total === 'number' && rows.length >= b.total)) break
+    }
+    return { rows, retrievedAt }
   }
-  async goalieSeason(season: number) {
-    const r = await this.stats(`goalie/summary?limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, 6 * H)
-    return { rows: (r.body as { data?: Record<string, unknown>[] }).data ?? [], retrievedAt: r.retrievedAt }
+  skaterSeason(season: number) {
+    return this.paged('skater/summary', season, 6 * H)
+  }
+  goalieSeason(season: number) {
+    return this.paged('goalie/summary', season, 6 * H)
   }
   async teamSeason(season: number) {
-    const r = await this.stats(`team/summary?limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, season < 20000000 ? 30 * 24 * H : 6 * H)
+    const r = await this.stats(`team/summary?limit=100&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, season < 20000000 ? 30 * 24 * H : 6 * H)
     return { rows: (r.body as { data?: Record<string, unknown>[] }).data ?? [], retrievedAt: r.retrievedAt }
   }
 }

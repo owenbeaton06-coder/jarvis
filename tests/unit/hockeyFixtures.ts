@@ -75,8 +75,10 @@ const prospects = (team: string) => {
   return { forwards: ps.filter((p) => p.pos !== 'D' && p.pos !== 'G').map(m), defensemen: ps.filter((p) => p.pos === 'D').map(m), goalies: [] }
 }
 
-const rankings = (cat: string) => ({
-  draftYear: 2027,
+const CAT = ['north-american-skater', 'international-skater', 'north-american-goalie', 'international-goalie']
+const rankings = (cat: string, year = 2027) => ({
+  draftYear: year,
+  categoryKey: cat,
   rankings:
     cat === 'north-american-skater'
       ? [
@@ -107,7 +109,10 @@ export const MP_SKATERS = [
 export const MP_TEAMS = ['team,season,name,team,position,situation,games_played,xGoalsPercentage,corsiPercentage,fenwickPercentage,xGoalsFor,xGoalsAgainst,goalsFor,goalsAgainst,shotsOnGoalFor,shotsOnGoalAgainst,highDangerShotsFor,highDangerShotsAgainst', 'TOR,2026,TOR,TOR,Team Level,5on5,30,0.56,0.55,0.55,60,47,62,50,800,700,90,70', 'MTL,2026,MTL,MTL,Team Level,5on5,30,0.42,0.43,0.43,40,55,45,60,650,820,60,90', 'EDM,2026,EDM,EDM,Team Level,5on5,31,0.53,0.52,0.52,58,51,64,55,780,720,85,75', 'VAN,2026,VAN,VAN,Team Level,5on5,30,0.49,0.5,0.5,50,52,51,55,700,710,70,72', 'TOR,2026,TOR,TOR,Team Level,all,30,0.55,0.54,0.54,90,72,105,82,990,810,120,95', 'MTL,2026,MTL,MTL,Team Level,all,30,0.43,0.44,0.44,62,82,80,101,786,972,80,120'].join('\n')
 
 /** Route a request path (after the configured base URL) to its fixture; null = 404. */
-export function hockeyFixture(kind: 'web' | 'stats' | 'moneypuck', path: string, o: { landings?: Record<number, unknown>; roster?: (team: string) => unknown } = {}): { body: string; type: string } | null {
+export function hockeyFixture(kind: 'web' | 'stats' | 'moneypuck', path: string, o: { landings?: Record<number, unknown>; roster?: (team: string) => unknown; skaters?: number; rankingsYear?: number } = {}): { body: string; type: string } | null {
+  const [p0, query = ''] = path.split('?')
+  path = p0
+  const qs = new URLSearchParams(query)
   const json = (v: unknown) => ({ body: JSON.stringify(v), type: 'application/json' })
   let m: RegExpExecArray | null
   if (kind === 'web') {
@@ -118,12 +123,20 @@ export function hockeyFixture(kind: 'web' | 'stats' | 'moneypuck', path: string,
       const l = (o.landings ?? LANDINGS)[Number(m[1])]
       return l ? json(l) : null
     }
-    if ((m = /^draft\/rankings\/(\d+)\/([a-z-]+)$/.exec(path))) return json(rankings(m[2]))
+    // Central Scouting publishes one draft year at a time (o.rankingsYear, default 2027); other years 404.
+    if (path === 'draft/rankings/now') return json({ ...rankings('north-american-skater', o.rankingsYear ?? 2027), categoryId: 1 })
+    if ((m = /^draft\/rankings\/(\d+)\/([1-4])$/.exec(path))) return Number(m[1]) === (o.rankingsYear ?? 2027) ? json(rankings(CAT[Number(m[2]) - 1], Number(m[1]))) : null
     if ((m = /^draft\/picks\/(\d+)\/all$/.exec(path))) return json(picks(Number(m[1])))
     return null
   }
   if (kind === 'stats') {
-    if (path.startsWith('skater/summary')) return json(skaterSummary())
+    if (path.startsWith('skater/summary')) {
+      // Pages of at most 100, like the real API; o.skaters pads the league with generated depth players.
+      const all = skaterSummary().data
+      for (let i = all.length; i < (o.skaters ?? all.length); i++) all.push({ ...all[4], playerId: 8480000 + i, skaterFullName: `Depth Player${i}`, lastName: `Player${i}`, points: 1, goals: 0, assists: 1 })
+      const start = Number(qs.get('start') ?? 0)
+      return json({ data: all.slice(start, start + Math.min(100, Number(qs.get('limit') ?? 100))), total: all.length })
+    }
     if (path.startsWith('goalie/summary')) return json(goalieSummary())
     if (path.startsWith('team/summary')) return json(teamSummary())
     return null

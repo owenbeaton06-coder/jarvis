@@ -191,7 +191,7 @@ export function weaknesses(t: TeamLine, league: TeamLine[]): { area: string; val
     { key: 'sapg', label: 'Shots against per game', higherBetter: false, fmt: (v) => v.toFixed(1) },
     { key: 'xgfPct', label: '5v5 expected goals share (MoneyPuck)', higherBetter: true, fmt: (v) => `${(v * 100).toFixed(1)}%` },
     { key: 'cfPct', label: '5v5 shot-attempt share (Corsi)', higherBetter: true, fmt: (v) => `${(v * 100).toFixed(1)}%` },
-    { key: 'savePct', label: 'Team save %', higherBetter: true, fmt: (v) => (v * 100).toFixed(1) }
+    { key: 'savePct', label: 'Team save % (all goals against, incl. empty-net)', higherBetter: true, fmt: (v) => (v * 100).toFixed(1) }
   ]
   const out: { area: string; value: string; rank: number; of: number }[] = []
   for (const a of areas) {

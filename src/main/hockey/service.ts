@@ -194,18 +194,28 @@ export class HockeyService {
     const day = this.iso().slice(0, 10)
     let ranked = 0
     let publishedYear: number | null = null
-    for (const cat of ['north-american-skater', 'international-skater', 'north-american-goalie', 'international-goalie']) {
-      let r: Awaited<ReturnType<NhlProvider['draftRankings']>>
-      try {
-        r = await this.nhl.draftRankings(year, cat)
-      } catch {
-        continue
+    // The upcoming draft's lists when Central Scouting has published them; otherwise its latest publication.
+    const fetchYear = async (y: number) => {
+      let got = 0
+      for (let cat = 1; cat <= 4; cat++) {
+        let r: Awaited<ReturnType<NhlProvider['draftRankings']>>
+        try {
+          r = await this.nhl.draftRankings(y, cat)
+        } catch {
+          continue
+        }
+        publishedYear = r.year
+        for (const x of r.rows) {
+          got++
+          this.d.db.prepare('INSERT OR IGNORE INTO hk_draft_rankings (draft_year, category, day, name, position, shoots, height_in, weight_lb, birth_date, country, club, league, midterm_rank, final_rank, source, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(r.year, r.category, day, x.name, x.position, x.shoots, x.heightIn, x.weightLb, x.birthDate, x.country, x.club, x.league, x.midterm, x.final, 'NHL Central Scouting', r.retrievedAt)
+        }
       }
-      publishedYear = r.year
-      for (const x of r.rows) {
-        ranked++
-        this.d.db.prepare('INSERT OR IGNORE INTO hk_draft_rankings (draft_year, category, day, name, position, shoots, height_in, weight_lb, birth_date, country, club, league, midterm_rank, final_rank, source, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(r.year, cat, day, x.name, x.position, x.shoots, x.heightIn, x.weightLb, x.birthDate, x.country, x.club, x.league, x.midterm, x.final, 'NHL Central Scouting', r.retrievedAt)
-      }
+      return got
+    }
+    ranked = await fetchYear(year)
+    if (!ranked) {
+      const latest = await this.nhl.draftRankingsLatest().catch(() => null)
+      if (latest && latest !== year) ranked = await fetchYear(latest)
     }
     // Past drafts (cached a month): the historical record for draft comparisons.
     const first = this.now().getUTCFullYear() - (this.kv('draftHistoryLoaded') ? 1 : 12)
@@ -377,7 +387,7 @@ export class HockeyService {
     await step('moneypuck', DAY, () => this.syncMoneyPuck())
     await step('news', 12 * 3600_000, () => this.researchNews())
     try {
-      out.push(await this.refreshProfiles(o.profiles ?? 40))
+      out.push(await this.refreshProfiles(o.profiles ?? 120))
     } catch (e) {
       out.push(`profiles failed: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -527,7 +537,9 @@ export class HockeyService {
     ranked.forEach((x, i) => ((x as { jarvisRank?: number }).jarvisRank = i + 1))
     const total = ranked.length
     let out = ranked as (typeof ranked[number] & { jarvisRank?: number; flag?: string })[]
-    for (const x of out) {
+    // Flags compare JARVIS's rank with draft position, which only means something once most prospects are profiled.
+    const coverage = rows.length ? total / rows.length : 0
+    for (const x of coverage >= 0.6 ? out : []) {
       const pick = x.draftOverall ?? null
       if (pick && x.jarvisRank) {
         const expected = Math.round((pick / 224) * total)
@@ -542,12 +554,13 @@ export class HockeyService {
     if (o.team) out = out.filter((x) => x.org === o.team)
     if (o.flag === 'breakout') out = out.filter((x) => x.breakout)
     else if (o.flag) out = out.filter((x) => x.flag === o.flag)
-    return { rows: out.slice(0, o.limit ?? 200), total, unranked: scored.length - ranked.length, method: 'JARVIS projection (not a scouting opinion): NHL-equivalent points per 82 games from the latest 15+ game season, using approximate league equivalency factors, adjusted for age. Underrated = JARVIS ranks them well ahead of where they were drafted (after round 2); overrated = a first-rounder ranked far behind; sleeper = late or undrafted but in JARVIS’s top 15%. Statistical only: skating, hockey sense and defence are not measured.' }
+    return { rows: out.slice(0, o.limit ?? 200), total, unranked: scored.length - ranked.length, flagsReady: coverage >= 0.6, coverage, method: 'JARVIS projection (not a scouting opinion): NHL-equivalent points per 82 games from the latest 15+ game season, using approximate league equivalency factors, adjusted for age. Underrated = JARVIS ranks them well ahead of where they were drafted (after round 2); overrated = a first-rounder ranked far behind; sleeper = late or undrafted but in JARVIS’s top 15%. Statistical only: skating, hockey sense and defence are not measured.' }
   }
 
   /** The next draft: Central Scouting lists (external opinion), eligibility, and a labelled JARVIS mock draft. */
   draft(year?: number) {
-    const y = year ?? (this.d.db.prepare('SELECT max(draft_year) AS y FROM hk_draft_rankings').get() as { y: number | null }).y ?? nextDraftYear(this.now())
+    const upcoming = nextDraftYear(this.now())
+    const y = year ?? (this.d.db.prepare('SELECT max(draft_year) AS y FROM hk_draft_rankings').get() as { y: number | null }).y ?? upcoming
     const day = (this.d.db.prepare('SELECT max(day) AS d FROM hk_draft_rankings WHERE draft_year = ?').get(y) as { d: string | null }).d
     const rows = day ? (this.d.db.prepare('SELECT * FROM hk_draft_rankings WHERE draft_year = ? AND day = ? ORDER BY category, coalesce(final_rank, midterm_rank)').all(y, day) as Row[]) : []
     const lists: Record<string, Row[]> = {}
@@ -562,9 +575,11 @@ export class HockeyService {
       if (na[i]) pool.push(na[i])
       if (i % 2 === 1 && intl[Math.floor(i / 2)]) pool.push(intl[Math.floor(i / 2)])
     }
-    const mock = order.slice(0, 32).map((team, i) => ({ pick: i + 1, team, prospect: pool[i] ?? null }))
+    // A mock draft only for the upcoming draft (never for one that has already happened).
+    const mock = y === upcoming && pool.length ? order.slice(0, 32).map((team, i) => ({ pick: i + 1, team, prospect: pool[i] ?? null })) : []
+    const notice = y < upcoming ? `NHL Central Scouting has not published rankings for the ${upcoming} draft yet. Showing its latest lists (${y} draft, which has taken place — results under Past drafts). JARVIS checks daily.` : !rows.length ? `No Central Scouting rankings stored for the ${y} draft yet.` : null
     const history = this.d.db.prepare('SELECT year, count(*) AS picks, sum(player_id IS NOT NULL) AS withIds FROM hk_draft_picks GROUP BY year ORDER BY year DESC').all() as Row[]
-    return { year: y, day, lists, mock, history, method: 'Rankings: NHL Central Scouting (external opinion), as published on the date shown. Mock draft: JARVIS projection — teams in reverse order of today’s standings (the lottery is not simulated), taking the best-ranked available prospect, alternating the North American and International lists 2:1. Not a prediction of what teams will do.' }
+    return { year: y, upcoming, notice, day, lists, mock, history, method: 'Rankings: NHL Central Scouting (external opinion), as published on the date shown. Mock draft: JARVIS projection — teams in reverse order of today’s standings (the lottery is not simulated), taking the best-ranked available prospect, alternating the North American and International lists 2:1. Not a prediction of what teams will do.' }
   }
 
   draftClass(year: number) {

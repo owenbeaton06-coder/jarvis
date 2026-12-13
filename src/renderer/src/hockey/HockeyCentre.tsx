@@ -1025,10 +1025,15 @@ function Prospects({ openPlayer }: { openPlayer: (id: number) => void }) {
         ))}
         {p.data && (
           <span className="ml-auto text-faint">
-            {p.data.rows.length} shown · {p.data.total} ranked · {p.data.unranked} without a usable season
+            {p.data.rows.length} shown · {p.data.total} ranked · {p.data.unranked} not yet profiled or without a usable season
           </span>
         )}
       </div>
+      {p.data && !p.data.flagsReady && (
+        <p className="rounded-sm border border-amber/30 bg-amber/5 px-3 py-2 text-[12px] text-amber" data-testid="hockey-flags-pending">
+          Underrated / overrated / sleeper flags appear once most prospects are profiled ({Math.round(p.data.coverage * 100)}% so far — the research job loads 120 profiles per run). Rankings below cover profiled prospects only.
+        </p>
+      )}
       {p.data && (
         <Panel title="JARVIS prospect ranking" right={<Label kind="jarvis" />}>
           <p className="mb-2 text-[10.5px] text-faint">{p.data.method}</p>
@@ -1075,7 +1080,7 @@ function Prospects({ openPlayer }: { openPlayer: (id: number) => void }) {
               </tbody>
             </table>
           ) : (
-            <Empty>No prospects match. Prospect profiles load gradually with the research job (40 per run).</Empty>
+            <Empty>No prospects match. Prospect profiles load gradually with the research job (120 per run).</Empty>
           )}
         </Panel>
       )}
@@ -1094,14 +1099,21 @@ function Draft({ openPlayer }: { openPlayer: (id: number) => void }) {
   return (
     <div className="space-y-3" data-testid="hockey-draft">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="font-display text-[13px] tracking-[0.2em] text-ink uppercase">{d.data.year} NHL Draft</div>
+        <div className="font-display text-[13px] tracking-[0.2em] text-ink uppercase">{d.data.upcoming} NHL Draft</div>
         {(['rankings', 'mock', 'history'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`rounded-sm px-2 py-0.5 text-[11.5px] capitalize ${tab === t ? 'bg-[#8fd3ff]/12 text-[#bfe6ff]' : 'text-muted hover:text-ink'}`}>
             {t === 'mock' ? 'Mock draft' : t === 'history' ? 'Past drafts' : 'Central Scouting'}
           </button>
         ))}
-        <span className="ml-auto text-[11px] text-faint">Rankings as of {d.data.day ?? '—'}</span>
+        <span className="ml-auto text-[11px] text-faint">
+          {d.data.year !== d.data.upcoming ? `Lists shown: ${d.data.year} draft · ` : ''}Rankings as of {d.data.day ?? '—'}
+        </span>
       </div>
+      {d.data.notice && (
+        <p className="rounded-sm border border-amber/30 bg-amber/5 px-3 py-2 text-[12px] text-amber" data-testid="hockey-draft-notice">
+          {d.data.notice}
+        </p>
+      )}
       {tab === 'rankings' && (
         <Panel title="NHL Central Scouting rankings" right={<Label kind="external" />}>
           <div className="mb-2 flex flex-wrap gap-1">
@@ -1162,6 +1174,7 @@ function Draft({ openPlayer }: { openPlayer: (id: number) => void }) {
       {tab === 'mock' && (
         <Panel title="JARVIS mock draft — first round" right={<Label kind="jarvis" />}>
           <p className="mb-2 text-[10.5px] text-faint">{d.data.method}</p>
+          {!(d.data.mock as R[]).length && <Empty>No mock draft until Central Scouting publishes rankings for the {d.data.upcoming} draft.</Empty>}
           <div className="grid gap-x-6 md:grid-cols-2">
             {(d.data.mock as R[]).map((m) => (
               <div key={m.pick} className="flex items-center gap-2 border-t border-white/5 py-1 text-[12px]">
@@ -1946,7 +1959,7 @@ function Research({ openPlayer }: { openPlayer: (id: number) => void }) {
       >
         <p className="text-[12px] text-muted">
           Runs every 3 hours on this Mac: standings and season stats, rosters (detecting moves), organisation prospects (weekly), draft rankings (daily snapshots), MoneyPuck advanced stats, cited news (with a web-search
-          key) and 40 player profiles per run. Database updates are automatic; it never publishes, buys or contacts anyone.
+          key) and 120 player profiles per run. Database updates are automatic; it never publishes, buys or contacts anyone.
         </p>
         <div className="mt-2 text-[11.5px]">
           Last run {when(d.lastCycle?.at)}: <span className="text-muted">{(d.lastCycle?.summary ?? []).join(' · ') || '—'}</span>
@@ -1972,7 +1985,7 @@ function Research({ openPlayer }: { openPlayer: (id: number) => void }) {
                 <Td className="text-muted">{s.access}</Td>
                 <Td className={s.status === 'ok' ? 'text-[#4dffb8]' : s.status === 'error' ? 'text-crimson' : 'text-faint'}>
                   {s.status}
-                  {s.lastError ? ` — ${s.lastError}` : ''}
+                  {s.status === 'error' && s.lastError ? ` — ${s.lastError}` : ''}
                 </Td>
                 <Td right>{s.calls}</Td>
               </tr>

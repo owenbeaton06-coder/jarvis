@@ -111,7 +111,7 @@ describe('hockey — teams and trades', () => {
 })
 
 // ---------------------------------------------------------------- service, end to end on fixtures
-function harness(o: { landings?: Record<number, unknown>; roster?: (t: string) => unknown; failMoneyPuck?: boolean } = {}) {
+function harness(o: { landings?: Record<number, unknown>; roster?: (t: string) => unknown; failMoneyPuck?: boolean; skaters?: number; rankingsYear?: number } = {}) {
   const repos = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-hockey-')), 'db.sqlite'))
   const db = repos.db.$raw
   const calls: string[] = []
@@ -124,7 +124,7 @@ function harness(o: { landings?: Record<number, unknown>; roster?: (t: string) =
     const kind = u.hostname === 'api-web.nhle.com' ? 'web' : u.hostname === 'api.nhle.com' ? 'stats' : 'moneypuck'
     if (kind === 'moneypuck' && o.failMoneyPuck) return new Response('down', { status: 503 })
     const path = kind === 'web' ? u.pathname.replace(/^\/v1\//, '') + u.search : kind === 'stats' ? u.pathname.replace(/^\/stats\/rest\/en\//, '') + u.search : u.pathname.replace(/^\/moneypuck\/playerData\/seasonSummary\//, '')
-    const f = hockeyFixture(kind, decodeURIComponent(path).replace(/\?.*$/, ''), { landings: o.landings, roster: o.roster })
+    const f = hockeyFixture(kind, decodeURIComponent(path), { landings: o.landings, roster: o.roster, skaters: o.skaters, rankingsYear: o.rankingsYear })
     return f ? new Response(f.body, { status: 200, headers: { 'content-type': f.type } }) : new Response('not found', { status: 404 })
   }
   const hk = new HockeyService({ db, fetch: fetch as never, now: () => clock, minGapMs: 0, notify: (t, b) => notes.push(`${t}: ${b}`), changed: () => changed++ })
@@ -262,6 +262,16 @@ describe('hockey — service', () => {
     expect(h.hk.prospects({ flag: 'breakout' }).rows.map((r) => r.name)).toEqual(['Gavin Pelletier'])
   })
 
+  it('withholds prospect flags until most prospects are profiled', async () => {
+    const h = harness()
+    await h.hk.cycle({ force: true, profiles: 0 })
+    await h.hk.player(8490001) // one of three prospects profiled
+    const p = h.hk.prospects()
+    expect(p).toMatchObject({ total: 1, flagsReady: false })
+    expect(p.rows.every((r) => !r.flag)).toBe(true)
+    expect(p.rows[0].breakout).toBe(true) // a statistical fact about the player, shown regardless
+  })
+
   it('builds the draft centre: Central Scouting lists, a labelled mock, and past classes matched to players', async () => {
     const h = harness()
     await h.hk.cycle({ force: true, profiles: 10 })
@@ -275,6 +285,24 @@ describe('hockey — service', () => {
     const cls = h.hk.draftClass(2017)
     expect(cls.picks[0]).toMatchObject({ name: 'Aleksi Korhonen', player_id: 8470001, nhlGp: 182, nhlPts: 169 })
     expect(h.hk.search('Korhonen').picks[0]).toMatchObject({ playerId: 8470001 })
+  })
+
+  it('pages the stats API (100 rows per request) until every skater is loaded', async () => {
+    const h = harness({ skaters: 257 })
+    const out = await h.hk.cycle({ force: true, profiles: 0 })
+    expect(out).toMatch(/season stats \(257 skaters/)
+    expect(h.calls.filter((u) => u.includes('skater/summary')).map((u) => new URL(u).searchParams.get('start'))).toEqual(['0', '100', '200'])
+    expect((h.db.prepare("SELECT count(*) AS n FROM hk_player_seasons WHERE seq = -1 AND league = 'NHL'").get() as { n: number }).n).toBe(258) // + the goalie
+  })
+
+  it('falls back to Central Scouting’s latest lists, says so, and makes no mock for a past draft', async () => {
+    const h = harness({ rankingsYear: 2026 })
+    const out = await h.hk.cycle({ force: true, profiles: 0 })
+    expect(out).toMatch(/draft \(3 ranked for 2026 — Central Scouting has not published 2027 rankings yet/)
+    const d = h.hk.draft()
+    expect(d).toMatchObject({ year: 2026, upcoming: 2027, mock: [] })
+    expect(d.notice).toMatch(/not published rankings for the 2027 draft yet.*2026 draft, which has taken place/)
+    expect(Object.keys(d.lists)).toContain('north-american-skater')
   })
 
   it('serves standings, teams with weaknesses, analytics leaders and comparisons', async () => {

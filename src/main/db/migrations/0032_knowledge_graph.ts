@@ -72,6 +72,7 @@ CREATE TABLE kg_history (
 CREATE INDEX kg_history_entity ON kg_history(entity, entity_id);
 CREATE INDEX kg_history_at ON kg_history(at);
 CREATE TRIGGER kg_history_append_only_u BEFORE UPDATE ON kg_history BEGIN SELECT RAISE(ABORT, 'knowledge history is append-only'); END;
+CREATE TRIGGER kg_history_append_only_d BEFORE DELETE ON kg_history BEGIN SELECT RAISE(ABORT, 'knowledge history is append-only'); END;
 CREATE TABLE kg_ingest (
   source_type TEXT NOT NULL,
   source_id TEXT NOT NULL,

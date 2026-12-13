@@ -69,7 +69,7 @@ export function validateExtraction(raw: string, texts: Map<number, string>): Ext
 
 /** Items still to extract (new or changed text), most important first. */
 export function pendingExtraction(s: KnowledgeStore, limit: number): { id: number; text: string; hash: string; access: string }[] {
-  const rows = s.db.prepare(`SELECT id, type, name, description, access FROM kg_nodes WHERE valid_to IS NULL AND type IN (${EXTRACTABLE.map(() => '?').join(',')}) AND access IN ('normal','personal') AND source_type != 'entity' ORDER BY importance DESC, updated_at DESC`).all(...EXTRACTABLE) as { id: number; type: string; name: string; description: string; access: string }[]
+  const rows = s.db.prepare(`SELECT id, type, name, description, access FROM kg_nodes WHERE valid_to IS NULL AND type IN (${EXTRACTABLE.map(() => '?').join(',')}) AND access IN ('normal','personal') AND source_type NOT IN ('entity', 'science') ORDER BY importance DESC, updated_at DESC`).all(...EXTRACTABLE) as { id: number; type: string; name: string; description: string; access: string }[]
   const out: { id: number; text: string; hash: string; access: string }[] = []
   for (const r of rows) {
     const text = `${r.name}\n${r.description}`.slice(0, 2400)

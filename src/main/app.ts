@@ -7,6 +7,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { UserPaths } from './security/userPaths'
 import { createIntelligenceModule } from './modules/intelligence'
 import { createSiiModule, type SiiModule } from './sii/module'
+import { createKnowledgeModule, type KnowledgeModule } from './knowledge/module'
 import { VideoService } from './video/service'
 import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
@@ -215,6 +216,7 @@ export class JarvisApp {
   private intelligence!: import('./modules/intelligence').IntelligenceModule
   /** Self-Improvement Intelligence (JARVIS Evolution + Human Development). */
   sii!: SiiModule
+  knowledge!: KnowledgeModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -621,6 +623,9 @@ export class JarvisApp {
         get sii() {
           return app.sii
         },
+        get knowledge() {
+          return app.knowledge
+        },
         get video() {
           return app.video
         },
@@ -702,6 +707,7 @@ export class JarvisApp {
       report: (o) => (o.ok ? this.providers.reportSuccess(o.latencyMs) : this.providers.failed(o.error)),
       log: this.log,
       memory: this.memory,
+      knowledge: (text) => this.knowledge?.kg.promptLines(text, 'brain') ?? Promise.resolve([]),
       alwaysGroups: () => [...(this.visionSession.active || this.settings.awareness.mode === 'screen' ? (['vision'] as const) : []), ...(this.visual.session ? (['visual'] as const) : [])],
       // What JARVIS can see of your context right now: the active app (if allowed) and the open lesson.
       desktop: () => [this.awareness.context(), this.visual.context(), this.toolsStudio?.contextLine() ?? null].filter(Boolean).join('\n') || null,
@@ -1029,6 +1035,21 @@ export class JarvisApp {
       locked: () => this.locked
     })
     this.register(this.sii)
+    // ---------------- Knowledge Graph 2.0 (module) ----------------
+    this.knowledge = createKnowledgeModule({
+      db: this.repos.db.$raw,
+      jobs: this.jobs,
+      emit,
+      log: this.log,
+      embedder: () => this.memory.embeddingModel(),
+      complete: (p) => this.provider().complete(p),
+      aiReady: () => this.providers.canSend().ok,
+      notion: () => {
+        const c = this.plugins?.notion()
+        return c ? { createPage: (parent, title, content) => c.createPage(parent, title, content), append: (id, content) => c.append(id, content) } : null
+      }
+    })
+    this.register(this.knowledge)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3170,6 +3191,7 @@ export class JarvisApp {
       },
       'video.downloader': () => ({ installed: this.ytdlp.installed() }),
       ...(this.sii.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sii.${string}` | `hd.${string}`>>),
+      ...(this.knowledge.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `kg.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

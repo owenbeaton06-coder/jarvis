@@ -28,6 +28,8 @@ const ACTOR = 'ingest'
 export class SourceWriter {
   private edges = new Set<number>()
   private nodes = new Set<number>()
+  /** A referenced record was not in the graph yet (it may come later in the same pass). */
+  missing = false
   constructor(
     readonly s: KnowledgeStore,
     readonly type: string,
@@ -64,6 +66,7 @@ export class SourceWriter {
 
   ref(key: string): number | null {
     const n = this.s.byKey(key)
+    if (!n) this.missing = true
     return n && !n.meta.mergedInto ? n.id : (n?.meta.mergedInto as number | undefined) ?? null
   }
 
@@ -212,7 +215,7 @@ export const ADAPTERS: Adapter[] = [
   },
   {
     type: 'video',
-    rows: (db) => all(db, 'videos', "SELECT id, title, url, channel, subject, summary, topics, note_id, published_at, created_at FROM videos WHERE status = 'done'").map((r) => ({ id: S(r.id), row: r })),
+    rows: (db) => all(db, 'videos', "SELECT id, title, url, channel, subject, summary, topics, note_id, published_at, created_at FROM videos WHERE status = 'ready'").map((r) => ({ id: S(r.id), row: r })),
     apply: (w, r) => {
       const id = w.self({ type: 'video', name: S(r.title), description: S(r.summary), meta: { url: r.url, subject: r.subject, channel: r.channel, videoId: Number(r.id) }, trust: 'inferred', confidence: 0.85, importance: 0.55, validFrom: S(r.created_at) })
       if (r.channel) w.edge(id, w.entity('organization', S(r.channel), { trust: 'verified', description: 'Video channel', matchTypes: ['organization', 'person'] }), 'created_by', `Published by ${S(r.channel)}`)
@@ -223,10 +226,12 @@ export const ADAPTERS: Adapter[] = [
   {
     type: 'fin_account',
     access: 'finance',
-    rows: (db) => all(db, 'fin_accounts', 'SELECT a.id, a.name, a.kind, a.currency, a.source, a.liability, a.archived, a.created_at, i.name AS institution FROM fin_accounts a LEFT JOIN fin_institutions i ON i.id = a.institution_id').map((r) => ({ id: S(r.id), row: r })),
+    rows: (db) => all(db, 'fin_accounts', 'SELECT a.id, a.name, a.kind, a.currency, a.source, a.liability, a.archived, a.created_at, i.name AS institution, (SELECT count(*) FROM fin_accounts b WHERE b.name = a.name) AS same FROM fin_accounts a LEFT JOIN fin_institutions i ON i.id = a.institution_id').map((r) => ({ id: S(r.id), row: r })),
     apply: (w, r) => {
       // Balances stay in Finance; the graph only knows the account exists and where it is held.
-      const id = w.self({ type: 'financial', name: S(r.name), description: `${S(r.kind)} account (${S(r.currency)})${r.liability ? ' — liability' : ''}`, meta: { kind: r.kind }, trust: r.source === 'manual' ? 'user' : 'verified', importance: 0.5, validFrom: S(r.created_at), validTo: r.archived ? S(r.created_at) : null })
+      // Several accounts can share a name; the institution (or the account number in Finance) tells them apart.
+      const label = Number(r.same) > 1 ? `${S(r.name)} (${r.institution ? S(r.institution) : `account #${S(r.id)}`})` : S(r.name)
+      const id = w.self({ type: 'financial', name: label, aliases: [S(r.name)], description: `${S(r.kind)} account (${S(r.currency)})${r.liability ? ' — liability' : ''}`, meta: { kind: r.kind }, trust: r.source === 'manual' ? 'user' : 'verified', importance: 0.5, validFrom: S(r.created_at), validTo: r.archived ? S(r.created_at) : null })
       if (r.institution) w.edge(id, w.entity('organization', S(r.institution), { trust: 'user', access: 'finance' }), 'belongs_to', `Held at ${S(r.institution)}`)
     }
   },
@@ -324,24 +329,31 @@ export function ingestAll(s: KnowledgeStore, only?: string[]): IngestResult {
       continue
     }
     const present = new Set<string>()
-    for (const { id, row } of rows) {
-      present.add(id)
-      out.sources++
+    const retry: { id: string; row: Record<string, unknown> }[] = []
+    const run = (id: string, row: Record<string, unknown>, last: boolean): void => {
       const h = hashOf(row)
-      if (s.ingested(a.type, id, 'structure') === h) continue
       try {
         s.db.transaction(() => {
           const w = new SourceWriter(s, a.type, id, a.access ?? 'normal')
           a.apply(w, row)
           w.finish()
           s.markIngested(a.type, id, 'structure', h)
+          if (w.missing && !last) retry.push({ id, row })
         })()
-        out.changed++
       } catch (e) {
         out.errors.push(`${a.type} ${id}: ${(e as Error).message}`)
         s.markIngested(a.type, id, 'structure', 'error', (e as Error).message.slice(0, 300))
       }
     }
+    for (const { id, row } of rows) {
+      present.add(id)
+      out.sources++
+      if (s.ingested(a.type, id, 'structure') === hashOf(row)) continue
+      run(id, row, false)
+      out.changed++
+    }
+    // Rows that referenced a record of the same kind not yet ingested (e.g. a newer memory) get a second go.
+    for (const { id, row } of retry) run(id, row, true)
     // Sources that no longer exist (deleted, or no longer active): their nodes expire, nothing is deleted.
     const known = s.db.prepare("SELECT source_id FROM kg_ingest WHERE source_type = ? AND stage = 'structure' AND hash != 'gone'").all(a.type) as { source_id: string }[]
     for (const { source_id } of known) {

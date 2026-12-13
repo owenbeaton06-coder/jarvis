@@ -58,6 +58,16 @@ const ACTIVE_STATES: AgentState[] = ['thinking', 'researching', 'executing', 'co
 const clip = (s: string | null | undefined, n: number) => (!s ? '' : s.length > n ? `${s.slice(0, n)}…` : s)
 const DAY = 86400_000
 
+/** What JARVIS established about a dependency, in words the synthesis must repeat faithfully. */
+function verificationFacts(x: WfTask): string {
+  const v = x.verification
+  const urls = x.evidence.filter((e) => e.type === 'url').map((e) => e.ref)
+  const read = v?.checks.filter((c) => c.name.startsWith('Source ') && c.passed).length ?? 0
+  const status = !v ? 'Not checked.' : v.passed === true ? `Verified by JARVIS: ${read ? `${read} cited source(s) were retrieved and read by the agent during its task` : 'its machine-checkable evidence passed'}.` : v.passed === false ? 'JARVIS’s evidence checks FAILED for this result.' : 'Not machine-verifiable (no checkable evidence); treat as the agent’s unverified claims.'
+  const review = x.review ? ` Peer review: ${x.review.verdict === 'accept' ? 'accepted' : 'revision requested'} (${x.review.score}/5)${x.review.issues.length ? `; open issues: ${x.review.issues.slice(0, 4).join(' | ')}` : ''}.` : ''
+  return `${status}${review}${urls.length ? ` Sources: ${urls.slice(0, 8).join('; ')}` : ''}`
+}
+
 /** JARVIS itself, when it performs a task (the final synthesis). Not stored as an agent. */
 function jarvisAgent(): Agent {
   const at = new Date(0).toISOString()
@@ -528,7 +538,7 @@ export class WorkforceService {
       `# Your task (${t.key}): ${t.title}\n${t.objective}${t.deliverable ? `\nDeliverable: ${t.deliverable}` : ''}`,
       t.feedback ? `# Revision requested\n${t.feedback}\n\nYour previous result:\n${clip(t.result, 4000)}\n\nRevise this result to address the feedback. Reuse your previous evidence; search again only if the feedback needs new sources.` : '',
       decided.length ? `# Decisions on actions you requested\n${decided.map((a) => `- ${a.action}: ${a.status}${a.outcome ? ` — ${clip(a.outcome, 600)}` : ''}`).join('\n')}${t.result && !t.feedback ? `\n\nYour work so far:\n${clip(t.result, 3000)}` : ''}` : '',
-      deps.length ? `# Results you depend on\n${deps.map((x) => `## ${x.title} — ${this.store.nameOf(x.agentId)}${x.verification ? ` (verification: ${x.verification.passed === null ? 'not machine-checkable' : x.verification.passed ? 'passed' : 'failed'})` : ''}\n${x.summary ?? ''}\n${clip(x.result, t.kind === 'synthesis' ? 5000 : 2500)}${x.evidence.length ? `\nEvidence: ${x.evidence.slice(0, 8).map((e) => e.ref).join('; ')}` : ''}`).join('\n\n')}` : '',
+      deps.length ? `# Results you depend on\n${deps.map((x) => `## ${x.title} — ${this.store.nameOf(x.agentId)}\n${verificationFacts(x)}\n${x.summary ?? ''}\n${clip(x.result, t.kind === 'synthesis' ? 5000 : 2500)}${x.evidence.length ? `\nEvidence: ${x.evidence.slice(0, 8).map((e) => e.ref).join('; ')}` : ''}`).join('\n\n')}` : '',
       board.length ? `# Mission board (shared by other agents)\n${board.map((x) => `- [${x.type}] ${this.store.nameOf(x.sender)}: ${x.subject} — ${clip(x.body, 400)}`).join('\n')}` : '',
       memory.length ? `# What you and your colleagues learned before\n${memory.map((x) => `- [${x.scope}${x.verified ? ', verified' : ''}] ${clip(x.content, 300)}`).join('\n')}` : '',
       kg,
@@ -536,7 +546,7 @@ export class WorkforceService {
     ]
       .filter(Boolean)
       .join('\n\n')
-    const system = `${agent.instructions}\n\n${RULES}${t.kind === 'synthesis' ? '\n\nYou are writing the final mission deliverable. Use only the task results above. Record any decision about conflicting findings in your result under a "Decisions" heading.' : ''}`
+    const system = `${agent.instructions}\n\n${RULES}${t.kind === 'synthesis' ? '\n\nYou are writing the final mission deliverable from the task results above. Each result says what JARVIS verified about it: report that status exactly as stated (e.g. "sources read and checked by JARVIS"). Do not call verified results unverified, do not say sources were not fetched, and do not ask to fetch or re-check sources — that work is done. Keep the sources the agents cited. Record any decision about conflicting findings under a "Decisions" heading, and list only real pending approvals, if any.' : ''}`
     const tier = tierFor(t.kind, agent.modelTier)
     const loop = await runAgentLoop({
       system,
@@ -572,7 +582,7 @@ export class WorkforceService {
     const toolsOk = new Set(loop.toolCalls.filter((c) => c.status === 'ok').map((c) => c.name))
     const verification = verifySubmission(t.kind, sub.evidence, sub.result, { db: this.d.db, urlsSeen: loop.urlsSeen, toolsOk, now: this.iso() })
     let review: Review | null = null
-    if (t.kind !== 'synthesis' && (s.peerReview === 'always' || (s.peerReview === 'important' && (t.important || m.priority <= 2)))) review = await this.peerReview(t, m, agent, sub, verification, signal)
+    if (t.kind !== 'synthesis' && (s.peerReview === 'always' || (s.peerReview === 'important' && (t.important || m.priority <= 2)))) review = await this.peerReview(t, m, agent, sub, verification, signal, loop.material)
     return this.conclude(t.id, m, agent, sub, verification, review)
   }
 
@@ -587,15 +597,15 @@ export class WorkforceService {
     return pick(special) ?? pick(dept?.directorId) ?? pick('quality-assurance') ?? jarvisAgent()
   }
 
-  private async peerReview(t: WfTask, m: Mission, author: Agent, sub: Submission, verification: Verification, signal: AbortSignal): Promise<Review | null> {
+  private async peerReview(t: WfTask, m: Mission, author: Agent, sub: Submission, verification: Verification, signal: AbortSignal, material: { tool: string; text: string }[] = []): Promise<Review | null> {
     const reviewer = this.reviewerFor(t, author)
     this.setAgent(reviewer.id, 'reviewing', t.title, t.id)
     if (reviewer.id === JARVIS) this.jarvisState = { state: 'reviewing', detail: t.title }
     try {
-      const text = await this.jsonCall({ purpose: 'review', tier: tierFor('review', reviewer.modelTier), missionId: m.id, agentId: reviewer.id, taskId: t.id, system: `${reviewer.instructions}\n\nYou are reviewing another agent's work for JARVIS. You cannot browse or check sources yourself, so never dispute a factual claim from your own memory: models misremember. Ask for a revision only when the result misses part of the objective, contradicts its own cited evidence, makes claims with no evidence at all, contains arithmetic or logic errors, or the automatic checks failed. Be specific and fair. Reply with JSON only.`, prompt: reviewPrompt({ title: t.title, objective: t.objective, deliverable: t.deliverable, result: sub.result, evidence: sub.evidence, verification }), signal })
-      const p = z.object({ verdict: z.enum(['accept', 'revise']), score: z.number().min(1).max(5), issues: z.array(z.string().max(500)).max(10).default([]) }).safeParse(parseJsonObject(text))
+      const text = await this.jsonCall({ purpose: 'review', tier: tierFor('review', reviewer.modelTier), missionId: m.id, agentId: reviewer.id, taskId: t.id, system: `${reviewer.instructions}\n\nYou are reviewing another agent's work for JARVIS. You cannot browse or check sources yourself, so never dispute a factual claim from your own memory: models misremember. Ask for a revision only when the result misses part of the objective, contradicts its own cited evidence, makes claims with no evidence at all, contains arithmetic or logic errors, or the automatic checks failed. Be specific and fair. Reply with JSON only.`, prompt: reviewPrompt({ title: t.title, objective: t.objective, deliverable: t.deliverable, result: sub.result, evidence: sub.evidence, verification, material }), signal })
+      const p = z.object({ verdict: z.enum(['accept', 'revise']), score: z.number().min(1).max(5), issues: z.array(z.string().max(500)).max(10).default([]), unsupported: z.array(z.string().max(300)).max(10).default([]) }).safeParse(parseJsonObject(text))
       if (!p.success) return null
-      const review: Review = { reviewer: reviewer.id, verdict: p.data.verdict, score: Math.round(p.data.score), issues: p.data.issues, at: this.iso() }
+      const review: Review = { reviewer: reviewer.id, verdict: p.data.verdict, score: Math.round(p.data.score), issues: [...p.data.issues, ...p.data.unsupported.map((c) => `Not found in the sources read: ${c}`)], at: this.iso() }
       this.message(m.id, t.id, reviewer.id, author.id, 'review', `Review of “${t.title}”: ${review.verdict === 'accept' ? 'accepted' : 'revision requested'} (${review.score}/5)`, review.issues.join('\n') || 'No issues.')
       return review
     } catch (e) {

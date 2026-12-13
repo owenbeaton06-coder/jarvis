@@ -24,6 +24,8 @@ interface Script {
   task?: Record<string, { cite?: string; request?: { tool: string; input: unknown }; callDirect?: { tool: string; input: unknown }; delegate?: { agent: string; title: string; objective: string }; slowMs?: number; noUrl?: boolean; noEvidence?: boolean }>
   review?: { verdict: 'accept' | 'revise'; score: number; issues: string[] }
   rateLimitOnce?: boolean
+  /** Every model call's system prompt and first user message (for prompt assertions). */
+  log?: { system: string; prompt: string }[]
 }
 function scripted(s: Script) {
   const stats = { concurrent: 0, maxConcurrent: 0, calls: 0, started: new Map<string, number>(), finished: new Map<string, number>() }
@@ -36,6 +38,7 @@ function scripted(s: Script) {
     complete: async () => '',
     run: async (p: RunParams): Promise<TurnResult> => {
       stats.calls++
+      s.log?.push({ system: p.system, prompt: String((p.messages[0]?.content[0] as { text?: string })?.text ?? '') })
       if (s.rateLimitOnce && !limited) {
         limited = true
         throw new ProviderError('Rate limited', 'rate_limit', true)
@@ -43,7 +46,10 @@ function scripted(s: Script) {
       const text = (t: string): TurnResult => ({ message: { role: 'assistant', content: [{ type: 'text', text: t }] }, stopReason: 'end', model, usage: { input: 100, output: 50 } })
       const tool = (name: string, input: unknown): TurnResult => ({ message: { role: 'assistant', content: [{ type: 'tool_use', id: `u${stats.calls}`, name, input }] }, stopReason: 'tool_use', model, usage: { input: 120, output: 40 } })
       if (p.system === PLAN_SYSTEM) return text(JSON.stringify(s.plan))
-      if (p.system.includes('reviewing another agent')) return text(JSON.stringify(s.review ?? { verdict: 'accept', score: 5, issues: [] }))
+      if (p.system.includes('reviewing another agent')) {
+        s.log?.push({ system: p.system, prompt: String((p.messages[0]?.content[0] as { text?: string })?.text ?? '') })
+        return text(JSON.stringify(s.review ?? { verdict: 'accept', score: 5, issues: [] }))
+      }
       const prompt = (p.messages[0].content[0] as { text: string }).text
       const key = /# Your task \(([^)]+)\)/.exec(prompt)?.[1] ?? '?'
       const b = s.task?.[key] ?? {}
@@ -549,5 +555,27 @@ describe('workforce — provider tool validation (found on the second Groq missi
     const r = await runAgentLoop({ system: 's', prompt: 'p', models: [{ model: 'm', tier: 'deep' }, { model: 'm2', tier: 'standard' }], provider, direct: [], requestable: [], internal: {}, exec: async () => ({ content: '', isError: false, status: 'ok' }), maxSteps: 4, signal: new AbortController().signal, budget: () => null, meter: () => undefined, state: () => undefined })
     expect(r.submission?.result).toMatch(/Corrected/)
     expect(r.toolCalls[0]).toEqual({ name: 'web_request', status: 'denied' })
+  })
+})
+
+describe('workforce — claims checked against what was read; faithful synthesis (third Groq mission)', () => {
+  it('the reviewer gets the text the agent read; unsupported claims become recorded issues; the synthesis is told exactly what was verified', async () => {
+    const log: { system: string; prompt: string }[] = []
+    const plan = { summary: 's', tasks: [{ key: 't1', title: 'Research A', objective: 'Find out about A', kind: 'research', department: 'research', agent: 'web-research', dependsOn: [], important: true }], specialists: [] }
+    const { wf, drain } = setup({ plan, log, review: { verdict: 'accept', score: 3, issues: [], unsupported: ['A uses mcp:// URIs'] } as never })
+    const m = wf.createMission({ objective: 'Research A thoroughly please', origin: 'user' })
+    await drain()
+    const v = wf.missionView(m.id)
+    expect(v.mission.status).toBe('completed')
+    const review = log.find((x) => x.system.includes('reviewing another agent'))!
+    expect(review.prompt).toMatch(/What the agent actually read/)
+    expect(review.prompt).toMatch(/https:\/\/example\.com\/source/) // the web_search result text
+    expect(review.system).toMatch(/never dispute a factual claim from your own memory/)
+    const t1 = v.tasks.find((x) => x.key === 't1')!
+    expect(t1.review!.issues).toContain('Not found in the sources read: A uses mcp:// URIs')
+    const synth = log.find((x) => x.prompt.includes('# Your task (synthesis)'))!
+    expect(synth.prompt).toMatch(/Verified by JARVIS: 1 cited source\(s\) were retrieved and read/)
+    expect(synth.prompt).toMatch(/open issues: Not found in the sources read: A uses mcp:\/\/ URIs/)
+    expect(synth.system).toMatch(/do not say sources were not fetched/)
   })
 })

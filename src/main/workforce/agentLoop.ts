@@ -62,6 +62,8 @@ export interface LoopResult {
   finalText: string
   /** URLs that appeared in tool results during this run (citations are checked against these). */
   urlsSeen: Set<string>
+  /** What the agent actually read (results of its research tools, trimmed): the reviewer checks claims against it. */
+  material: { tool: string; text: string }[]
   toolCalls: { name: string; status: string }[]
   steps: number
   model: string | null
@@ -155,6 +157,7 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
   const messages: NeutralMessage[] = [{ role: 'user', content: [{ type: 'text', text: i.prompt }] }]
   const urlsSeen = new Set<string>()
   const toolCalls: LoopResult['toolCalls'] = []
+  const material: LoopResult['material'] = []
   let submission: Submission | null = null
   let finalText = ''
   let model: string | null = null
@@ -227,6 +230,7 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
         content = clip(r.content, 6000)
         isError = r.isError
         for (const url of r.content.match(URL_RE) ?? []) urlsSeen.add(url.replace(/[.,;:]+$/, ''))
+        if (research.has(u.name) && !r.isError && r.content.trim()) material.push({ tool: u.name, text: r.content.slice(0, 4000) })
         toolCalls.push({ name: u.name, status: r.status })
       } else {
         // Never executed: the central decision is final, whatever the model asks for.
@@ -238,5 +242,5 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
     }
     messages.push({ role: 'user', content: results })
   }
-  return { submission, finalText, urlsSeen, toolCalls, steps, model }
+  return { submission, finalText, urlsSeen, material, toolCalls, steps, model }
 }

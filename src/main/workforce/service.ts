@@ -526,7 +526,7 @@ export class WorkforceService {
     const prompt = [
       `# Mission: ${m.title}\n${clip(m.objective, 3000)}`,
       `# Your task (${t.key}): ${t.title}\n${t.objective}${t.deliverable ? `\nDeliverable: ${t.deliverable}` : ''}`,
-      t.feedback ? `# Revision requested\n${t.feedback}\n\nYour previous result:\n${clip(t.result, 4000)}` : '',
+      t.feedback ? `# Revision requested\n${t.feedback}\n\nYour previous result:\n${clip(t.result, 4000)}\n\nRevise this result to address the feedback. Reuse your previous evidence; search again only if the feedback needs new sources.` : '',
       decided.length ? `# Decisions on actions you requested\n${decided.map((a) => `- ${a.action}: ${a.status}${a.outcome ? ` — ${clip(a.outcome, 600)}` : ''}`).join('\n')}${t.result && !t.feedback ? `\n\nYour work so far:\n${clip(t.result, 3000)}` : ''}` : '',
       deps.length ? `# Results you depend on\n${deps.map((x) => `## ${x.title} — ${this.store.nameOf(x.agentId)}${x.verification ? ` (verification: ${x.verification.passed === null ? 'not machine-checkable' : x.verification.passed ? 'passed' : 'failed'})` : ''}\n${x.summary ?? ''}\n${clip(x.result, t.kind === 'synthesis' ? 5000 : 2500)}${x.evidence.length ? `\nEvidence: ${x.evidence.slice(0, 8).map((e) => e.ref).join('; ')}` : ''}`).join('\n\n')}` : '',
       board.length ? `# Mission board (shared by other agents)\n${board.map((x) => `- [${x.type}] ${this.store.nameOf(x.sender)}: ${x.subject} — ${clip(x.body, 400)}`).join('\n')}` : '',
@@ -547,7 +547,8 @@ export class WorkforceService {
       requestable,
       internal,
       exec: (name, input, sig) => this.d.tools.execute(name, input, sig),
-      maxSteps: s.maxStepsPerTask,
+      // A revision builds on the previous result, so it gets fewer steps than the first attempt.
+      maxSteps: t.feedback ? Math.max(2, Math.ceil(s.maxStepsPerTask / 2)) : s.maxStepsPerTask,
       maxRequestTokens: s.maxRequestTokens,
       signal,
       budget: () => this.budgetIssue(m.id),
@@ -611,7 +612,10 @@ export class WorkforceService {
   private conclude(taskId: string, m: Mission, agent: Agent, sub: Submission, verification: Verification, review: Review | null): RunOutcome {
     const t = this.store.task(taskId)!
     const failedChecks = verification.checks.filter((c) => c.passed === false)
-    const revise = review?.verdict === 'revise' || verification.passed === false
+    // A review asks for a revision only for substantive problems: when the evidence checks passed, a
+    // middling score (3+) is accepted with its issues recorded — presentation nits are not worth a rerun.
+    const substantive = review?.verdict === 'revise' && (verification.passed !== true || review.score <= 2)
+    const revise = substantive || verification.passed === false
     if (revise && t.revisions < 2) {
       const feedback = [...failedChecks.map((c) => `Evidence check failed — ${c.name}: ${c.detail}.`), ...(review?.verdict === 'revise' ? review.issues : [])].join('\n') || 'Improve the result.'
       const by = review?.reviewer ?? JARVIS

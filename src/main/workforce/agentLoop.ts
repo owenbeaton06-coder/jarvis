@@ -8,6 +8,8 @@ import type { Block, LLMProvider, NeutralMessage, ToolSpec } from '../llm/provid
 import { ProviderError, textOf } from '../llm/provider'
 
 export class BudgetExceeded extends Error {}
+/** The request itself is larger than the provider allows (per request or per minute): waiting will not help. */
+export class TooLarge extends Error {}
 export class RateLimited extends Error {
   constructor(
     message: string,
@@ -45,6 +47,8 @@ export interface LoopInput {
   internal: Record<string, InternalTool>
   exec: (name: string, input: unknown, signal: AbortSignal) => Promise<{ content: string; isError: boolean; status: string }>
   maxSteps: number
+  /** Keep each request under about this many tokens (input + reply): older tool results are shortened to fit. */
+  maxRequestTokens?: number
   signal: AbortSignal
   budget: () => string | null
   meter: (u: { model: string; tier: ModelTier; input: number; output: number; reported: boolean; ok: boolean; ms: number; error?: string }) => void
@@ -87,6 +91,30 @@ export const submitSpec: ToolSpec = {
 }
 
 const URL_RE = /https?:\/\/[^\s)\]>"'`]+/g
+/** Reply budget per step (counts toward per-minute token limits on some providers). */
+export const REPLY_TOKENS = 1500
+/** Rough token estimate (≈3.5 characters per token for English and JSON). */
+export function estimateTokens(system: string, messages: NeutralMessage[], tools: ToolSpec[]): number {
+  let chars = system.length + JSON.stringify(tools).length
+  for (const m of messages) for (const b of m.content) chars += b.type === 'text' ? b.text.length : b.type === 'tool_result' ? b.content.length : b.type === 'tool_use' ? JSON.stringify(b.input).length + 40 : 200
+  return Math.ceil(chars / 3.5)
+}
+/**
+ * Shrink older tool results (newest first kept longest) until the request fits. The agent keeps every
+ * step it took; only the bulk of old results is trimmed, with a note saying so. Returns false if it cannot fit.
+ */
+export function compact(system: string, messages: NeutralMessage[], tools: ToolSpec[], limit: number): boolean {
+  const results: Extract<Block, { type: 'tool_result' }>[] = []
+  for (const m of messages) for (const b of m.content) if (b.type === 'tool_result') results.push(b)
+  for (const keep of [2000, 800, 300]) {
+    if (estimateTokens(system, messages, tools) <= limit) return true
+    // Never trim the most recent result below 2000 characters unless nothing else helps.
+    results.slice(0, keep === 300 ? results.length : -1).forEach((b) => {
+      if (b.content.length > keep) b.content = `${b.content.slice(0, keep)}\n…[trimmed to fit the AI provider's request limit]`
+    })
+  }
+  return estimateTokens(system, messages, tools) <= limit
+}
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n…[truncated ${s.length - n} characters]` : s)
 
 /** Call the model, falling back to the next model on errors a different model could avoid. */
@@ -97,7 +125,7 @@ async function callModel(i: LoopInput, messages: NeutralMessage[], tools: ToolSp
     if (why) throw new BudgetExceeded(why)
     const t0 = Date.now()
     try {
-      const r = await i.provider(m.model).run({ system: i.system, messages, tools, signal: i.signal, maxTokens: 3000 })
+      const r = await i.provider(m.model).run({ system: i.system, messages, tools, signal: i.signal, maxTokens: REPLY_TOKENS })
       i.meter({ model: r.model || m.model, tier: m.tier, input: r.usage?.input ?? 0, output: r.usage?.output ?? 0, reported: !!r.usage, ok: true, ms: Date.now() - t0 })
       return { message: r.message, stop: r.stopReason, model: r.model || m.model }
     } catch (e) {
@@ -105,6 +133,8 @@ async function callModel(i: LoopInput, messages: NeutralMessage[], tools: ToolSp
       i.meter({ model: m.model, tier: m.tier, input: 0, output: 0, reported: false, ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) })
       last = e
       if (e instanceof ProviderError) {
+        // "Too large" is about this request's size, not the rate: retrying the same request later cannot work.
+        if (/too large/i.test(e.message)) throw new TooLarge(e.message)
         if (e.kind === 'rate_limit') throw new RateLimited(e.message, new Date(Date.now() + 2 * 60_000))
         // Credentials or configuration: no model of this provider will do better.
         if (e.kind === 'auth' || e.kind === 'config') throw e
@@ -129,8 +159,22 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
     if (i.signal.aborted) throw i.signal.reason ?? new Error('cancelled')
     i.state('thinking', steps ? `Step ${steps + 1}` : 'Reading the task')
     // The last step offers only the submit tool, so a run always ends with a deliverable.
-    const last = steps === i.maxSteps - 1
-    const out = await callModel(i, messages, last ? [submitSpec] : specs)
+    let last = steps === i.maxSteps - 1
+    const limit = (i.maxRequestTokens ?? 6000) - REPLY_TOKENS
+    if (!compact(i.system, messages, last ? [submitSpec] : specs, limit)) last = true
+    let out: Awaited<ReturnType<typeof callModel>>
+    try {
+      out = await callModel(i, messages, last ? [submitSpec] : specs)
+    } catch (e) {
+      if (!(e instanceof TooLarge)) throw e
+      // Shrink hard and finish: only the submit tool, every old result trimmed.
+      compact(i.system, messages, [submitSpec], Math.floor(limit * 0.6))
+      messages.push({ role: 'user', content: [{ type: 'text', text: `The request limit is reached. Call ${SUBMIT} now with your best result from what you have.` }] })
+      last = true
+      out = await callModel(i, messages, [submitSpec]).catch((e2) => {
+        throw e2 instanceof TooLarge ? new Error(`The task does not fit the AI provider's request limit even after trimming (${e2.message}). Use a provider/plan with higher limits or split the task.`) : e2
+      })
+    }
     model = out.model
     messages.push(out.message)
     const uses = out.message.content.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')

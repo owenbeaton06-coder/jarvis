@@ -46,6 +46,9 @@ test('TickR: market search, company view, assessment and watchlist (live Twelve 
   await page.getByRole('button', { name: /Full workspace/ }).click()
   await page.getByRole('tab', { name: 'TickR' }).click()
   await expect(page.getByText(/Twelve Data · \w+ plan/)).toBeVisible()
+  // TickR 2.0 opens on the Market Overview; company research has its own section.
+  await expect(page.getByTestId('tickr-overview')).toBeVisible()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'AI Research' }).click()
   await page.getByLabel('Search stocks').fill('shopify')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(page.getByText('Shopify Inc.').first()).toBeVisible({ timeout: 20000 })
@@ -63,9 +66,9 @@ test('TickR: market search, company view, assessment and watchlist (live Twelve 
   await expect(page.getByText(/not personalised financial advice/).first()).toBeVisible()
   await page.getByRole('button', { name: 'Watch', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Unwatch' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Discover' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Stock Discovery' }).click()
   await expect(page.getByText('Watchlist (1)')).toBeVisible()
-  await page.getByRole('tab', { name: 'Assessments' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Recommendations' }).click()
   await expect(page.getByText(/HOLD \/ REVIEW \(1\)|SELL REVIEW \(1\)|NO SIGNAL \(1\)/)).toBeVisible()
 })
 
@@ -84,7 +87,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
   const byd = ((await call('finance.portfolio')) as { holdings: { symbol: string; value: number }[] }).holdings.find((h) => h.symbol === 'BYD')!
   expect(byd.value).toBe(16_796) // 17 × the user's 9.88, not Boyd Group's price
 
-  await page.getByRole('tab', { name: 'Portfolio' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
   const card = page.getByTestId('listing-issue-BYD')
   await expect(card).toContainText(/BYD on TSX is/)
   await expect(card).toContainText(/not counted in your totals/)
@@ -103,7 +106,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
 })
 
 test('TickR: record a sell through the UI; Investments shows the same positions', async () => {
-  await page.getByRole('tab', { name: 'Portfolio' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
   await expect(page.getByText('Positions', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Record a trade' }).first().click()
   const form = page.locator('div', { hasText: 'Record a trade you made at your broker' }).last()
@@ -138,14 +141,15 @@ test('TickR: import holdings from a broker CSV (preview, then commit)', async ()
 
 test('TickR: alerts are configurable; no news is shown without a source; no console errors', async () => {
   await page.getByRole('tab', { name: 'TickR' }).click()
-  await page.getByRole('tab', { name: 'Alerts' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
+  await page.getByRole('navigation', { name: 'Investments' }).getByRole('button', { name: 'alerts' }).click()
   const box = page.getByLabel('A holding moves more than (in a day)')
   await box.fill('7.5')
   await box.blur()
   await expect.poll(async () => ((await call('tickr.alerts')) as { priceMovePct: number }).priceMovePct).toBe(7.5)
-  await page.getByRole('tab', { name: 'News' }).click()
+  await page.getByRole('navigation', { name: 'Investments' }).getByRole('button', { name: 'news' }).click()
   await expect(page.getByText(/Company news needs a Tavily key/)).toBeVisible()
-  await page.getByRole('tab', { name: 'Data source' }).click()
+  await page.getByRole('button', { name: 'Data source' }).click()
   await expect(page.getByText('Financial statements')).toBeVisible()
   expect(errors).toEqual([])
 })

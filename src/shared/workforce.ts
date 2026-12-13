@@ -265,6 +265,8 @@ export interface WorkforceSettings {
   maxDelegationDepth: number
   maxTemporaryAgents: number
   maxStepsPerTask: number
+  /** Per request (input + reply). Groq's free tier allows 8,000 tokens per minute, so the default stays below it. */
+  maxRequestTokens: number
   defaultMissionTokens: number
   dailyTokens: number
   /** USD per 1M tokens, per model, entered by you (no prices are assumed). */
@@ -286,6 +288,7 @@ export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
   maxDelegationDepth: 2,
   maxTemporaryAgents: 8,
   maxStepsPerTask: 8,
+  maxRequestTokens: 6000,
   defaultMissionTokens: 150_000,
   dailyTokens: 1_500_000,
   prices: {},
@@ -309,6 +312,7 @@ export function clampSettings(s: WorkforceSettings): WorkforceSettings {
     maxDelegationDepth: int(s.maxDelegationDepth, 0, 3, D.maxDelegationDepth),
     maxTemporaryAgents: int(s.maxTemporaryAgents, 0, 20, D.maxTemporaryAgents),
     maxStepsPerTask: int(s.maxStepsPerTask, 2, 16, D.maxStepsPerTask),
+    maxRequestTokens: int(s.maxRequestTokens, 2500, 200_000, D.maxRequestTokens),
     defaultMissionTokens: int(s.defaultMissionTokens, 10_000, 2_000_000, D.defaultMissionTokens),
     dailyTokens: int(s.dailyTokens, 20_000, 20_000_000, D.dailyTokens),
     prices,

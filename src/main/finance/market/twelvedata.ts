@@ -16,7 +16,7 @@ export class MarketError extends Error {
 }
 
 /** Credits each endpoint costs (Twelve Data's documented weights; unknown ones counted conservatively). */
-export const CREDITS: Record<string, number> = { quote: 1, time_series: 1, symbol_search: 1, exchange_rate: 1, api_usage: 1, profile: 10, earnings: 20, statistics: 50, income_statement: 100 }
+export const CREDITS: Record<string, number> = { quote: 1, time_series: 1, symbol_search: 1, exchange_rate: 1, api_usage: 1, profile: 10, earnings: 20, statistics: 50, income_statement: 100, logo: 1 }
 
 const CANADIAN = new Set(['TSX', 'TSXV', 'NEO', 'CSE', 'XTSE', 'XTSX'])
 export const isCanadian = (exchange: string) => CANADIAN.has(exchange.toUpperCase())
@@ -133,6 +133,13 @@ export class TwelveData {
   async search(query: string, signal?: AbortSignal): Promise<SearchHit[]> {
     const r = await this.get<{ data?: Record<string, unknown>[] }>('symbol_search', { symbol: query, outputsize: 20 }, signal)
     return parseSearch(r)
+  }
+
+  /** The company's logo URL (Twelve Data's logo endpoint), or null when it has none. */
+  async logo(symbol: string, exchange: string, signal?: AbortSignal): Promise<string | null> {
+    const r = await this.get<{ url?: string; logo_base?: string }>('logo', { symbol, exchange: exchange || undefined }, signal)
+    const u = str(r.url) ?? str(r.logo_base)
+    return u && /^https:\/\//.test(u) ? u : null
   }
 
   async profile(symbol: string, exchange: string, signal?: AbortSignal): Promise<CompanyProfile> {

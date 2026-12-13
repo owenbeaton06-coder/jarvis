@@ -876,6 +876,7 @@ export function WorkforceSettingsPanel() {
           {num('Delegation depth', 'maxDelegationDepth', '0 = agents cannot delegate.', 0, 3)}
           {num('Temporary specialists', 'maxTemporaryAgents', 'Active at once.', 0, 20)}
           {num('Steps per task', 'maxStepsPerTask', 'Model calls one agent may make per task.', 2, 16)}
+          {num('Tokens per request', 'maxRequestTokens', 'Older tool results are trimmed to stay under it (Groq free tier: keep below 8,000).', 2500, 200000, 500)}
           {num('Mission token budget', 'defaultMissionTokens', 'Default for new missions.', 10000, 2000000, 10000)}
           {num('Daily token budget', 'dailyTokens', 'All workforce activity per day.', 20000, 20000000, 50000)}
           <label className="space-y-0.5">

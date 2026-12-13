@@ -176,6 +176,10 @@ describe('TickR market service (real database)', () => {
     expect(c.fundamentals.available && c.fundamentals.fundamentals.trailingPe).toBe(38.02116)
     expect(c.profile.available && c.profile.profile.sector).toBe('Technology')
     expect(c.income.available && c.income.years.length).toBeGreaterThan(1)
+    // The Paper Trading Lab assesses without saving: nothing appears in your Recommendations.
+    const lab = await r.svc.recommendation('AAPL', 'NASDAQ', { save: false })
+    expect(lab.symbol).toBe('AAPL')
+    expect(r.svc.recommendations()).toEqual([])
     const rec = await r.svc.recommendation('AAPL', 'NASDAQ')
     expect(rec.factors.some((f) => f.group === 'Fundamental')).toBe(true)
     expect(r.svc.recommendations().map((x) => x.symbol)).toEqual(['AAPL'])

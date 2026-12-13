@@ -81,7 +81,13 @@ const USER_PAGE = /\b(safari|my (?:browser|tabs?)|this (?:page|tab|site|website|
 const MONITOR = /\b(monitor|watch|track)\b.{0,40}\b(changes?|updates?|price|prices|drops?)\b/i
 
 /** Groups for this request: always memory, plus what the text, mode and recent tool use suggest. */
+/** Handing the Agent Workforce a mission: the agents do the work, so the turn itself only needs the workforce tools. */
+const MISSION = /\b(agent workforce|workforce mission|mission control|(?:start|give|launch|create|run|set up)\b.{0,40}\b(?:mission|background mission)s?)\b/i
+
 export function routeGroups(text: string, mode: OperatingMode, recent: Iterable<ToolGroup> = [], always: Iterable<ToolGroup> = []): Set<ToolGroup> {
+  // The objective inside a mission request mentions anything (budgets, models, research…); routing on it
+  // would send dozens of unrelated tools and overflow small providers' per-request limits.
+  if (MISSION.test(text)) return new Set<ToolGroup>(['memory', 'workforce', ...always])
   const g = new Set<ToolGroup>(['memory', ...recent, ...always])
   for (const [group, re] of RULES) if (re.test(text)) g.add(group)
   if (mode === 'command') ['desktop', 'files', 'system', 'browser', 'accessibility'].forEach((x) => g.add(x as ToolGroup))

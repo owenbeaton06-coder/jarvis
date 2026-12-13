@@ -528,3 +528,26 @@ describe('workforce — reviews (found on the second Groq mission)', () => {
     expect(b.wf.missionView(m2.id).tasks.find((x) => x.key === 't1')!.revisions).toBeGreaterThan(0)
   })
 })
+
+describe('workforce — provider tool validation (found on the second Groq mission)', () => {
+  it('when the provider rejects a turn for calling an unoffered tool, the agent is told its tools and the step is retried', async () => {
+    const { runAgentLoop } = await import('../../src/main/workforce/agentLoop')
+    let n = 0
+    const provider = (model: string): LLMProvider => ({
+      id: 'fake',
+      model,
+      ping: async () => undefined,
+      listModels: async () => [],
+      complete: async () => '',
+      run: async (p: RunParams): Promise<TurnResult> => {
+        n++
+        if (n === 1) throw new ProviderError("Provider error : Tool call validation failed: attempted to call tool 'web_request' which was not in request.tools", 'bad_request', false)
+        const told = JSON.stringify(p.messages).includes('“web_request” is not one of your tools')
+        return { message: { role: 'assistant', content: [{ type: 'tool_use', id: 'u', name: 'workforce_submit', input: { result: told ? 'Corrected and submitted a proper deliverable here.' : 'not told', summary: 's' } }] }, stopReason: 'tool_use', model }
+      }
+    })
+    const r = await runAgentLoop({ system: 's', prompt: 'p', models: [{ model: 'm', tier: 'deep' }, { model: 'm2', tier: 'standard' }], provider, direct: [], requestable: [], internal: {}, exec: async () => ({ content: '', isError: false, status: 'ok' }), maxSteps: 4, signal: new AbortController().signal, budget: () => null, meter: () => undefined, state: () => undefined })
+    expect(r.submission?.result).toMatch(/Corrected/)
+    expect(r.toolCalls[0]).toEqual({ name: 'web_request', status: 'denied' })
+  })
+})

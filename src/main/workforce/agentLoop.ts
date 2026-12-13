@@ -10,6 +10,8 @@ import { ProviderError, textOf } from '../llm/provider'
 export class BudgetExceeded extends Error {}
 /** The request itself is larger than the provider allows (per request or per minute): waiting will not help. */
 export class TooLarge extends Error {}
+/** The provider refused the turn because the model called a tool it was not offered (Groq validates this server-side). */
+export class ToolRejected extends Error {}
 export class RateLimited extends Error {
   constructor(
     message: string,
@@ -135,6 +137,8 @@ async function callModel(i: LoopInput, messages: NeutralMessage[], tools: ToolSp
       if (e instanceof ProviderError) {
         // "Too large" is about this request's size, not the rate: retrying the same request later cannot work.
         if (/too large/i.test(e.message)) throw new TooLarge(e.message)
+        // Another model would make the same mistake; the loop corrects the agent instead.
+        if (/tool call validation failed|not in request\.tools|tool_use_failed/i.test(e.message)) throw new ToolRejected(e.message)
         if (e.kind === 'rate_limit') throw new RateLimited(e.message, new Date(Date.now() + 2 * 60_000))
         // Credentials or configuration: no model of this provider will do better.
         if (e.kind === 'auth' || e.kind === 'config') throw e
@@ -166,6 +170,13 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
     try {
       out = await callModel(i, messages, last ? [submitSpec] : specs)
     } catch (e) {
+      if (e instanceof ToolRejected) {
+        const offered = (last ? [submitSpec] : specs).map((s) => s.name)
+        const bad = /tool '([^']+)'/.exec(e.message)?.[1]
+        messages.push({ role: 'user', content: [{ type: 'text', text: `${bad ? `“${bad}” is not one of your tools. ` : ''}You can only call: ${offered.join(', ')}.${last ? ` Call ${SUBMIT} now with your result.` : ''}` }] })
+        toolCalls.push({ name: bad ?? 'unknown', status: 'denied' })
+        continue
+      }
       if (!(e instanceof TooLarge)) throw e
       // Shrink hard and finish: only the submit tool, every old result trimmed.
       compact(i.system, messages, [submitSpec], Math.floor(limit * 0.6))

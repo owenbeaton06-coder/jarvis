@@ -512,3 +512,19 @@ describe('workforce — chat routing', () => {
     expect(routeGroups('open mission control', 'standby').has('workforce')).toBe(true)
   })
 })
+
+describe('workforce — reviews (found on the second Groq mission)', () => {
+  const plan = { summary: 's', tasks: [{ key: 't1', title: 'Research A', objective: 'Find out about A', kind: 'research', department: 'research', agent: 'web-research', dependsOn: [] }], specialists: [] }
+  it('a verified result is not sent back for presentation issues (review score 3+), but is for a weak review', async () => {
+    const a = setup({ plan, review: { verdict: 'revise', score: 3, issues: ['Put the URLs inline'] } }, { settings: { peerReview: 'always' } })
+    const m = a.wf.createMission({ objective: 'Research A thoroughly please', origin: 'user' })
+    await a.drain()
+    const t = a.wf.missionView(m.id).tasks.find((x) => x.key === 't1')!
+    expect(t).toMatchObject({ status: 'completed', revisions: 0 })
+    expect(t.review).toMatchObject({ verdict: 'revise', score: 3, issues: ['Put the URLs inline'] })
+    const b = setup({ plan, review: { verdict: 'revise', score: 2, issues: ['Misses half the objective'] } }, { settings: { peerReview: 'always' } })
+    const m2 = b.wf.createMission({ objective: 'Research A thoroughly please', origin: 'user' })
+    await b.drain()
+    expect(b.wf.missionView(m2.id).tasks.find((x) => x.key === 't1')!.revisions).toBeGreaterThan(0)
+  })
+})

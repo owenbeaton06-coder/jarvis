@@ -1,7 +1,7 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay } from 'lucide-react'
+import { ArrowLeft, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
@@ -20,6 +20,7 @@ const ScientificIntelligence = lazy(() => import('../science/ScientificIntellige
 const SoftwareEngineering = lazy(() => import('../engineering/SoftwareEngineering').then((m) => ({ default: m.SoftwareEngineering })))
 const StrategicIntelligence = lazy(() => import('../strategy/StrategicIntelligence').then((m) => ({ default: m.StrategicIntelligence })))
 const VideoLibrary = lazy(() => import('../video/VideoLibrary').then((m) => ({ default: m.VideoLibrary })))
+const KnowledgeUniverse = lazy(() => import('../knowledge/KnowledgeUniverse').then((m) => ({ default: m.KnowledgeUniverse })))
 const EvolutionCentre = lazy(() => import('../sii/EvolutionCentre').then((m) => ({ default: m.EvolutionCentre })))
 /** The Intelligence family: Financial, Performance, Scientific, Software Engineering and Strategic Intelligence. */
 const INTEL = ['finance', 'performance', 'science', 'engineering', 'strategy'] as const
@@ -39,10 +40,11 @@ const VIEWS = {
   web: { title: 'Web Intelligence', icon: <Globe size={14} /> },
   looks: { title: 'Looksmaxxing Intelligence', icon: <Sparkles size={14} /> },
   evolution: { title: 'Self-Improvement Intelligence', icon: <Dna size={14} /> },
-  videos: { title: 'Video Library', icon: <MonitorPlay size={14} /> }
+  videos: { title: 'Video Library', icon: <MonitorPlay size={14} /> },
+  knowledge: { title: 'NEXUS Knowledge Universe', icon: <Network size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -80,6 +82,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Video Library…</div>}>
             <VideoLibrary />
+          </Suspense>
+        </div>
+      ) : view === 'knowledge' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Knowledge Universe…</div>}>
+            <KnowledgeUniverse />
           </Suspense>
         </div>
       ) : view === 'evolution' ? (

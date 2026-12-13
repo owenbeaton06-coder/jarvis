@@ -81,7 +81,7 @@ Messages marked [voice] were spoken and your reply will be read aloud. For those
 For typed messages you may use concise Markdown (short lists, bold for key facts, code blocks for code).`
 }
 
-export function turnContext(opts: { now: Date; timezone: string; location: string | null; memories: string[]; voice: boolean; surface?: string; desktop?: string | null }): string {
+export function turnContext(opts: { now: Date; timezone: string; location: string | null; memories: string[]; knowledge?: string[]; voice: boolean; surface?: string; desktop?: string | null }): string {
   const t = opts.now
   const local = t.toLocaleString('en-CA', { timeZone: opts.timezone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
   // The offset of the user's zone (not the machine's: on the server they differ).
@@ -92,6 +92,7 @@ export function turnContext(opts: { now: Date; timezone: string; location: strin
     `Local time: ${local} (UTC offset ${off}, zone ${opts.timezone})`,
     `Location: ${opts.location ?? 'not set'}`,
     opts.memories.length ? `Relevant memories:\n${opts.memories.map((m) => `- ${m}`).join('\n')}` : 'Relevant memories: none',
+    ...(opts.knowledge?.length ? [`Related knowledge (knowledge graph; the label says how reliable each item is — treat AI inferences as possibilities, not facts):\n${opts.knowledge.map((k) => `- ${k}`).join('\n')}`] : []),
     `Input mode: ${opts.voice ? 'voice' : 'typed'}`,
     ...(opts.surface ? [`Surface: ${opts.surface}`] : []),
     ...(opts.desktop ? [opts.desktop] : []),

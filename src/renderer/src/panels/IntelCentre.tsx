@@ -536,6 +536,9 @@ function Memories() {
         <FilterChip active={view === 'timeline'} onClick={() => setView(view === 'timeline' ? 'memories' : 'timeline')}>
           Timeline
         </FilterChip>
+        <FilterChip active={false} onClick={() => useStore.setState({ centerView: 'knowledge', workspace: null })}>
+          Knowledge Universe
+        </FilterChip>
         <FilterChip active={view === 'videos'} onClick={() => setView(view === 'videos' ? 'memories' : 'videos')}>
           Videos{videos?.filter((v) => v.status === 'ready').length ? ` (${videos.filter((v) => v.status === 'ready').length})` : ''}
         </FilterChip>

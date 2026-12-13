@@ -39,6 +39,8 @@ export interface OrchestratorDeps {
   /** Feed real traffic outcomes back into the provider status. */
   report?: (outcome: { ok: true; latencyMs: number } | { ok: false; error: unknown }) => void
   log?: (msg: string, err?: unknown) => void
+  /** Related knowledge-graph facts for the turn (entities, projects, goals… with their trust); never memories, which are recalled separately. */
+  knowledge?: (text: string) => Promise<string[]>
   /** Long-term memory (hybrid retrieval). Defaults to a keyword-only service. */
   memory?: MemoryService
   /** The user's timezone when it is not the machine's (the website runs on a server). */
@@ -185,8 +187,16 @@ export class Orchestrator {
         this.d.log?.('memory recall failed', e)
         memories = repos.memories.search(text, 6).map((m) => m.content)
       }
+    let knowledge: string[] = []
+    if (this.d.recall !== false && this.d.knowledge && text)
+      try {
+        // Bounded: a slow lookup never delays the reply by more than a moment.
+        knowledge = await Promise.race([this.d.knowledge(text), new Promise<string[]>((r) => setTimeout(() => r([]), 1500))])
+      } catch (e) {
+        this.d.log?.('knowledge recall failed', e)
+      }
     const tz = settings.location?.timezone ?? this.d.timezone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, voice, surface: this.d.surface, desktop: this.d.desktop?.() ?? null })
+    const ctx = turnContext({ now: new Date(), timezone: tz, location: settings.location?.name ?? null, memories, knowledge, voice, surface: this.d.surface, desktop: this.d.desktop?.() ?? null })
     const content: Block[] = [...(att?.blocks ?? []), { type: 'text', text: `${ctx}\n\n${voice ? '[voice] ' : ''}${text || '(see attachments)'}` }]
     const meta: RowMeta = { voice, ...(att?.views.length ? { attachments: att.views } : {}) }
     const row = repos.conversations.addMessage(conversationId, { role: 'user', text, content, meta })

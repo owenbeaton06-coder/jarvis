@@ -6,7 +6,7 @@
 import type { OperatingMode } from '@shared/types'
 import type { ToolSpec } from './provider'
 
-export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design', 'web', 'looks', 'engineering', 'strategy', 'evolution', 'video'] as const
+export const TOOL_GROUPS = ['memory', 'productivity', 'calendar', 'email', 'information', 'system', 'desktop', 'files', 'browser', 'vision', 'accessibility', 'visual', 'finance', 'notion', 'canva', 'archive', 'studio', 'documents', 'performance', 'chess', 'science', 'design', 'web', 'looks', 'engineering', 'strategy', 'evolution', 'video', 'knowledge'] as const
 export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 export const GROUP_INFO: Record<ToolGroup, string> = {
@@ -34,6 +34,7 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
   strategy: 'STRATEGIC INTELLIGENCE: opportunities JARVIS discovered (technology, business, science, software, your JARVIS, market) with evidence and reports; discovery scans; approve/reject/research/convert to a project',
   evolution: 'SELF-IMPROVEMENT INTELLIGENCE: how JARVIS measures and improves itself (capabilities, proposals, approvals, experiments) and the user\'s own development (skills, assessments, plans, insights)',
   video: 'VIDEO WATCHING: watch a video (URL or file) — transcript, frames, on-screen text — and remember it; answer questions about watched videos; install the video downloader',
+  knowledge: 'KNOWLEDGE GRAPH: what JARVIS knows across every branch and how it connects — search with relationships and trust levels, explain one thing with its sources and history, discoveries (hidden links, patterns, contradictions, gaps), link or correct knowledge, open the Knowledge Universe, export to Notion',
   looks: 'LOOKSMAXXING INTELLIGENCE (personal presentation and care): hairstyle suggestions and barber instructions, face-shape estimate for styling, skincare/haircare/grooming/wellness routines with reminders, ingredient analysis of products, wardrobe and outfit ideas, saved hairstyles and personal-care preferences, progress reports',
   web: 'WEB INTELLIGENCE: JARVIS’s own live browser the user watches and can take over — carry out web objectives (open sites, navigate, click, type, find and highlight where a page discusses something, play Chess.com computer practice games, multi-source research with citations), website monitoring for changes, browser sessions, saving web results',
   design: 'TOOLS / 3D Design Studio: create editable 3D designs of rooms, homes, buildings, gardens and pools from a description; read and change the open design (furniture, materials, rooms, lighting, outdoor features); measurements and rough cost estimates',
@@ -41,6 +42,7 @@ export const GROUP_INFO: Record<ToolGroup, string> = {
 }
 
 const RULES: [ToolGroup, RegExp][] = [
+  ['knowledge', /\b(knowledge (?:graph|universe|base)|what do (?:you|i) know about|everything (?:you know )?(?:about|on)|how (?:is|are|does|do) .{1,60} (?:relate|connected|connect)|connections? (?:between|to)|related to|relationships?|linked to|patterns? in|recurring|contradict\w*|discoveries|what have you (?:noticed|discovered)|export .{0,40}notion)\b/i],
   ['video', /(youtube\.com|youtu\.be|vimeo\.com|tiktok\.com|loom\.com|instagram\.com\/reel|\.(?:mp4|mov|m4v|webm|mkv)\b|\b(?:videos?|watch (?:this|that|it)|clip|youtube|vlog|tutorial video|video downloader|yt-dlp)\b)/i],
   ['evolution', /\b(self[- ]?improv\w*|improve yourself|your (?:own )?(?:weakness|weaknesses|capabilit\w*|performance)|evolution cent(?:re|er)|improvement proposals?|how are you improving|my skills?|skill (?:level|assessment)|assess my|development plan|personal development|learning plan|what should i (?:learn|practi[cs]e))\b/i],
   ['productivity', /\b(overnight|in the background|background job|jobs?|every (?:day|morning|evening|week|monday|tuesday|wednesday|thursday|friday)|recurring|while i(?:'m| am) (?:asleep|away|out)|tonight|tomorrow morning|task|tasks|to-?do|todo|note|notes|project|projects|deadline|due|checklist|backlog|priorit)/i],

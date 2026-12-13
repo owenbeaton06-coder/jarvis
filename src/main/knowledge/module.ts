@@ -23,6 +23,8 @@ export interface KnowledgeHost {
   notion: () => NotionWriter | null
   /** AI extraction calls allowed per maintenance run (Settings → Memory; 0 = off). */
   extractBudget?: () => number
+  /** New discoveries were found (other modules may react, e.g. a background workforce mission). */
+  onDiscoveries?: (n: number) => void
   /** The user's own UI acts as the user: it may see every non-secret tag. */
   uiBranch?: string
 }
@@ -47,6 +49,7 @@ export function createKnowledgeModule(h: KnowledgeHost) {
       if (n.error) r.errors.push(`notion: ${n.error}`)
     }
     if (r.ingest.changed || r.embedded || r.discoveries || r.ingest.expired) changed()
+    if (r.discoveries) h.onDiscoveries?.(r.discoveries)
     return summary(r)
   }
 

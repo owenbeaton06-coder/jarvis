@@ -305,6 +305,16 @@ export const ADAPTERS: Adapter[] = [
       const id = w.self({ type: 'decision', name: S(r.title), description: S(r.description), meta: { kind: 'proposal', status: r.status, area: r.kind }, trust: r.origin === 'user' ? 'user' : r.origin === 'measured' ? 'verified' : 'inferred', confidence: r.origin === 'ai' ? 0.7 : 0.9, importance: 0.35, validFrom: S(r.created_at), validTo: r.status === 'rejected' ? S(r.updated_at) : null })
       w.edge(id, w.ref('jarvis'), 'about', 'Improvement proposal for JARVIS')
     }
+  },
+  {
+    // Agent Workforce: completed missions are knowledge (an AI-produced deliverable, labelled as such).
+    type: 'wf_mission',
+    rows: (db) => all(db, 'wf_missions', "SELECT m.id, m.title, m.objective, m.result, m.verification, m.created_at, m.completed_at, EXISTS (SELECT 1 FROM wf_tasks t JOIN wf_departments d ON d.id = t.department_id WHERE t.mission_id = m.id AND d.kg_branch = 'finance') AS finance FROM wf_missions m WHERE m.status = 'completed'").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const v = J<{ passed?: boolean | null }>(r.verification, {})
+      const id = w.self({ type: 'document', name: `Mission: ${S(r.title)}`, description: `${S(r.objective).slice(0, 300)}\n\n${S(r.result).slice(0, 900)}`, meta: { kind: 'workforce-mission', verified: v.passed ?? null }, access: r.finance ? 'finance' : 'normal', trust: v.passed === true ? 'verified' : 'inferred', confidence: v.passed === true ? 0.85 : 0.65, importance: 0.45, validFrom: S(r.completed_at ?? r.created_at) })
+      w.edge(id, w.ref('jarvis'), 'created_by', 'Produced by JARVIS’s Agent Workforce')
+    }
   }
 ]
 

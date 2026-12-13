@@ -39,6 +39,8 @@ export interface BranchDeps {
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   /** Knowledge Graph 2.0: size, last maintenance, errors and the measured retrieval quality. */
   knowledge?: () => Promise<{ nodes: number; edges: number; lastMaintenance: string | null; errors: string[]; retrievalAt5: number | null; retrievalBaseline: number | null; discoveriesNew: number; pendingExtraction: number; semantic: boolean; aiCalls: number; jobStatus: string | null }>
+  /** Agent Workforce: organisation, missions, approvals, today's failures and budget use. */
+  workforce?: () => { enabled: boolean; agents: number; activeMissions: number; approvals: number; failedToday: number; lastError: string | null; tokensToday: number; dailyTokens: number; running: number } | undefined
   /** Self-Improvement Intelligence: governance state and lifecycle counts. */
   evolution?: () => { enabled: boolean; paused: boolean; autonomous: boolean; proposals: number; pending: number; experiments: number; lastMonitor: string | null; lastAnalysis: string | null; busy: boolean; lastError: string | null }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
@@ -143,6 +145,7 @@ export class BranchService {
     }
     if (id === 'studio') return (this.d.studio?.().active ?? 0) > 0
     if (id === 'evolution') return !!this.d.evolution?.().busy
+    if (id === 'workforce') return (this.d.workforce?.()?.running ?? 0) > 0
     return false
   }
 
@@ -547,6 +550,25 @@ export class BranchService {
             { label: 'Projects', value: String(s.projects) },
             { label: 'Jobs running', value: String(s.active) },
             { label: 'Spend this month', value: `$${s.spend.toFixed(2)}` }
+          ]
+        }
+      }
+      case 'workforce': {
+        const w = this.d.workforce?.()
+        if (!w) return { ok: false, why: 'Agent Workforce runs in the JARVIS Mac app.', connections: [] }
+        const budgetOut = w.tokensToday >= w.dailyTokens
+        return {
+          ok: w.enabled && !aiDown,
+          attention: w.approvals > 0,
+          degraded: w.failedToday > 0 || budgetOut,
+          verified: w.agents > 0,
+          why: !w.enabled ? 'Switched off in Agent Workforce settings' : aiDown ? 'No AI provider: agents cannot work' : w.approvals ? `${w.approvals} action(s) waiting for your approval` : budgetOut ? 'Daily token budget used up' : w.failedToday ? `${w.failedToday} mission(s) failed today${w.lastError ? `: ${w.lastError.slice(0, 120)}` : ''}` : w.activeMissions ? `${w.activeMissions} mission(s) in progress · ${w.running} agent task(s) running` : `${w.agents} agents ready`,
+          connections: [aiConn, { name: 'Job engine (durable missions)', state: 'connected', detail: `${w.running} task(s) running` }, { name: 'Daily token budget', state: budgetOut ? 'error' : 'connected', detail: `${w.tokensToday.toLocaleString()} of ${w.dailyTokens.toLocaleString()} tokens used today` }],
+          facts: [
+            { label: 'Agents', value: String(w.agents) },
+            { label: 'Missions in progress', value: String(w.activeMissions) },
+            { label: 'Approvals waiting', value: String(w.approvals) },
+            { label: 'Failed today', value: String(w.failedToday) }
           ]
         }
       }

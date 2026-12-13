@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution', 'workforce'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -198,6 +198,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     tools: ['self_improvement_status', 'propose_improvement', 'development_status', 'record_skill_self_rating'],
     dependencies: ['Software Engineering Intelligence (code changes)', 'Performance Intelligence (goals)', 'Tavily (technology discovery)', 'AI provider (evaluations and suggestions)'],
     settings: [{ label: 'Evolution Centre settings', section: 'system' }]
+  },
+  workforce: {
+    id: 'workforce',
+    name: 'Agent Workforce',
+    description: 'JARVIS coordinating a workforce of departments and specialist agents: missions planned into task graphs, run in parallel when independent, verified, peer-reviewed and synthesised — on demand and on authorised schedules.',
+    responsibilities: ['Mission planning and task decomposition', 'Departments, directors and specialist agents', 'Dynamic specialist creation', 'Parallel, dependency-aware execution on the job engine', 'Structured agent collaboration', 'Central permissions and the approval queue', 'Verification and peer review', 'Model routing, budgets and cost tracking', 'Background missions (schedules and events)'],
+    groups: ['workforce'],
+    dependencies: ['AI provider (planning, agents, reviews)', 'Job engine (durable missions, recovery)', 'Tool registry and central permissions', 'Knowledge Graph 2.0 (context)', 'Nexus memory (verified outcomes)', 'Self-Improvement (workforce proposals)'],
+    settings: [{ label: 'Autonomy level (limits what agents may run)', section: 'system' }]
   }
 }
 

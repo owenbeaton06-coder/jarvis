@@ -9,6 +9,7 @@ import { createIntelligenceModule } from './modules/intelligence'
 import { createSiiModule, type SiiModule } from './sii/module'
 import { createKnowledgeModule, type KnowledgeModule } from './knowledge/module'
 import { createWorkforceModule, type WorkforceModule } from './workforce/module'
+import { createPaperModule, type PaperModule } from './finance/paper/module'
 import { VideoService } from './video/service'
 import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
@@ -219,6 +220,7 @@ export class JarvisApp {
   sii!: SiiModule
   knowledge!: KnowledgeModule
   workforce!: WorkforceModule
+  paper!: PaperModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -1109,6 +1111,27 @@ export class JarvisApp {
       log: this.log
     })
     this.register(this.workforce)
+    // ---------------- TickR Paper Trading Lab (module; simulated, separate from the finance ledger) ----------------
+    this.paper = createPaperModule({
+      db: this.repos.db.$raw,
+      jobs: this.jobs,
+      market: () => this.market,
+      marketConfigured: () => !!this.vault.get('twelvedata'),
+      locked: () => this.locked,
+      complete: (p) => this.provider().complete(p),
+      aiReady: () => this.providers.canSend().ok,
+      propose: (p) => {
+        try {
+          this.sii?.store.upsertProposal({ title: p.title, description: p.description, problem: p.description, evidence: [{ kind: 'record', ref: 'paper-trading', summary: p.description, measured: true, at: new Date().toISOString() }], origin: 'measured', kind: 'investigate', benefit: 'A better-tested trading strategy (simulated)', complexity: 'low', level: 1, cost: 'None (simulation)', successCriteria: [], capabilityId: 'finance', priority: 2, dedupeKey: `paper:${p.title}`, status: 'proposed' })
+        } catch (e) {
+          this.log('paper proposal failed', e)
+        }
+      },
+      notify: (title, body) => this.notifier.notify(title, body, 'finance'),
+      changed: () => this.emit({ type: 'data-changed', entity: 'finance' }),
+      log: this.log
+    })
+    this.register(this.paper)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -1878,6 +1901,7 @@ export class JarvisApp {
       'tickr.watch': (s: string, e: string, name?: string, currency?: string | null) => this.market.watch(sym.parse(s), exch.parse(e ?? ''), String(name ?? '').slice(0, 120), currency ? String(currency).slice(0, 3) : null),
       'tickr.unwatch': (s: string, e: string) => this.market.unwatch(sym.parse(s), exch.parse(e ?? '')),
       'tickr.news': (s: string, e: string, name?: string) => this.market.news(sym.parse(s), exch.parse(e ?? ''), name ? String(name).slice(0, 120) : undefined),
+      'tickr.logos': (list: { symbol: string; exchange: string }[]) => this.market.logos(z.array(z.object({ symbol: sym, exchange: exch })).max(60).parse(list ?? [])),
       'tickr.alerts': () => this.market.alertSettings(),
       'tickr.setAlerts': (p: unknown) => this.market.setAlertSettings((p ?? {}) as never),
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
@@ -3252,6 +3276,7 @@ export class JarvisApp {
       ...(this.sii.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sii.${string}` | `hd.${string}`>>),
       ...(this.knowledge.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `kg.${string}`>>),
       ...(this.workforce.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `wf.${string}`>>),
+      ...(this.paper.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `paper.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

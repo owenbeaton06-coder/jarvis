@@ -4,7 +4,7 @@
 // company news and alerts. Every figure shows where it came from and how fresh it is; what the plan or
 // provider does not supply is shown as unavailable with the reason. JARVIS never trades.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDownRight, ArrowUpRight, Bell, Eye, EyeOff, FileUp, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, Sparkles, Trash2, Undo2 } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Bell, BookOpen, Compass, Eye, EyeOff, FileUp, FlaskConical, GitBranch, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, Undo2, Wallet } from 'lucide-react'
 import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, ListingIssue, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
 import { CLASSIFICATION_LABEL, REC_DISCLAIMER } from '@shared/finance/market'
 import type { FinAccount, FinHolding } from '@shared/finance/types'
@@ -12,16 +12,22 @@ import { format, parseMicro } from '@shared/finance/money'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { BarList, LineChart, SERIES } from './charts'
+import { CompanyLogo, SessionPulse, SimBadge, Ticker, TickRWordmark } from './tickr/brand'
+import { PaperLab, ReliabilityCentre, StrategyPerformance, TradingJournal } from './tickr/PaperLab'
+import { SIMULATED } from '@shared/finance/paper'
 
-type Sub = 'market' | 'portfolio' | 'recommendations' | 'discover' | 'news' | 'alerts' | 'setup'
-const SUBS: [Sub, string][] = [
-  ['market', 'Market'],
-  ['portfolio', 'Portfolio'],
-  ['recommendations', 'Assessments'],
-  ['discover', 'Discover'],
-  ['news', 'News'],
-  ['alerts', 'Alerts'],
-  ['setup', 'Data source']
+type Sub = 'overview' | 'discovery' | 'watchlists' | 'research' | 'recommendations' | 'investments' | 'lab' | 'journal' | 'reliability' | 'strategies' | 'news' | 'alerts' | 'setup'
+const NAV: { id: Sub; label: string; icon: ReactNode; group: 'market' | 'lab' }[] = [
+  { id: 'overview', label: 'Market Overview', icon: <Activity size={13} />, group: 'market' },
+  { id: 'discovery', label: 'Stock Discovery', icon: <Compass size={13} />, group: 'market' },
+  { id: 'watchlists', label: 'Watchlists', icon: <Eye size={13} />, group: 'market' },
+  { id: 'research', label: 'AI Research', icon: <Sparkles size={13} />, group: 'market' },
+  { id: 'recommendations', label: 'Recommendations', icon: <BarChart3 size={13} />, group: 'market' },
+  { id: 'investments', label: 'Investments Integration', icon: <Wallet size={13} />, group: 'market' },
+  { id: 'lab', label: 'Paper Trading Lab', icon: <FlaskConical size={13} />, group: 'lab' },
+  { id: 'journal', label: 'Trading Journal', icon: <BookOpen size={13} />, group: 'lab' },
+  { id: 'reliability', label: 'Reliability Centre', icon: <ShieldCheck size={13} />, group: 'lab' },
+  { id: 'strategies', label: 'Strategy Performance', icon: <GitBranch size={13} />, group: 'lab' }
 ]
 const INVESTMENT_KINDS = ['investment', 'tfsa', 'rrsp', 'fhsa', 'resp']
 const money = (minor: number | null, ccy = 'CAD') => (minor === null ? '—' : format({ minor, currency: ccy }))
@@ -76,59 +82,261 @@ const Na = ({ u }: { u: { message: string } }) => <p className="text-[12.5px] te
 
 export function TickR({ tick }: { tick: number }) {
   const focus = useStore((s) => s.tickrFocus)
-  const [sub, setSub] = useState<Sub>('market')
+  const [sub, setSub] = useState<Sub>('overview')
   const [status, setStatus] = useState<MarketStatus | null>(null)
   const [open, setOpen] = useState<{ symbol: string; exchange: string } | null>(null)
+  const [decision, setDecision] = useState<string | null>(null)
+  const [invTab, setInvTab] = useState<'portfolio' | 'news' | 'alerts'>('portfolio')
+  const [sess, setSess] = useState<{ us: { open: boolean; reason: string }; tsx: { open: boolean; reason: string } } | null>(null)
   useEffect(() => void call('tickr.status').then(setStatus), [tick])
+  useEffect(() => void call('paper.overview').then((o) => setSess({ us: o.session, tsx: o.tsx }), () => undefined), [tick, sub])
   useEffect(() => {
     if (!focus) return
     setOpen(focus)
-    setSub('market')
+    setSub('research')
     useStore.setState({ tickrFocus: null })
   }, [focus])
   useEffect(() => {
-    if (status && !status.configured && sub !== 'setup') setSub('setup')
+    if (status && !status.configured && sub !== 'setup' && !['lab', 'journal', 'reliability', 'strategies'].includes(sub)) setSub('setup')
   }, [status?.configured])
   const openCompany = (symbol: string, exchange: string) => {
     setOpen({ symbol, exchange })
-    setSub('market')
+    setSub('research')
   }
+  const openDecision = (id: string) => {
+    setDecision(id)
+    setSub('journal')
+  }
+  const lab = ['lab', 'journal', 'reliability', 'strategies'].includes(sub)
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <nav className="flex gap-1" role="tablist" aria-label="TickR">
-          {SUBS.map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={sub === id} onClick={() => setSub(id)} className={`rounded-sm px-2 py-1 text-[12px] ${sub === id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
-              {label}
-            </button>
+    <div className="tickr -m-5 flex min-h-[calc(100%+2.5rem)] bg-[radial-gradient(ellipse_at_top,rgba(20,60,110,0.18),transparent_60%)]" data-testid="tickr">
+      <aside className="flex w-[200px] shrink-0 flex-col border-r border-white/[0.06] bg-black/20 px-2 py-3">
+        <div className="mb-3 px-2">
+          <TickRWordmark sub="Market intelligence" />
+        </div>
+        <nav aria-label="TickR" className="space-y-0.5">
+          {NAV.map((n, i) => (
+            <div key={n.id}>
+              {i === 6 && <div className="mx-2 mt-3 mb-1.5 flex items-center gap-1.5 border-t border-white/[0.06] pt-2.5 text-[9px] tracking-[0.2em] text-[#cbb8ff]/80 uppercase">Simulation</div>}
+              <button onClick={() => setSub(n.id)} aria-current={sub === n.id ? 'page' : undefined} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] transition ${sub === n.id ? (n.group === 'lab' ? 'bg-[#b49cff]/12 text-[#d9ccff]' : 'bg-[#1fb5ff]/12 text-[#9fd8ff]') : 'text-muted hover:bg-white/[0.04] hover:text-ink'}`}>
+                {n.icon}
+                {n.label}
+              </button>
+            </div>
           ))}
         </nav>
-        {status && (
-          <span className="ml-auto text-[11px] text-faint">
-            {status.configured
-              ? [status.twelveData ? `Twelve Data · ${status.plan ?? 'plan unknown'} plan · ${status.usedToday}${status.dailyLimit ? `/${status.dailyLimit}` : ''} credits today` : null, status.canadianSource === 'Alpha Vantage' ? `Canadian prices: Alpha Vantage · ${status.alphaVantage.usedToday}/${status.alphaVantage.dailyLimit} today` : null, status.lastRefresh ? `prices refreshed ${new Date(status.lastRefresh).toLocaleTimeString()}` : null].filter(Boolean).join(' · ')
-              : 'No market data source connected'}
-          </span>
+        <div className="mt-auto space-y-1.5 px-2 pt-4">
+          {sess && (
+            <div className="flex flex-col gap-1">
+              <SessionPulse open={sess.us.open} label={sess.us.open ? 'US open' : `US: ${sess.us.reason}`} />
+              <SessionPulse open={sess.tsx.open} label={sess.tsx.open ? 'TSX open' : `TSX: ${sess.tsx.reason}`} />
+            </div>
+          )}
+          <button onClick={() => setSub('setup')} className={`flex items-center gap-1.5 text-[11px] ${sub === 'setup' ? 'text-[#9fd8ff]' : 'text-faint hover:text-ink'}`}>
+            <KeyRound size={11} /> Data source
+          </button>
+        </div>
+      </aside>
+      <div className="min-w-0 flex-1 space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-display text-[12px] tracking-[0.24em] text-ink uppercase">{NAV.find((n) => n.id === sub)?.label ?? (sub === 'setup' ? 'Data source' : '')}</h2>
+          {lab && <SimBadge />}
+          {status && (
+            <span className="ml-auto text-[10.5px] text-faint">
+              {status.configured
+                ? [status.twelveData ? `Twelve Data · ${status.plan ?? 'unknown'} plan · ${status.usedToday}${status.dailyLimit ? `/${status.dailyLimit}` : ''} credits today` : null, status.canadianSource === 'Alpha Vantage' ? `Canada: Alpha Vantage ${status.alphaVantage.usedToday}/${status.alphaVantage.dailyLimit}` : null, status.lastRefresh ? `prices ${new Date(status.lastRefresh).toLocaleTimeString()}` : null].filter(Boolean).join(' · ')
+                : 'No market data source connected'}
+            </span>
+          )}
+        </div>
+        {status?.lastError && !lab && <p className="flex items-center gap-1.5 text-[12px] text-amber">{status.lastError}</p>}
+        {sub === 'setup' ? (
+          <Setup status={status} onChange={setStatus} />
+        ) : sub === 'overview' ? (
+          <MarketOverview tick={tick} onOpen={openCompany} go={setSub} openDecision={openDecision} />
+        ) : sub === 'discovery' ? (
+          <Discover tick={tick} onOpen={openCompany} status={status} />
+        ) : sub === 'watchlists' ? (
+          <Watchlists tick={tick} onOpen={openCompany} />
+        ) : sub === 'research' ? (
+          <Market open={open} setOpen={setOpen} status={status} />
+        ) : sub === 'recommendations' ? (
+          <Assessments tick={tick} onOpen={openCompany} />
+        ) : sub === 'investments' ? (
+          <div className="space-y-3">
+            <nav className="flex gap-1" aria-label="Investments">
+              {(['portfolio', 'news', 'alerts'] as const).map((t) => (
+                <button key={t} onClick={() => setInvTab(t)} aria-pressed={invTab === t} className={`rounded-sm px-2 py-0.5 text-[11.5px] capitalize ${invTab === t ? 'bg-[#1fb5ff]/12 text-[#9fd8ff]' : 'text-muted hover:text-ink'}`}>
+                  {t}
+                </button>
+              ))}
+            </nav>
+            <p className="text-[11.5px] text-faint">Your real holdings from Financial Intelligence → Investments (one ledger, one source of truth). Completely separate from the simulated Paper Trading Lab.</p>
+            {invTab === 'portfolio' ? <PortfolioView tick={tick} onOpen={openCompany} /> : invTab === 'news' ? <NewsView tick={tick} status={status} /> : <Alerts />}
+          </div>
+        ) : sub === 'lab' ? (
+          <PaperLab openDecision={openDecision} />
+        ) : sub === 'journal' ? (
+          <TradingJournal focus={decision} setFocus={setDecision} />
+        ) : sub === 'reliability' ? (
+          <ReliabilityCentre />
+        ) : (
+          <StrategyPerformance />
         )}
+        <p className="text-[10.5px] text-faint">{lab ? `${SIMULATED}. Simulated results are not a guide to real investing.` : REC_DISCLAIMER}</p>
       </div>
-      {status?.lastError && <p className="flex items-center gap-1.5 text-[12px] text-amber">{status.lastError}</p>}
-      {sub === 'setup' ? (
-        <Setup status={status} onChange={setStatus} />
-      ) : sub === 'market' ? (
-        <Market open={open} setOpen={setOpen} status={status} />
-      ) : sub === 'portfolio' ? (
-        <PortfolioView tick={tick} onOpen={openCompany} />
-      ) : sub === 'recommendations' ? (
-        <Assessments tick={tick} onOpen={openCompany} />
-      ) : sub === 'discover' ? (
-        <Discover tick={tick} onOpen={openCompany} status={status} />
-      ) : sub === 'news' ? (
-        <NewsView tick={tick} status={status} />
-      ) : (
-        <Alerts />
-      )}
-      <p className="text-[11px] text-faint">{REC_DISCLAIMER}</p>
     </div>
+  )
+}
+
+// ---------------- market overview ----------------
+
+const BENCHMARKS: { symbol: string; name: string }[] = [
+  { symbol: 'SPY', name: 'S&P 500 (SPY)' },
+  { symbol: 'QQQ', name: 'Nasdaq-100 (QQQ)' },
+  { symbol: 'DIA', name: 'Dow Jones (DIA)' },
+  { symbol: 'IWM', name: 'Russell 2000 (IWM)' }
+]
+
+function MarketOverview({ tick, onOpen, go, openDecision }: { tick: number; onOpen: (s: string, e: string) => void; go: (s: Sub) => void; openDecision: (id: string) => void }) {
+  const [quotes, setQuotes] = useState<Record<string, import('@shared/finance/market').MarketQuote | { error: string }>>({})
+  const [watch, setWatch] = useState<{ symbol: string; exchange: string; name: string }[]>([])
+  const [recs, setRecs] = useState<Recommendation[]>([])
+  const [intel, setIntel] = useState<PortfolioIntel | null>(null)
+  const [lab, setLab] = useState<import('@shared/finance/paper').PaperOverview | null>(null)
+  useEffect(() => {
+    void call('tickr.watchlist').then(setWatch, () => undefined)
+    void call('tickr.recommendations').then(setRecs, () => undefined)
+    void call('tickr.intel').then(setIntel, () => undefined)
+    void call('paper.overview').then(setLab, () => undefined)
+    // Benchmarks one at a time (each is a market-data credit; quotes are cached for a minute).
+    void (async () => {
+      for (const b of BENCHMARKS) {
+        const r = await call('tickr.quote', b.symbol, '').then((q) => q, (e) => ({ error: errText(e) }))
+        setQuotes((x) => ({ ...x, [b.symbol]: r }))
+      }
+    })()
+  }, [tick])
+  const movers = [...(intel?.holdings ?? [])].filter((h) => h.dayChangePct !== null).sort((a, b) => Math.abs(b.dayChangePct!) - Math.abs(a.dayChangePct!)).slice(0, 6)
+  const buyWatch = recs.filter((r) => r.classification === 'buy-watch').slice(0, 5)
+  const sellReview = recs.filter((r) => r.classification === 'sell-review').slice(0, 5)
+  return (
+    <div className="space-y-3" data-testid="tickr-overview">
+      <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        {BENCHMARKS.map((b) => {
+          const q = quotes[b.symbol]
+          const ok = q && !('error' in q)
+          return (
+            <button key={b.symbol} onClick={() => onOpen(b.symbol, '')} className="group rounded-md border border-white/[0.07] bg-[linear-gradient(160deg,rgba(18,30,48,0.7),rgba(6,12,22,0.6))] p-3 text-left transition hover:border-[#1fb5ff]/40">
+              <div className="flex items-center gap-2">
+                <CompanyLogo symbol={b.symbol} size={20} />
+                <span className="text-[11px] text-muted">{b.name}</span>
+                {ok && <span className="ml-auto"><Fresh s={(q as import('@shared/finance/market').MarketQuote).stamp} /></span>}
+              </div>
+              {!q ? (
+                <div className="mt-2 h-6 w-24 animate-pulse rounded-sm bg-white/5" />
+              ) : ok ? (
+                <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+                  <span className="font-display text-[20px] text-ink">{price((q as import('@shared/finance/market').MarketQuote).price)}</span>
+                  <Delta v={(q as import('@shared/finance/market').MarketQuote).changePct} text={pct((q as import('@shared/finance/market').MarketQuote).changePct)} />
+                </div>
+              ) : (
+                <div className="mt-1.5 text-[11px] text-amber">{(q as { error: string }).error}</div>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      <div className="grid gap-3 xl:grid-cols-3">
+        <Card title="Your holdings — biggest moves today" right={<button className="text-[11px] text-accent hover:underline" onClick={() => go('investments')}>Portfolio</button>}>
+          {movers.length ? (
+            movers.map((h) => (
+              <div key={h.id} className="flex items-center gap-2 border-t border-white/5 py-1 first:border-0">
+                <Ticker symbol={h.symbol} exchange={h.exchange} name={h.name} size={22} onClick={() => onOpen(h.symbol, h.exchange)} right={<Delta v={h.dayChangePct} text={pct(h.dayChangePct)} />} />
+              </div>
+            ))
+          ) : (
+            <p className="text-[12px] text-muted">No daily changes yet for your holdings.</p>
+          )}
+        </Card>
+        <Card title="Watchlist" right={<button className="text-[11px] text-accent hover:underline" onClick={() => go('watchlists')}>All</button>}>
+          {watch.length ? (
+            watch.slice(0, 8).map((w) => {
+              const r = recs.find((x) => x.symbol === w.symbol && x.exchange === w.exchange)
+              return (
+                <div key={`${w.symbol}:${w.exchange}`} className="border-t border-white/5 py-1 first:border-0">
+                  <Ticker symbol={w.symbol} exchange={w.exchange} name={w.name} size={22} onClick={() => onOpen(w.symbol, w.exchange)} right={r ? <span className={`rounded-sm border px-1.5 text-[10px] ${CLASS_TONE[r.classification]}`}>{CLASSIFICATION_LABEL[r.classification]}</span> : undefined} />
+                </div>
+              )
+            })
+          ) : (
+            <p className="text-[12px] text-muted">Nothing on your watchlist yet. Find companies in Stock Discovery.</p>
+          )}
+        </Card>
+        <Card title="Paper Trading Lab" right={<button className="text-[11px] text-[#cbb8ff] hover:underline" onClick={() => go('lab')}>Open lab</button>}>
+          {lab ? (
+            <div className="space-y-1.5 text-[12px]">
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-[20px] tabular-nums text-ink">${(lab.state.equityMicro / 1e6).toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+                <Delta v={lab.state.totalReturn} text={pct(lab.state.totalReturn)} />
+                <SimBadge />
+              </div>
+              <div className="text-muted">
+                {lab.state.positions.length} open position(s) · strategy {lab.strategy.name} v{lab.strategy.version}
+              </div>
+              {lab.state.positions.slice(0, 4).map((p) => (
+                <div key={p.symbol} className="flex items-center gap-2">
+                  <CompanyLogo symbol={p.symbol} exchange={p.exchange} size={16} />
+                  <button className="text-ink hover:text-accent" onClick={() => p.decisionId && openDecision(p.decisionId)}>
+                    {p.symbol}
+                  </button>
+                  <span className={`ml-auto tabular-nums ${p.unrealizedMicro >= 0 ? 'text-ok' : 'text-crimson'}`}>{pct(p.costMicro ? p.unrealizedMicro / p.costMicro : null)}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[12px] text-muted">Loading…</p>
+          )}
+        </Card>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card title="Buy watch" right={<button className="text-[11px] text-accent hover:underline" onClick={() => go('recommendations')}>All assessments</button>}>
+          {buyWatch.length ? buyWatch.map((r) => <div key={r.symbol} className="border-t border-white/5 py-1 first:border-0"><Ticker symbol={r.symbol} exchange={r.exchange} name={r.reasons[0] ?? r.name} size={22} onClick={() => onOpen(r.symbol, r.exchange)} right={<span className="text-[11px] tabular-nums text-ok">+{r.score}</span>} /></div>) : <p className="text-[12px] text-muted">No BUY WATCH assessments right now.</p>}
+        </Card>
+        <Card title="Sell review">
+          {sellReview.length ? sellReview.map((r) => <div key={r.symbol} className="border-t border-white/5 py-1 first:border-0"><Ticker symbol={r.symbol} exchange={r.exchange} name={r.reasons[0] ?? r.name} size={22} onClick={() => onOpen(r.symbol, r.exchange)} right={<span className="text-[11px] tabular-nums text-crimson">{r.score}</span>} /></div>) : <p className="text-[12px] text-muted">Nothing flagged for review.</p>}
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function Watchlists({ tick, onOpen }: { tick: number; onOpen: (s: string, e: string) => void }) {
+  const [watch, setWatch] = useState<{ symbol: string; exchange: string; name: string; currency: string | null; addedAt: string }[] | null>(null)
+  const [recs, setRecs] = useState<Recommendation[]>([])
+  const [own, setOwn] = useState(0)
+  useEffect(() => {
+    void call('tickr.watchlist').then(setWatch)
+    void call('tickr.recommendations').then(setRecs)
+  }, [tick, own])
+  if (!watch) return null
+  return (
+    <Card title={`Watchlist (${watch.length})`}>
+      {!watch.length && <p className="text-[12.5px] text-muted">Open a company (Stock Discovery or AI Research) and press Watch to follow it here. The Paper Trading Lab also scans your watchlist.</p>}
+      <div className="grid gap-1.5 md:grid-cols-2">
+        {watch.map((w) => {
+          const r = recs.find((x) => x.symbol === w.symbol && x.exchange === w.exchange)
+          return (
+            <div key={`${w.symbol}:${w.exchange}`} className="flex items-center gap-2 rounded-sm border border-white/[0.06] px-2 py-1.5">
+              <Ticker symbol={w.symbol} exchange={w.exchange} name={w.name} onClick={() => onOpen(w.symbol, w.exchange)} right={r ? <span className={`rounded-sm border px-1.5 text-[10px] ${CLASS_TONE[r.classification]}`}>{CLASSIFICATION_LABEL[r.classification]} {r.score > 0 ? '+' : ''}{r.score}</span> : <span className="text-[10.5px] text-faint">not assessed</span>} />
+              <button className="text-muted hover:text-crimson" title="Remove from watchlist" aria-label={`Remove ${w.symbol}`} onClick={() => void act(() => call('tickr.unwatch', w.symbol, w.exchange)).then(() => setOwn((x) => x + 1))}>
+                <EyeOff size={12} />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </Card>
   )
 }
 
@@ -268,7 +476,8 @@ function SymbolSearch({ onPick, disabled }: { onPick: (h: SearchHit) => void; di
           {!hits.length && <p className="p-2 text-[12.5px] text-muted">No matches.</p>}
           {hits.map((h) => (
             <button key={`${h.symbol}:${h.exchange}`} className="flex w-full items-center gap-2 border-b border-white/5 px-2 py-1.5 text-left text-[12.5px] last:border-0 hover:bg-white/5" onClick={() => (onPick(h), setHits(null))}>
-              <span className="w-20 shrink-0 font-medium text-ink">{h.symbol}</span>
+              <CompanyLogo symbol={h.symbol} exchange={h.exchange} size={20} name={h.name} />
+              <span className="w-16 shrink-0 font-medium text-ink">{h.symbol}</span>
               <span className="min-w-0 flex-1 truncate text-ink/85">{h.name}</span>
               <span className="shrink-0 text-[11px] text-faint">
                 {h.exchange}
@@ -1038,6 +1247,9 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                   {p.holdings.map((h) => (
                     <tr key={h.id} className="border-t border-white/5">
                       <td className="py-1">
+                        <span className="mr-1.5 inline-block align-middle">
+                          <CompanyLogo symbol={h.symbol} exchange={h.exchange} size={18} name={h.name} />
+                        </span>
                         <button className="font-medium text-ink hover:text-accent hover:underline" onClick={() => onOpen(h.symbol, h.exchange)}>
                           {h.symbol}
                         </button>{' '}
@@ -1295,7 +1507,8 @@ function Assessments({ tick, onOpen }: { tick: number; onOpen: (s: string, e: st
                 <Card key={k} title={`${CLASSIFICATION_LABEL[k]} (${groups[k].length})`}>
                   {groups[k].map((r) => (
                     <button key={`${r.symbol}:${r.exchange}`} onClick={() => setSel(`${r.symbol}:${r.exchange}`)} className={`flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[12.5px] ${sel === `${r.symbol}:${r.exchange}` ? 'bg-accent-soft' : 'hover:bg-white/5'}`}>
-                      <span className="w-16 font-medium text-ink">{r.symbol}</span>
+                      <CompanyLogo symbol={r.symbol} exchange={r.exchange} size={20} name={r.name} />
+                      <span className="w-14 font-medium text-ink">{r.symbol}</span>
                       <span className="min-w-0 flex-1 truncate text-muted">{r.name}</span>
                       <span className="data text-ink/90">{r.score > 0 ? '+' : ''}{r.score}</span>
                       <span className="w-14 text-right text-[11px] text-faint">{r.confidence}</span>
@@ -1343,6 +1556,7 @@ function Discover({ tick, onOpen, status }: { tick: number; onOpen: (s: string, 
           const r = recOf(w.symbol, w.exchange)
           return (
             <div key={`${w.symbol}:${w.exchange}`} className="flex items-center gap-2 border-t border-white/5 py-1 text-[12.5px] first:border-0">
+              <CompanyLogo symbol={w.symbol} exchange={w.exchange} size={20} name={w.name} />
               <button className="w-16 text-left font-medium text-ink hover:text-accent hover:underline" onClick={() => onOpen(w.symbol, w.exchange)}>
                 {w.symbol}
               </button>

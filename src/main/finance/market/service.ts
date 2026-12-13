@@ -113,6 +113,63 @@ export class MarketService {
     return !!this.d.news && (this.d.newsAvailable?.() ?? true)
   }
 
+  // ---------- lab and branding helpers (read-only) ----------
+
+  /** Sector from the company profile, when the plan includes profiles (cached 30 days); otherwise null. */
+  async sectorOf(symbol: string, exchange: string): Promise<string | null> {
+    if (!coverage(this.plan()).profile) return null
+    try {
+      return (await this.cached(`profile:${symbol.toUpperCase()}:${exchange}`, 30 * D, () => this.provider.profile(symbol.toUpperCase(), exchange))).sector
+    } catch {
+      return null
+    }
+  }
+
+  /** The latest stored assessment (no provider call). */
+  latestAssessment(symbol: string, exchange: string): Recommendation | null {
+    const r = this.d.db.prepare('SELECT payload FROM fin_recommendations WHERE symbol = ? AND exchange = ? ORDER BY id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as { payload: string } | undefined
+    return r ? (JSON.parse(r.payload) as Recommendation) : null
+  }
+
+  credits(): { used: number; limit: number | null } {
+    const s = this.status()
+    return { used: s.usedToday, limit: s.dailyLimit }
+  }
+
+  /**
+   * Company logos as data URLs (the interface may not load remote images). From Twelve Data's logo
+   * endpoint (1 credit, cached 30 days; "no logo" cached 7 days). At most `budget` new fetches per call.
+   */
+  async logos(list: { symbol: string; exchange: string }[], budget = 8): Promise<Record<string, string | null>> {
+    const out: Record<string, string | null> = {}
+    let fetched = 0
+    for (const { symbol, exchange } of list.slice(0, 60)) {
+      const k = `${symbol.toUpperCase()}:${exchange}`
+      const row = this.d.db.prepare('SELECT value, expires_at FROM fin_market_cache WHERE key = ?').get(`logo:${k}`) as { value: string; expires_at: string } | undefined
+      if (row && Date.parse(row.expires_at) > this.now().getTime()) {
+        out[k] = JSON.parse(row.value) as string | null
+        continue
+      }
+      if (!this.d.key() || fetched >= budget) continue
+      fetched++
+      let data: string | null = null
+      try {
+        const url = await this.provider.logo(symbol.toUpperCase(), exchange)
+        if (url) {
+          const res = await (this.d.fetch ?? fetch)(url, { signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': 'JARVIS-TickR/1.0' } })
+          const type = res.headers.get('content-type') ?? ''
+          const buf = Buffer.from(await res.arrayBuffer())
+          if (res.ok && /^image\/(png|jpeg|svg\+xml|webp|gif)/.test(type) && buf.length > 0 && buf.length < 300_000) data = `data:${type.split(';')[0]};base64,${buf.toString('base64')}`
+        }
+      } catch {
+        data = null
+      }
+      this.d.db.prepare('INSERT INTO fin_market_cache (key, value, fetched_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at').run(`logo:${k}`, JSON.stringify(data), this.now().toISOString(), new Date(this.now().getTime() + (data ? 30 : 7) * D).toISOString())
+      out[k] = data
+    }
+    return out
+  }
+
   // ---------- status ----------
 
   status(): MarketStatus {
@@ -482,7 +539,8 @@ export class MarketService {
     }
   }
 
-  async recommendation(symbol: string, exchange: string, o: { narrative?: boolean } = {}): Promise<Recommendation> {
+  /** `save: false` (the Paper Trading Lab) keeps the result out of your Recommendations list and alerts. */
+  async recommendation(symbol: string, exchange: string, o: { narrative?: boolean; save?: boolean } = {}): Promise<Recommendation> {
     const sym = symbol.toUpperCase()
     const notConsidered: string[] = []
     let bars: Candle[] | null = null
@@ -538,7 +596,7 @@ export class MarketService {
       today: this.now()
     })
     if (o.narrative && this.d.complete && this.d.aiReady?.() && rec.classification !== 'no-signal') rec.narrative = await this.narrate(rec).catch(() => null)
-    this.saveRecommendation(rec)
+    if (o.save !== false) this.saveRecommendation(rec)
     return rec
   }
 

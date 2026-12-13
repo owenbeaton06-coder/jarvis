@@ -140,8 +140,6 @@ export function createKnowledgeModule(h: KnowledgeHost) {
     afterStart: () => {
       try {
         h.jobs.ensure('knowledge:maintain', { kind: 'knowledge', title: 'Knowledge Graph: maintenance', objective: 'Ingest new records, extract entities, link, discover and evaluate', recur: 'every:30m', payload: {}, priority: 3 }, true)
-        // First build soon after start (the structural graph takes about a second).
-        if (!store.kv('lastMaintenance')) setTimeout(() => void maintain().catch((e) => h.log('knowledge first build failed', e)), 20_000)
       } catch (e) {
         h.log('knowledge start-up failed', e)
       }

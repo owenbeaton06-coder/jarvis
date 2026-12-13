@@ -9,7 +9,7 @@ import { ArrowLeft, Clock, Crosshair, Minus, Plus, Search, X } from 'lucide-reac
 import type { UniverseData, UniverseGroup, UniverseNode } from '@shared/memoryUniverse'
 import { GROUP_INFO, UNIVERSE_GROUPS } from '@shared/memoryUniverse'
 import { call, errText } from '../lib/rpc'
-import { toast } from '../state/store'
+import { toast, useStore } from '../state/store'
 import { Detail, ListView } from '../memory/MemoryUniverse'
 import { NEXUS_GROUP_COLOR, UniverseScene, webglAvailable } from '../memory/universeScene'
 
@@ -164,6 +164,9 @@ export function NexusMemory({ reduced, centerOffset, onScale, onExit }: { reduce
             <ArrowLeft size={12} /> Nexus
           </button>
           <span className="font-display text-[11px] tracking-[0.3em] text-accent uppercase">Memory core</span>
+          <button className="hud-btn flex items-center gap-1.5 !py-1" onClick={() => useStore.setState({ centerView: 'knowledge', workspace: null })} title="Everything JARVIS knows across all branches and how it connects">
+            Knowledge Universe
+          </button>
           {data && (
             <span className="text-[11px] text-muted">
               {data.stats.memories} memories · {data.stats.conversations} conversations · {data.stats.projects} projects · {data.edges.length} links

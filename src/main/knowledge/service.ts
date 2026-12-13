@@ -356,9 +356,10 @@ export class KnowledgeService {
     let retrieval: MaintenanceReport['retrieval'] = null
     try {
       const last = this.store.kv('retrievalEvalAt')
-      if (!last || Date.now() - Date.parse(last) > DAY || embedded > 20) {
+      // Daily, after big changes, or until there is enough linked data to measure at all.
+      if (!last || Date.now() - Date.parse(last) > DAY || embedded > 20 || this.store.kv('retrievalAt5') === null) {
         retrieval = await this.evaluate()
-        this.store.setKv('retrievalEvalAt', this.store.now())
+        if (retrieval) this.store.setKv('retrievalEvalAt', this.store.now())
       }
     } catch (e) {
       errors.push(`evaluation: ${(e as Error).message}`)

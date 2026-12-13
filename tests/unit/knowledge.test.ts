@@ -357,3 +357,13 @@ describe('knowledge graph — Notion mirror (stub client; not verified against l
     expect(routeGroups('what time is it', 'standby').has('knowledge')).toBe(false)
   })
 })
+
+describe('knowledge graph — evaluation scheduling', () => {
+  it('an empty first run does not postpone the retrieval measurement', async () => {
+    const { db, store } = setup()
+    const kg = new KnowledgeService({ store, embedder: async () => fakeEmbedder, complete: async () => '{"items":[]}', aiReady: () => false, log: () => undefined })
+    expect((await kg.maintain()).retrieval).toBeNull() // nothing to measure yet
+    seed(db)
+    expect((await kg.maintain()).retrieval?.queries).toBeGreaterThan(0)
+  })
+})

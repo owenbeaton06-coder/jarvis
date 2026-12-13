@@ -40,8 +40,14 @@ test.afterAll(async () => {
   await app?.close()
 })
 
-test('Video Library: top-bar entry, filters, sort, thumbnail → key points, frames, apply-to-life', async () => {
-  await page.getByRole('button', { name: /Video Library/ }).first().click()
+test('Video Library: entry from Memory → Videos, filters, sort, thumbnail → key points, frames, apply-to-life', async () => {
+  // The top bar no longer has a Video Library shortcut: videos live in Memory (Branches).
+  await expect(page.getByRole('button', { name: /^Video Library/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'More sections' }).click()
+  await page.getByRole('menuitem', { name: 'Memory' }).click()
+  await page.getByRole('button', { name: /^Videos \(1\)/ }).click()
+  await page.getByTestId('memory-video-1').click()
+  await page.getByTestId('video-detail').getByRole('button', { name: /All videos/ }).click()
   const lib = page.getByTestId('video-library')
   await expect(lib).toBeVisible()
   const card = page.getByTestId('video-card-1')

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Newspaper, MonitorPlay } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Clapperboard, Newspaper } from 'lucide-react'
 import type { OperatingMode } from '@shared/types'
 import { load, openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -94,12 +94,6 @@ export function TopBar() {
         </button>
         <span className="data mx-1.5 shrink-0 text-[16px] text-ink/90">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
         <IconChip icon={<Newspaper size={15} />} tone="off" title="Daily briefing: weather, calendar, tasks, reminders and news" onClick={() => void load.briefing()} />
-        <IconChip icon={<Target size={15} />} tone="off" title="Performance Intelligence: goals, habits, time" onClick={() => useStore.setState({ centerView: 'performance', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<Telescope size={15} />} tone="off" title="Scientific Intelligence: Planet Discovery" onClick={() => useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<FolderTree size={15} />} tone="off" title="Document Centre: organize your files" onClick={() => useStore.setState({ centerView: 'documents', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<Wrench size={15} />} tone="off" title="Tools: 3D Design Studio, Video Creation Studio and more" onClick={() => useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<Images size={15} />} tone="off" title="Archive Centre: your photos, videos and screenshots" onClick={() => useStore.setState({ centerView: 'archive', workspace: null, financeOverlay: false })} />
-        <IconChip icon={<MonitorPlay size={15} />} tone="off" title="Video Library: videos JARVIS watched — summaries, key points and how to apply them" onClick={() => useStore.setState({ centerView: 'videos', workspace: null, financeOverlay: false })} />
         <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />
       </div>

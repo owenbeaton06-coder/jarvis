@@ -959,6 +959,16 @@ function MemorySettings({ s }: { s: S }) {
       <Row label="Review personal details" hint="Memories that mention health, finances, addresses, phone numbers or similar wait in Memory → Review until you approve them. Passwords, keys and card numbers are never stored.">
         <Toggle value={s.memory.askBeforeSensitive} onChange={(x) => updateSettings({ memory: { ...s.memory, askBeforeSensitive: x } })} label="Ask before keeping sensitive memories" />
       </Row>
+      <Row label="Knowledge graph AI" hint="Every 30 minutes JARVIS can use your AI provider to find people, organisations and ideas in new records and link them. Each call reads up to 6 records. Off keeps the graph built from your records' own links and on-device similarity only.">
+        <select aria-label="Knowledge graph AI calls" className="hud-input w-72" value={s.memory.graphAiCalls ?? 4} onChange={(e) => updateSettings({ memory: { ...s.memory, graphAiCalls: Number(e.target.value) } })}>
+          <option value={0}>Off</option>
+          <option value={1}>1 call per update</option>
+          <option value={2}>2 calls per update</option>
+          <option value={4}>4 calls per update</option>
+          <option value={8}>8 calls per update</option>
+          <option value={12}>12 calls per update</option>
+        </select>
+      </Row>
       <Row label="Manage memories">
         <button className="hud-btn" onClick={() => useStore.setState({ settingsOpen: false, deckTab: 'memory' })}>
           Open memory manager

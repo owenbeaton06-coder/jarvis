@@ -404,6 +404,8 @@ export class KnowledgeScene {
     const want: number[] = []
     const add = (i: number) => this.shown(i) && !want.includes(i) && want.push(i)
     if (this.selected !== null) add(this.selected)
+    // Clusters are always named (they say what they hold and that they can be opened).
+    this.nodes.forEach((n, i) => n.sourceType === 'cluster' && add(i))
     for (const i of this.neighbors) if (want.length < 16) add(i)
     for (const i of this.highlighted) if (want.length < 30) add(i)
     const top = this.nodes.map((_, i) => i).sort((a, b) => this.weight(b) - this.weight(a))

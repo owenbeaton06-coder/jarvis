@@ -36,6 +36,8 @@ export interface IntelligenceHost {
   window: () => BrowserWindow | null
   /** Starts the repository-analysis worker. */
   analyzerWorker: () => import('node:worker_threads').Worker
+  /** Knowledge graph lookup as a given branch (permission-filtered for that branch). */
+  knowledge?: (query: string, branch: 'engineering' | 'strategy', max?: number) => Promise<string[]>
 }
 
 export interface IntelligenceModule extends AppModule {
@@ -92,6 +94,7 @@ export function createIntelligenceModule(h: IntelligenceHost): IntelligenceModul
   }
   const pool = new AnalyzerPool(h.analyzerWorker)
   engineering = new EngineeringService({
+    knowledge: h.knowledge ? (q, max) => h.knowledge!(q, 'engineering', max) : undefined,
     analyzeOffThread: (root, prev) => pool.analyze(root, prev),
     db: h.repos.db.$raw,
     dataDir: h.dataDir,
@@ -117,6 +120,7 @@ export function createIntelligenceModule(h: IntelligenceHost): IntelligenceModul
   })
   engineering.start()
   strategy = new StrategyService({
+    knowledge: h.knowledge ? (q, max) => h.knowledge!(q, 'strategy', max) : undefined,
     db: h.repos.db.$raw,
     emit: h.emit,
     log: h.log,

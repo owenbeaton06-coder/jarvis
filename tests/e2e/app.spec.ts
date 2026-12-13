@@ -339,8 +339,7 @@ test('workspaces: timeline with bookmarks, project intelligence, profile, knowle
   await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Profile' }).click()
   await expect(page.getByText('What JARVIS calls you')).toBeVisible()
 
-  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Knowledge graph' }).click()
-  await expect(page.locator('canvas').last()).toBeVisible()
+  // The simpler graph is still served (the browser app uses it) …
   const graph = (await call('graph.get')) as { edges: { kind: string }[] }
   expect(graph.edges.some((e) => e.kind === 'belongs')).toBe(true)
 
@@ -348,8 +347,10 @@ test('workspaces: timeline with bookmarks, project intelligence, profile, knowle
   await page.getByPlaceholder(/Search your documents/).fill('when is the public launch?')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(page.getByText('tickr-plan.md', { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
+  // … but on the Mac the Workspaces "Knowledge graph" entry opens the Knowledge Universe.
+  await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Knowledge graph' }).click()
   await expect(page.getByRole('navigation', { name: 'Workspaces' })).toHaveCount(0)
+  await expect(page.getByTestId('knowledge-universe')).toBeVisible()
   // The assistant's own tool reaches the same index.
   const tool = (await call('tools.list')) as { name: string }[]
   expect(tool.map((t) => t.name)).toEqual(expect.arrayContaining(['library_search', 'project_overview']))

@@ -44,6 +44,7 @@ import {
   type TimeEntry
 } from '@shared/performance'
 import type { Repos } from '../db'
+import { relatedSection, type KnowledgeLookup } from '../knowledge/related'
 import { computeForecast, meaningfulChange, MIN_TRACKED_DAYS, simulate, type EstimationHistory, type FcGoal, type ForecastInput, type ForecastStatus, type ScenarioChange, type ServedForecast, type ServedGoalForecast, type Simulation } from '@shared/forecasting'
 
 export interface PerfDeps {
@@ -56,6 +57,8 @@ export interface PerfDeps {
   /** AI interpretation of measured findings (returns JSON text); throws when unavailable. */
   complete?: (p: { system: string; prompt: string; maxTokens?: number }) => Promise<string>
   remember?: (text: string) => Promise<unknown>
+  /** Knowledge graph lookup for this branch (what the user's goals connect to). */
+  knowledge?: KnowledgeLookup
   notify?: (title: string, body: string) => void
   /** Notion export (one-way, user-triggered). */
   notion?: () => { createPage(parent: { pageId?: string }, title: string, content: string): Promise<{ id: string; url: string }> } | null
@@ -863,9 +866,10 @@ export class PerformanceService {
     if (this.d.complete && findings.length) {
       try {
         const past = this.recommendations('all').slice(0, 10).map((r) => `${r.title} → ${r.status}`)
+        const related = await relatedSection(this.d.knowledge, views.filter((g) => g.status !== 'completed').slice(0, 8).map((g) => g.name).join('; '), { max: 6 })
         const txt = await this.d.complete({
           system: 'You are the Performance Coach inside J.A.R.V.I.S. You interpret measured findings about the user’s goals and suggest concrete improvements. Use ONLY the facts given; never invent numbers, dates or reasons. When a reason is a guess, set basis "hypothesis" and say so in "why". Be direct and specific. Reply with JSON only.',
-          prompt: `Today: ${ymd(this.clock())}.\nGoals:\n${views.map((g) => `#${g.id} ${g.name} [${g.kind}, ${g.category ?? 'no category'}, ${g.priority}, ${g.status}] ${g.progress}% (${g.progressSource}); target ${g.targetDate ?? 'none'}; ${g.forecast.note}`).join('\n')}\n\nForecasts (calculated deterministically; quote, do not recompute):\n${this.forecastNow().goals.filter((f) => f.method !== 'done').map((f) => `#${f.goalId}: predicted ${f.predicted ?? 'none'} (${f.status}); needs ${f.requiredWeeklyH ?? '?'} h/week, gets ${f.allocatedWeeklyH ?? '?'} h/week; probability ${f.probability === null ? `not shown (${f.probabilityNote})` : `${Math.round(f.probability * 100)}% (${f.confidence} confidence)`}`).join('\n')}\n\nMeasured findings:\n${findings.map((f, i) => `F${i} [${f.kind}${f.goalId ? ` goal #${f.goalId}` : ''}] ${f.facts.join(' ')}`).join('\n')}\n\nPrevious recommendations and what the user decided: ${past.join('; ') || 'none'}.\n\nReturn up to 6 recommendations, most important first: [{"title": short, "goalId": number|null, "observed": what the data shows (cite F-numbers), "why": why it matters, "data": ["exact facts from the findings"], "action": the suggested action, "benefit": expected benefit, "confidence": "high"|"medium"|"low", "basis": "measured"|"estimate"|"hypothesis", "change": null or one of {"type":"deadline","goalId":n,"after":"YYYY-MM-DD"} | {"type":"priority","goalId":n,"after":"low|medium|high|critical"} | {"type":"status","goalId":n,"after":"paused|active"} | {"type":"split","goalId":n,"children":[{"name":"...","targetDate":"YYYY-MM-DD"|null}]}}]. Only propose a change when the findings clearly support it.`,
+          prompt: `Today: ${ymd(this.clock())}.\nGoals:\n${views.map((g) => `#${g.id} ${g.name} [${g.kind}, ${g.category ?? 'no category'}, ${g.priority}, ${g.status}] ${g.progress}% (${g.progressSource}); target ${g.targetDate ?? 'none'}; ${g.forecast.note}`).join('\n')}\n\nForecasts (calculated deterministically; quote, do not recompute):\n${this.forecastNow().goals.filter((f) => f.method !== 'done').map((f) => `#${f.goalId}: predicted ${f.predicted ?? 'none'} (${f.status}); needs ${f.requiredWeeklyH ?? '?'} h/week, gets ${f.allocatedWeeklyH ?? '?'} h/week; probability ${f.probability === null ? `not shown (${f.probabilityNote})` : `${Math.round(f.probability * 100)}% (${f.confidence} confidence)`}`).join('\n')}\n\nMeasured findings:\n${findings.map((f, i) => `F${i} [${f.kind}${f.goalId ? ` goal #${f.goalId}` : ''}] ${f.facts.join(' ')}`).join('\n')}\n\nPrevious recommendations and what the user decided: ${past.join('; ') || 'none'}.\n\nReturn up to 6 recommendations, most important first: [{"title": short, "goalId": number|null, "observed": what the data shows (cite F-numbers), "why": why it matters, "data": ["exact facts from the findings"], "action": the suggested action, "benefit": expected benefit, "confidence": "high"|"medium"|"low", "basis": "measured"|"estimate"|"hypothesis", "change": null or one of {"type":"deadline","goalId":n,"after":"YYYY-MM-DD"} | {"type":"priority","goalId":n,"after":"low|medium|high|critical"} | {"type":"status","goalId":n,"after":"paused|active"} | {"type":"split","goalId":n,"children":[{"name":"...","targetDate":"YYYY-MM-DD"|null}]}}]. Only propose a change when the findings clearly support it.${related ? `\n\n${related}\nYou may mention a related record in "why" or "action", but every number and finding must still come from the measured findings above.` : ''}`,
           maxTokens: 2500
         })
         const m = txt.match(/\[[\s\S]*\]/)

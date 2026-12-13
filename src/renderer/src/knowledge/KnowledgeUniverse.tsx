@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Check, Crosshair, ExternalLink, GitMerge, Layers, Link2, Loader2, Minus, Plus, RefreshCw, Search, Sparkles, Square, X } from 'lucide-react'
 import type { ContextFact, Discovery, GraphSlice, KFullStatus, KNode, KNodeDetail, KTimelineRow, Trust } from '@shared/knowledge'
-import { EDGE_LABEL, EDGE_TYPES, NODE_TYPES, TRUST_LABEL } from '@shared/knowledge'
+import { CLUSTERABLE, EDGE_LABEL, EDGE_TYPES, NODE_TYPES, TRUST_LABEL } from '@shared/knowledge'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { webglAvailable } from '../memory/universeScene'
@@ -44,16 +44,21 @@ export function KnowledgeUniverse() {
   const [trust, setTrust] = useState<Set<Trust>>(new Set(TRUSTS))
   const [since, setSince] = useState<(typeof SINCE)[number]['id']>('all')
   const [expired, setExpired] = useState(false)
+  // Large homogeneous sources (149 science candidates) start as one cluster so they don't crowd the view.
+  const [grouped, setGrouped] = useState<Set<string>>(new Set(Object.keys(CLUSTERABLE)))
   const [tab, setTab] = useState<Tab>('explore')
   const [selected, setSelected] = useState<number | null>(null)
   const [hover, setHover] = useState<{ node: KNode; x: number; y: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Nodes in the scene (the slice plus anything expanded), read after the scene is updated.
+  const [shown, setShown] = useState(0)
 
   const query = useMemo(() => {
     const d = SINCE.find((s) => s.id === since)!.days
-    return { limit, trust: trust.size === TRUSTS.length ? undefined : [...trust], since: d ? new Date(Date.now() - d * 86400000).toISOString() : undefined, includeExpired: expired }
-  }, [limit, trust, since, expired])
+    return { limit, trust: trust.size === TRUSTS.length ? undefined : [...trust], since: d ? new Date(Date.now() - d * 86400000).toISOString() : undefined, includeExpired: expired, group: [...grouped] }
+  }, [limit, trust, since, expired, grouped])
+  const ungroup = (sourceType: string) => setGrouped((g) => new Set([...g].filter((x) => x !== sourceType)))
 
   const loadSlice = () =>
     void call('kg.slice', query).then(
@@ -69,7 +74,8 @@ export function KnowledgeUniverse() {
     if (!gl || !host.current || !labels.current) return
     let s: KnowledgeScene
     try {
-      s = new KnowledgeScene(host.current, labels.current, { hover: (node, x, y) => setHover(node ? { node, x, y } : null), select: (n) => setSelected(n?.id ?? null) }, { reducedMotion: reduced })
+      // Selecting a cluster opens it: its members load individually.
+      s = new KnowledgeScene(host.current, labels.current, { hover: (node, x, y) => setHover(node ? { node, x, y } : null), select: (n) => (n && n.sourceType === 'cluster' && n.sourceId ? ungroup(n.sourceId) : setSelected(n?.id ?? null)) }, { reducedMotion: reduced })
     } catch (e) {
       setError(`3D view unavailable: ${errText(e)}`)
       return
@@ -83,6 +89,7 @@ export function KnowledgeUniverse() {
   useEffect(() => {
     if (!slice || !scene.current) return
     scene.current.setData(slice)
+    setShown(scene.current.size)
     scene.current.setVisibleTypes(types)
     if (selected !== null) scene.current.select(selected, false)
   }, [slice])
@@ -114,6 +121,7 @@ export function KnowledgeUniverse() {
     try {
       const s = await call('kg.expand', id, 1)
       scene.current?.setData(s, true)
+      if (scene.current) setShown(scene.current.size)
       scene.current?.setVisibleTypes(types)
     } catch (e) {
       toast(errText(e), 'error')
@@ -165,10 +173,16 @@ export function KnowledgeUniverse() {
         <label className="flex items-center gap-1 text-[11px] text-muted">
           <input type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} /> Show no-longer-current
         </label>
+        {Object.entries(CLUSTERABLE).map(([k, label]) => (
+          <label key={k} className="flex items-center gap-1 text-[11px] text-muted" title={`Show all ${label.toLowerCase()} as one node`}>
+            <input type="checkbox" checked={grouped.has(k)} onChange={(e) => setGrouped((g) => (e.target.checked ? new Set([...g, k]) : new Set([...g].filter((x) => x !== k))))} /> Group {label.toLowerCase()}
+          </label>
+        ))}
         <div className="ml-auto flex items-center gap-2 text-[11px] text-muted">
           {slice && (
             <span data-testid="kg-count">
-              Showing {scene.current?.size ?? slice.nodes.length} of {slice.total.nodes} · {slice.total.edges} relationships
+              Showing {(shown || slice.nodes.length) - (slice.clusters?.length ?? 0) + (slice.clusters ?? []).reduce((s, c) => s + c.count, 0)} of {slice.total.nodes} · {slice.total.edges} relationships
+              {slice.clusters?.length ? ` · ${slice.clusters.map((c) => `${c.count} ${c.label.toLowerCase()} grouped`).join(', ')}` : ''}
             </span>
           )}
           {slice?.truncated && (
@@ -673,6 +687,7 @@ function Ask({ onPick, highlight }: { onPick: (id: number) => void; highlight: (
 }
 
 function StatusFooter({ status }: { status: KFullStatus | null }) {
+  const calls = useStore((s) => s.settings?.memory.graphAiCalls ?? 4)
   if (!status) return null
   return (
     <div className="border-t border-white/8 px-2 py-1.5 text-[10px] text-faint" data-testid="kg-status">
@@ -685,7 +700,7 @@ function StatusFooter({ status }: { status: KFullStatus | null }) {
         {' · '}
         {status.semantic ? 'on-device meaning search' : 'keyword only (embedding model missing)'}
       </div>
-      {status.pendingExtraction > 0 && <div>{status.pendingExtraction} record(s) awaiting AI entity extraction (a few per run)</div>}
+      {status.pendingExtraction > 0 && <div>{status.pendingExtraction} record(s) awaiting AI entity extraction ({calls ? `${calls} AI call${calls === 1 ? '' : 's'} of up to 6 records per update` : 'off'} · Settings → Memory)</div>}
       {status.errors.length > 0 && <div className="text-amber">Last update: {status.errors.length} issue(s) — {status.errors[0]}</div>}
       <div>Notion export: {status.notion.enabled ? `on (${status.notion.pages} page${status.notion.pages === 1 ? '' : 's'}${status.notion.lastError ? `; ${status.notion.lastError}` : ''})` : 'off'}</div>
     </div>

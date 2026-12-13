@@ -21,6 +21,8 @@ export interface KnowledgeHost {
   complete: (p: { system: string; prompt: string; maxTokens?: number }) => Promise<string>
   aiReady: () => boolean
   notion: () => NotionWriter | null
+  /** AI extraction calls allowed per maintenance run (Settings → Memory; 0 = off). */
+  extractBudget?: () => number
   /** The user's own UI acts as the user: it may see every non-secret tag. */
   uiBranch?: string
 }
@@ -34,7 +36,7 @@ export function summary(r: MaintenanceReport): KMaintenanceSummary {
 
 export function createKnowledgeModule(h: KnowledgeHost) {
   const store = new KnowledgeStore(h.db)
-  const kg = new KnowledgeService({ store, embedder: h.embedder, complete: h.complete, aiReady: h.aiReady, log: h.log })
+  const kg = new KnowledgeService({ store, embedder: h.embedder, complete: h.complete, aiReady: h.aiReady, log: h.log, extractBudget: h.extractBudget })
   const changed = () => h.emit({ type: 'data-changed', entity: 'knowledge' })
   const branch = h.uiBranch ?? UI
 
@@ -62,7 +64,7 @@ export function createKnowledgeModule(h: KnowledgeHost) {
 
   const handlers = () => ({
     'kg.status': () => status(),
-    'kg.slice': (q?: import('@shared/knowledge').KSliceQuery) => store.slice({ branch, ...(q ?? {}) }),
+    'kg.slice': (q?: import('@shared/knowledge').KSliceQuery) => store.slice({ ...(q ?? {}), branch }),
     'kg.node': (id: number) => detail(id),
     'kg.expand': (id: number, depth?: number) => store.neighbors(num.parse(id), { branch, depth: depth ?? 1, limit: 150 }),
     'kg.search': (q: string) => store.search(z.string().max(300).parse(q), { branch, limit: 40 }),

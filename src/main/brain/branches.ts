@@ -37,6 +37,8 @@ export interface BranchDeps {
   strategy?: () => { opportunities: number; fresh: number; sources: { name: string; enabled: boolean; lastError: string | null; needs: string | null }[]; lastScan: string | null; scanFailed: boolean }
   science?: () => import('@shared/science/types').ScienceOverview & { calibration: { attempted: number; recovered: number } }
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
+  /** Knowledge Graph 2.0: size, last maintenance, errors and the measured retrieval quality. */
+  knowledge?: () => Promise<{ nodes: number; edges: number; lastMaintenance: string | null; errors: string[]; retrievalAt5: number | null; retrievalBaseline: number | null; discoveriesNew: number; pendingExtraction: number; semantic: boolean; aiCalls: number; jobStatus: string | null }>
   /** Self-Improvement Intelligence: governance state and lifecycle counts. */
   evolution?: () => { enabled: boolean; paused: boolean; autonomous: boolean; proposals: number; pending: number; experiments: number; lastMonitor: string | null; lastAnalysis: string | null; busy: boolean; lastError: string | null }
   documents?: () => { folders: { path: string; exists: boolean; watch: boolean }[]; open: number; batches: { status: string; organized: number; at: string }[] }
@@ -299,17 +301,44 @@ export class BranchService {
       case 'memory': {
         const total = this.d.repos.memories.count()
         const pending = this.d.repos.memories.pending().length
+        const kg = await this.d.knowledge?.().catch(() => null)
+        // The graph is maintained every 30 minutes; over 2 hours without a pass means the job is not running.
+        const kgStale = !!kg && (!kg.lastMaintenance || Date.now() - Date.parse(kg.lastMaintenance) > 2 * 3600_000)
+        const kgDegraded = !!kg && (kg.errors.length > 0 || kgStale || !kg.semantic)
+        const pct = (x: number | null): string => (x === null ? 'not measured yet' : `${Math.round(x * 100)}%`)
+        const kgConn: BranchConnection[] = kg
+          ? [
+              {
+                name: 'Knowledge Graph 2.0',
+                state: kgDegraded ? 'error' : 'connected',
+                detail: `${kg.nodes} items · ${kg.edges} links · ${kg.lastMaintenance ? `updated ${new Date(kg.lastMaintenance).toLocaleString()}` : 'not built yet'}${kgStale && kg.lastMaintenance ? ' (overdue)' : ''}${kg.errors.length ? ` · ${kg.errors.length} issue(s): ${kg.errors[0].slice(0, 120)}` : ''}${kg.semantic ? '' : ' · on-device embeddings unavailable'}`
+              },
+              { name: 'Graph AI extraction', state: kg.aiCalls === 0 ? 'off' : aiDown ? 'error' : 'available', detail: kg.aiCalls === 0 ? 'off (Settings → Memory)' : `${kg.aiCalls} call(s) per update · ${kg.pendingExtraction} record(s) waiting`, settings: 'memory' }
+            ]
+          : []
         return {
           ok: true,
           attention: pending > 0,
+          degraded: kgDegraded,
           verified: true,
-          why: pending ? `${pending} memory item(s) waiting for your review` : `${total} memories`,
+          why: pending ? `${pending} memory item(s) waiting for your review` : kgDegraded ? `Knowledge graph: ${kg!.errors[0]?.slice(0, 100) ?? (kgStale ? 'maintenance overdue' : 'semantic search unavailable')}` : `${total} memories`,
           connections: [
+            ...kgConn,
             { name: 'Local database', state: 'connected', detail: `${total} memories` },
             { name: 'Conflict and extraction checks (AI utility model)', state: aiDown ? 'error' : 'available', detail: aiDown ? 'AI provider unavailable: new memories are saved without conflict checks' : 'compares new memories with similar ones' },
             { name: 'Automatic extraction', state: this.d.settings().memory.autoExtract ? 'connected' : 'off', detail: this.d.settings().memory.autoExtract ? 'learns from conversations when idle' : 'off', settings: 'memory' }
           ],
-          facts: [{ label: 'Waiting for review', value: String(pending) }]
+          facts: [
+            { label: 'Waiting for review', value: String(pending) },
+            ...(kg
+              ? [
+                  { label: 'Graph items / links', value: `${kg.nodes} / ${kg.edges}` },
+                  { label: 'Graph retrieval@5 (vs similarity only)', value: `${pct(kg.retrievalAt5)} vs ${pct(kg.retrievalBaseline)}` },
+                  { label: 'New discoveries', value: String(kg.discoveriesNew) },
+                  { label: 'Maintenance job', value: kg.jobStatus ?? 'not scheduled' }
+                ]
+              : [])
+          ]
         }
       }
       case 'spatial': {

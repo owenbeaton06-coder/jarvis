@@ -4,7 +4,7 @@
 // facts that stop being true get a valid_to date instead of being deleted.
 import type Database from 'better-sqlite3'
 import type { Access, Discovery, GraphSlice, KEdge, KHistory, KNode, KStatus, Trust } from '@shared/knowledge'
-import { mayAccess, normName } from '@shared/knowledge'
+import { CLUSTERABLE, mayAccess, normName } from '@shared/knowledge'
 
 const J = <T,>(s: unknown, fb: T): T => {
   try {
@@ -296,7 +296,7 @@ export class KnowledgeStore {
     return { nodes, edges: [...edges.values()].filter((e) => ids.has(e.src) && ids.has(e.dst)), total: this.counts(), truncated: seen.size >= (o.limit ?? 120) }
   }
   /** A bounded view for visualisation: the most important / most connected current nodes and their edges. */
-  slice(o: { branch: string; limit?: number; types?: string[]; minImportance?: number; since?: string; until?: string; trust?: Trust[]; includeExpired?: boolean }): GraphSlice {
+  slice(o: { branch: string; limit?: number; types?: string[]; minImportance?: number; since?: string; until?: string; trust?: Trust[]; includeExpired?: boolean; group?: string[] }): GraphSlice {
     const limit = Math.max(10, Math.min(1500, o.limit ?? 400))
     const where: string[] = [`n.access IN (${this.allowed(o.branch)})`, "json_extract(n.meta, '$.mergedInto') IS NULL"]
     const args: unknown[] = []
@@ -306,12 +306,31 @@ export class KnowledgeStore {
     if (o.minImportance) (where.push('n.importance >= ?'), args.push(o.minImportance))
     if (o.since) (where.push('n.created_at >= ?'), args.push(o.since))
     if (o.until) (where.push('n.created_at <= ?'), args.push(o.until))
+    const group = (o.group ?? []).filter((g) => g in CLUSTERABLE)
+    const filters = [...where]
+    const filterArgs = [...args]
+    if (group.length) (where.push(`n.source_type NOT IN (${group.map(() => '?').join(',')})`), args.push(...group))
     const rows = this.db.prepare(`SELECT n.*, (SELECT count(*) FROM kg_edges e WHERE (e.src = n.id OR e.dst = n.id) AND e.valid_to IS NULL) AS degree FROM kg_nodes n WHERE ${where.join(' AND ')} ORDER BY n.importance * 2 + min(degree, 20) / 10.0 DESC LIMIT ?`).all(...args, limit) as Record<string, unknown>[]
     const nodes = rows.map((r) => this.toNode(r))
     const ids = nodes.map((n) => n.id)
     const edges = ids.length ? (this.db.prepare(`SELECT * FROM kg_edges WHERE src IN (${ids.map(() => '?').join(',')}) AND dst IN (${ids.map(() => '?').join(',')}) ${o.includeExpired ? '' : 'AND valid_to IS NULL'} AND access IN (${this.allowed(o.branch)}) LIMIT 6000`).all(...ids, ...ids) as Record<string, unknown>[]).map((r) => this.toEdge(r)) : []
     const total = this.counts()
-    return { nodes, edges, total, truncated: total.nodes > nodes.length }
+    const clusters: NonNullable<GraphSlice['clusters']> = []
+    group.forEach((g, i) => {
+      const members = `SELECT n.id FROM kg_nodes n WHERE ${filters.join(' AND ')} AND n.source_type = ?`
+      const count = (this.db.prepare(`SELECT count(*) AS c FROM (${members})`).get(...filterArgs, g) as { c: number }).c
+      if (!count) return
+      const id = -(i + 1)
+      const at = this.now()
+      nodes.push({ id, key: `cluster:${g}`, type: 'research', name: `${CLUSTERABLE[g]} (${count})`, description: `${count} ${CLUSTERABLE[g].toLowerCase()} grouped into one node. Select it to show them individually.`, meta: { cluster: g, count }, sourceType: 'cluster', sourceId: g, trust: 'unverified', confidence: 1, importance: 0.6, access: 'normal', validFrom: null, validTo: null, createdAt: at, updatedAt: at, degree: count })
+      clusters.push({ sourceType: g, label: CLUSTERABLE[g], count, nodeId: id })
+      // The members' links to shown nodes, combined into one link per (shown node, type).
+      if (!ids.length) return
+      const inIds = ids.map(() => '?').join(',')
+      const linked = this.db.prepare(`SELECT CASE WHEN e.src IN (${members}) THEN e.dst ELSE e.src END AS other, e.type, max(e.confidence) AS confidence, max(e.explicit) AS explicit, count(*) AS n FROM kg_edges e WHERE e.valid_to IS NULL AND e.access IN (${this.allowed(o.branch)}) AND ((e.src IN (${members}) AND e.dst IN (${inIds})) OR (e.dst IN (${members}) AND e.src IN (${inIds}))) GROUP BY other, e.type`).all(...filterArgs, g, ...filterArgs, g, ...ids, ...filterArgs, g, ...ids) as { other: number; type: string; confidence: number; explicit: number; n: number }[]
+      linked.forEach((l, j) => edges.push({ id: id * 100000 - j, src: id, dst: l.other, type: l.type, confidence: l.confidence, strength: Math.min(1, l.n / 10), explicit: !!l.explicit, access: 'normal', validFrom: null, validTo: null, createdAt: at, updatedAt: at, sources: [{ sourceType: 'cluster', sourceId: g, evidence: `${l.n} link(s) from ${CLUSTERABLE[g].toLowerCase()}`, confidence: l.confidence, at }] }))
+    })
+    return { nodes, edges, total, truncated: total.nodes > nodes.length - clusters.length + clusters.reduce((s, c) => s + c.count, 0), ...(clusters.length ? { clusters } : {}) }
   }
   counts(): { nodes: number; edges: number } {
     return { nodes: (this.db.prepare("SELECT count(*) AS n FROM kg_nodes WHERE valid_to IS NULL AND json_extract(meta, '$.mergedInto') IS NULL").get() as { n: number }).n, edges: (this.db.prepare('SELECT count(*) AS n FROM kg_edges WHERE valid_to IS NULL').get() as { n: number }).n }

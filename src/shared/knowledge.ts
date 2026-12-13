@@ -1,0 +1,182 @@
+// KNOWLEDGE GRAPH 2.0 — shared model. One graph for every branch: nodes and relationships derived from
+// JARVIS's own records, each with provenance, trust, confidence, a validity period and an access tag.
+// Pure rules (normalisation, permissions, scoring) live here so they are tested and identical everywhere.
+
+export const NODE_TYPES = ['person', 'organization', 'project', 'memory', 'conversation', 'document', 'event', 'decision', 'goal', 'task', 'concept', 'technology', 'location', 'research', 'financial', 'software', 'video', 'note', 'custom'] as const
+export type NodeType = (typeof NODE_TYPES)[number]
+
+export const EDGE_TYPES = ['related_to', 'part_of', 'created_by', 'depends_on', 'influences', 'contradicts', 'supports', 'derived_from', 'connected_to', 'replaces', 'occurred_before', 'occurred_after', 'belongs_to', 'mentions', 'about'] as const
+export type EdgeType = (typeof EDGE_TYPES)[number]
+
+export const EDGE_LABEL: Record<string, string> = {
+  related_to: 'related to',
+  part_of: 'part of',
+  created_by: 'created by',
+  depends_on: 'depends on',
+  influences: 'influences',
+  contradicts: 'contradicts',
+  supports: 'supports',
+  derived_from: 'derived from',
+  connected_to: 'connected to',
+  replaces: 'replaces',
+  occurred_before: 'occurred before',
+  occurred_after: 'occurred after',
+  belongs_to: 'belongs to',
+  mentions: 'mentions',
+  about: 'about'
+}
+
+/** user: the user said or confirmed it · verified: from an external source with a citation · inferred: AI · unverified: an assumption. */
+export type Trust = 'user' | 'verified' | 'inferred' | 'unverified'
+export const TRUST_LABEL: Record<Trust, string> = { user: 'Confirmed by you', verified: 'Externally verified', inferred: 'AI inference', unverified: 'Unverified assumption' }
+
+/**
+ * Access tags. A branch only retrieves knowledge whose tag it may see; an inferred relationship always
+ * carries the most restrictive tag of what it was derived from. 'secret' is never retrieved by anyone.
+ */
+export type Access = 'normal' | 'finance' | 'mail' | 'personal' | 'secret'
+export const ACCESS_RANK: Record<Access, number> = { normal: 0, personal: 1, finance: 2, mail: 2, secret: 9 }
+export const BRANCH_ACCESS: Record<string, Access[]> = {
+  brain: ['normal', 'personal', 'finance', 'mail'],
+  memory: ['normal', 'personal', 'finance', 'mail'],
+  finance: ['normal', 'finance'],
+  integrations: ['normal', 'mail'],
+  performance: ['normal', 'personal'],
+  evolution: ['normal'],
+  intelligence: ['normal'],
+  science: ['normal'],
+  engineering: ['normal'],
+  strategy: ['normal'],
+  documents: ['normal'],
+  archive: ['normal', 'personal'],
+  studio: ['normal'],
+  learn: ['normal'],
+  voice: ['normal', 'personal'],
+  spatial: ['normal'],
+  automation: ['normal', 'personal']
+}
+export function mayAccess(branch: string, access: Access): boolean {
+  if (access === 'secret') return false
+  return (BRANCH_ACCESS[branch] ?? ['normal']).includes(access)
+}
+/** The more restrictive of two tags (inferences inherit the strictest source). */
+export function stricter(a: Access, b: Access): Access {
+  return ACCESS_RANK[a] >= ACCESS_RANK[b] ? a : b
+}
+
+export interface KNode {
+  id: number
+  key: string
+  type: string
+  name: string
+  description: string
+  meta: Record<string, unknown>
+  sourceType: string
+  sourceId: string | null
+  trust: Trust
+  confidence: number
+  importance: number
+  access: Access
+  validFrom: string | null
+  validTo: string | null
+  createdAt: string
+  updatedAt: string
+  degree?: number
+}
+
+export interface KEdge {
+  id: number
+  src: number
+  dst: number
+  type: string
+  confidence: number
+  strength: number
+  explicit: boolean
+  access: Access
+  validFrom: string | null
+  validTo: string | null
+  createdAt: string
+  updatedAt: string
+  sources: { sourceType: string; sourceId: string | null; evidence: string; confidence: number; at: string }[]
+}
+
+export interface KHistory {
+  id: number
+  at: string
+  entity: 'node' | 'edge'
+  entityId: number
+  action: string
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  actor: string
+  reason: string
+}
+
+export interface Discovery {
+  id: number
+  at: string
+  kind: 'relationship' | 'pattern' | 'contradiction' | 'gap' | 'reusable' | 'improvement' | 'duplicate' | 'stale'
+  title: string
+  why: string
+  evidence: string[]
+  nodeIds: number[]
+  confidence: number
+  status: 'new' | 'dismissed' | 'accepted'
+}
+
+export interface GraphSlice {
+  nodes: KNode[]
+  edges: KEdge[]
+  total: { nodes: number; edges: number }
+  /** True when more nodes exist than were returned (load more by expanding nodes). */
+  truncated: boolean
+}
+
+export interface ContextFact {
+  node: Pick<KNode, 'id' | 'type' | 'name' | 'description' | 'trust' | 'confidence' | 'sourceType' | 'sourceId' | 'validTo'>
+  score: number
+  /** How it was reached: direct semantic match, or via a relationship from a match. */
+  via: string
+}
+
+export interface KStatus {
+  nodes: number
+  edges: number
+  byType: Record<string, number>
+  byTrust: Record<string, number>
+  pendingSources: number
+  lastIngest: string | null
+  lastMaintenance: string | null
+  semantic: boolean
+  retrievalAt5: number | null
+  discoveriesNew: number
+}
+
+/** Normalise an entity name for duplicate detection ("OpenAI, Inc." ≈ "openai"). */
+export function normName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/\b(inc|ltd|llc|corp|co|the|plc|gmbh)\b\.?/g, ' ')
+    .replace(/[^a-z0-9+#.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Retrieval score: semantic match first, then how strongly and reliably it is connected, how recent and
+ * how important it is, and how trustworthy its source is.
+ */
+export function relevance(o: { similarity: number; edgeWeight: number; ageDays: number; importance: number; trust: Trust; expired: boolean }): number {
+  const trust = { user: 1, verified: 0.9, inferred: 0.7, unverified: 0.5 }[o.trust]
+  const recency = Math.exp(-o.ageDays / 365)
+  return (o.similarity * 0.55 + o.edgeWeight * 0.2 + recency * 0.1 + o.importance * 0.15) * trust * (o.expired ? 0.4 : 1)
+}
+
+/** Cosine similarity of two normalised vectors. */
+export function cosine(a: Float32Array, b: Float32Array): number {
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
+  return s
+}

@@ -63,6 +63,8 @@ export interface ToolServices {
   knowledge?: import('../knowledge/module').KnowledgeModule
   /** Agent Workforce (missions, agents, approvals). */
   workforce?: import('../workforce/module').WorkforceModule
+  /** Hockey Intelligence Centre. */
+  hockey?: import('../hockey/module').HockeyModule
   autonomy?: import('../autonomy/service').AutonomyService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService
@@ -120,7 +122,7 @@ export interface Tool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Operating modes in which the model is offered this tool (default: all). */
   modes?: OperatingMode[]
   /** Grouping for the permission manager. */
-  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva' | 'archive' | 'studio' | 'documents' | 'performance' | 'chess' | 'science' | 'design' | 'web' | 'looks' | 'engineering' | 'strategy' | 'evolution' | 'video' | 'knowledge' | 'workforce'
+  category?: 'memory' | 'productivity' | 'information' | 'calendar' | 'desktop' | 'files' | 'system' | 'email' | 'browser' | 'vision' | 'accessibility' | 'visual' | 'finance' | 'notion' | 'canva' | 'archive' | 'studio' | 'documents' | 'performance' | 'chess' | 'science' | 'design' | 'web' | 'looks' | 'engineering' | 'strategy' | 'evolution' | 'video' | 'knowledge' | 'workforce' | 'hockey'
   /** What to record in the activity log for this call (default: the input). Use to keep content out of logs. */
   logArgs?: (input: z.infer<S>) => unknown
   /** Default for 'confirm' tools when the user has not chosen; 'safe' defaults to auto, 'always-confirm' to ask. */

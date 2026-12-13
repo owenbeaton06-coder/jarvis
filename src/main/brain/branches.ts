@@ -39,6 +39,8 @@ export interface BranchDeps {
   performance?: () => { active: number; atRisk: number; overdue: number; habits: number; running: boolean; lastReport: string | null; calendar: boolean }
   /** Knowledge Graph 2.0: size, last maintenance, errors and the measured retrieval quality. */
   knowledge?: () => Promise<{ nodes: number; edges: number; lastMaintenance: string | null; errors: string[]; retrievalAt5: number | null; retrievalBaseline: number | null; discoveriesNew: number; pendingExtraction: number; semantic: boolean; aiCalls: number; jobStatus: string | null }>
+  /** Hockey Intelligence: database size, last research cycle, source status. */
+  hockey?: () => { players: number; profiles: number; prospects: number; lastCycle: string | null; sources: { name: string; status: string; lastError: string | null }[] } | undefined
   /** Agent Workforce: organisation, missions, approvals, today's failures and budget use. */
   workforce?: () => { enabled: boolean; agents: number; activeMissions: number; approvals: number; failedToday: number; lastError: string | null; tokensToday: number; dailyTokens: number; running: number } | undefined
   /** Self-Improvement Intelligence: governance state and lifecycle counts. */
@@ -550,6 +552,25 @@ export class BranchService {
             { label: 'Projects', value: String(s.projects) },
             { label: 'Jobs running', value: String(s.active) },
             { label: 'Spend this month', value: `$${s.spend.toFixed(2)}` }
+          ]
+        }
+      }
+      case 'hockey': {
+        const hk = this.d.hockey?.()
+        if (!hk) return { ok: false, why: 'Hockey Intelligence runs in the JARVIS Mac app.', connections: [] }
+        const nhl = hk.sources.find((s) => s.name.startsWith('NHL'))
+        const stale = !hk.lastCycle || Date.now() - Date.parse(hk.lastCycle) > 12 * 3600_000
+        return {
+          ok: true,
+          degraded: nhl?.status === 'error' || stale,
+          verified: !!hk.lastCycle && nhl?.status === 'ok',
+          why: nhl?.status === 'error' ? `NHL data unavailable: ${nhl.lastError ?? 'error'}` : stale ? (hk.lastCycle ? 'Research job overdue' : 'Not updated yet') : `${hk.players} players · ${hk.prospects} prospects`,
+          connections: hk.sources.map((s) => ({ name: s.name, state: s.status === 'ok' ? 'connected' : s.status === 'error' ? 'error' : s.status === 'not configured' ? 'not-configured' : 'available', detail: s.status === 'error' ? (s.lastError ?? 'error') : s.status })),
+          facts: [
+            { label: 'Players', value: String(hk.players) },
+            { label: 'Full profiles', value: String(hk.profiles) },
+            { label: 'Prospects', value: String(hk.prospects) },
+            { label: 'Last research', value: hk.lastCycle ? new Date(hk.lastCycle).toLocaleString() : 'never' }
           ]
         }
       }

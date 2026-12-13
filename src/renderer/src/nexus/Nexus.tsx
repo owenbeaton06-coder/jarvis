@@ -25,6 +25,7 @@ const RING: BranchId[] = [
   'engineering',
   'evolution',
   'workforce',
+  'hockey',
   'studio',
   'documents',
   'archive',
@@ -56,7 +57,8 @@ const SHORT: Record<BranchId, string> = {
   documents: 'Documents',
   performance: 'Performance',
   evolution: 'Evolution',
-  workforce: 'Workforce'
+  workforce: 'Workforce',
+  hockey: 'Hockey'
 }
 
 export const LINK: Record<LinkState, { label: string; color: string }> = {

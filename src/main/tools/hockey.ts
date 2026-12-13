@@ -1,0 +1,219 @@
+// Hockey Intelligence tools for the conversation: players, teams, standings, prospects, the draft,
+// comparisons (optionally era-adjusted), advanced analytics, trade evaluation, tactics, history and the
+// user's own hockey. Every answer carries its sources and as-of time, and keeps statistics, external
+// opinions and JARVIS projections apart.
+import { z } from 'zod'
+import { seasonLabel, TACTICS } from '@shared/hockey'
+import { defineTool, type Tool, type ToolContext } from './registry'
+
+const svc = (ctx: ToolContext) => {
+  if (!ctx.hockey) throw new Error('Hockey Intelligence runs in the JARVIS Mac app.')
+  return ctx.hockey.hockey
+}
+const when = (iso: unknown) => (iso ? new Date(String(iso)).toLocaleString() : 'unknown')
+
+/** Resolve a player by #id or name (best match first), loading from the database. */
+function resolve(ctx: ToolContext, q: string): { id: number; name: string; others: string[] } | null {
+  const t = q.trim()
+  if (/^#?\d{6,8}$/.test(t)) return { id: Number(t.replace('#', '')), name: t, others: [] }
+  const r = svc(ctx).search(t, 8).players as { id: number; name: string; team: string | null }[]
+  if (!r.length) return null
+  const exact = r.find((p) => p.name.toLowerCase() === t.toLowerCase()) ?? r[0]
+  return { id: exact.id, name: exact.name, others: r.filter((p) => p.id !== exact.id).map((p) => `${p.name} (#${p.id}${p.team ? `, ${p.team}` : ''})`) }
+}
+
+export const hockeyTools: Tool[] = [
+  defineTool({
+    name: 'hockey_player',
+    description: 'A hockey player’s profile from the Hockey Intelligence database: biography, position/handedness, team, draft, current NHL season, career by season and league (junior, college, Europe, NHL), MoneyPuck advanced stats (5v5 xGF%, Corsi, PDO, points/60), the JARVIS prospect projection (labelled), scouting notes split into statistical / external / JARVIS, contracts if recorded, and sources with dates.',
+    schema: z.object({ player: z.string().min(2).max(80).describe('name or NHL player id') }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey player', detail: i.player }),
+    run: async (i, ctx) => {
+      const r = resolve(ctx, i.player)
+      if (!r) return `No player matching “${i.player}” in the hockey database yet (it fills from NHL rosters and prospects; draft-eligible players appear in the draft rankings).`
+      const v = await svc(ctx).player(r.id)
+      const p = v.player
+      const nhl = v.seasons.filter((s) => s.game_type === 2)
+      const lines = nhl.slice(-12).map((s) => `${seasonLabel(Number(s.season))} ${s.league} ${s.team}: ${s.gp ?? '—'} GP, ${s.g ?? '—'} G, ${s.a ?? '—'} A, ${s.pts ?? '—'} P${s.save_pct ? `, SV% ${Number(s.save_pct).toFixed(3)}` : ''}`)
+      const adv = v.advanced.find((x) => x.situation === '5on5')
+      return [
+        `${p.full_name} (#${p.id}) — ${p.position ?? '?'}, shoots ${p.shoots ?? '?'}, ${p.team ?? p.is_prospect_of ? `${p.team ?? `${p.is_prospect_of} prospect`}` : 'no NHL team'}; born ${p.birth_date ?? '?'} ${p.birth_country ?? ''}${p.height_in ? `; ${Math.floor(Number(p.height_in) / 12)}'${Number(p.height_in) % 12}", ${p.weight_lb} lb` : ''}${p.draft_year ? `; drafted ${p.draft_year} by ${p.draft_team}, #${p.draft_overall} overall` : ''}.`,
+        v.current ? `Current NHL season: ${v.current.gp} GP, ${v.current.g} G, ${v.current.a} A, ${v.current.pts} P (NHL, as of ${when(v.current.retrieved_at)}).` : '',
+        `Career (regular season, by league):\n${lines.join('\n') || 'none recorded'}`,
+        adv ? `Advanced (MoneyPuck.com, 5v5, ${seasonLabel(adv.season)}, as of ${when(adv.retrievedAt)}): xGF% ${adv.xgfPct !== null ? (adv.xgfPct * 100).toFixed(1) : '—'}, CF% ${adv.cfPct !== null ? (adv.cfPct * 100).toFixed(1) : '—'}, PDO ${adv.pdo?.toFixed(1) ?? '—'}, points/60 ${adv.p60?.toFixed(2) ?? '—'}, ${adv.toiMin.toFixed(0)} min.` : 'No advanced stats for this player (MoneyPuck covers NHL players only).',
+        v.projection.score !== null ? `JARVIS projection (a model, not a scouting opinion): ${v.projection.explain}` : '',
+        v.notes.external.length ? `External scouting notes: ${v.notes.external.map((n) => `${n.title} — ${n.source}${n.url ? ` (${n.url})` : ''}`).join('; ')}` : 'No external scouting reports stored.',
+        v.contracts.length ? `Contract (source: ${v.contracts[0].source}): $${v.contracts[0].cap_hit}M × ${v.contracts[0].years} yr.` : 'Contract: not recorded (no contract data source is connected).',
+        r.others.length ? `Other matches: ${r.others.join(', ')}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_compare',
+    description: 'Compare 2–4 hockey players: NHL career totals and points per game, best season, 5v5 advanced stats and JARVIS projections. With era_adjust, points are scaled to a common scoring environment (approximation, explained).',
+    schema: z.object({ players: z.array(z.string().min(2).max(80)).min(2).max(4), era_adjust: z.boolean().optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Compare players', detail: i.players.join(' vs ') }),
+    run: async (i, ctx) => {
+      const ids = i.players.map((p) => resolve(ctx, p))
+      const missing = i.players.filter((_, k) => !ids[k])
+      if (missing.length) return `Not found in the hockey database: ${missing.join(', ')}.`
+      const c = await svc(ctx).compare(ids.map((x) => x!.id), { eraAdjust: !!i.era_adjust })
+      return [...c.rows.map((r) => `${r.name} (${r.position}): ${r.nhl.gp} NHL GP, ${r.nhl.g} G, ${r.nhl.a} A, ${r.nhl.pts} P (${r.ppg?.toFixed(2) ?? '—'}/GP)${r.adjustedPpg !== null ? `; era-adjusted ${r.adjustedPpg.toFixed(2)}/GP${r.adjustmentComplete ? '' : ' (some seasons unadjusted)'}` : ''}${r.best ? `; best season ${seasonLabel(Number(r.best.season))}: ${r.best.pts} P in ${r.best.gp}` : ''}${r.advanced ? `; 5v5 xGF% ${r.advanced.xgfPct !== null ? (r.advanced.xgfPct * 100).toFixed(1) : '—'}` : ''}`), `Method: ${c.method}`].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_prospects',
+    description: 'Prospects in NHL organisations ranked by the JARVIS projection (NHL-equivalent production adjusted for age — a statistical model, not scouting), with filters: position (F, C, L, R, D, G), shoots (L/R), league (OHL, WHL, QMJHL, NCAA, SHL, Liiga, KHL…), team, and flag: sleeper, breakout, underrated, overrated.',
+    schema: z.object({ position: z.enum(['F', 'C', 'L', 'R', 'D', 'G']).optional(), shoots: z.enum(['L', 'R']).optional(), league: z.string().max(40).optional(), team: z.string().max(3).optional(), flag: z.enum(['sleeper', 'breakout', 'underrated', 'overrated']).optional(), limit: z.number().int().min(1).max(40).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey prospects', detail: [i.position, i.shoots && `shoots ${i.shoots}`, i.league, i.team, i.flag].filter(Boolean).join(', ') }),
+    run: async (i, ctx) => {
+      const r = svc(ctx).prospects({ ...i, team: i.team?.toUpperCase(), limit: i.limit ?? 15 })
+      if (!r.rows.length) return `No prospects match (${r.total} ranked in total; ${r.unranked} without a usable season). The database fills as the research job loads profiles.`
+      return [...r.rows.map((p) => `#${(p as { jarvisRank?: number }).jarvisRank} ${p.name} (${p.position}, ${p.shoots ?? '?'}; ${p.org}${p.draftOverall ? `, drafted #${p.draftOverall} ${p.draftYear}` : ', undrafted/signed'})${p.latest ? ` — ${p.latest.pts} P in ${p.latest.gp} GP, ${p.latest.league} ${seasonLabel(p.latest.season)}` : ''}; projection ${p.projection.nhle82?.toFixed(1)} NHLe pts/82${(p as { flag?: string }).flag ? ` [${(p as { flag?: string }).flag}]` : ''}${p.breakout ? ` [breakout +${Math.round((p.ppgChange ?? 0) * 100)}%]` : ''}`), `Method: ${r.method}`].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_draft',
+    description: 'The NHL draft: NHL Central Scouting rankings for the upcoming draft (external opinion, dated), eligibility, a labelled JARVIS mock draft, or a past draft class with how the picks turned out (year).',
+    schema: z.object({ year: z.number().int().min(1963).max(2100).optional(), view: z.enum(['rankings', 'mock', 'class']).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'NHL draft', detail: `${i.view ?? 'rankings'} ${i.year ?? ''}` }),
+    run: async (i, ctx) => {
+      if (i.view === 'class' && i.year) {
+        const c = svc(ctx).draftClass(i.year)
+        return c.picks.length ? [...c.picks.slice(0, 40).map((p) => `#${p.overall} ${p.team}: ${p.name} (${p.position}, ${p.amateur_club} ${p.amateur_league}) — NHL ${p.nhlGp ?? '—'} GP, ${p.nhlPts ?? '—'} P`), c.note].join('\n') : `No ${i.year} draft picks stored.`
+      }
+      const d = svc(ctx).draft(i.year)
+      if (i.view === 'mock') return [...d.mock.map((m) => `${m.pick}. ${m.team}: ${m.prospect ? `${m.prospect.name} (${m.prospect.position}, ${m.prospect.club}, ${m.prospect.league})` : '—'}`), `Method: ${d.method}`].join('\n')
+      const lists = Object.entries(d.lists).map(([cat, rows]) => `${cat.replace(/-/g, ' ')}:\n${rows.slice(0, 15).map((r) => `  ${r.final_rank ?? r.midterm_rank}. ${r.name} (${r.position}, shoots ${r.shoots}, ${r.club} — ${r.league}, ${r.country})`).join('\n')}`)
+      return lists.length ? [`${d.year} NHL Draft — NHL Central Scouting rankings as of ${d.day} (external opinion):`, ...lists].join('\n') : `No Central Scouting rankings stored for ${d.year} yet.`
+    }
+  }),
+  defineTool({
+    name: 'hockey_team',
+    description: 'An NHL team: roster with this season’s stats, the organisation’s prospects, season-by-season record, and its statistical weaknesses (areas in the league’s bottom third, with the numbers). Team: 3-letter abbreviation (TOR, EDM…).',
+    schema: z.object({ team: z.string().min(2).max(3) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey team', detail: i.team }),
+    run: async (i, ctx) => {
+      const t = svc(ctx).team(i.team.toUpperCase())
+      const top = t.roster.filter((p) => p.position !== 'G').slice(0, 10).map((p) => `${p.name} (${p.position}) ${p.gp ?? 0} GP ${p.pts ?? 0} P`)
+      const g = t.roster.filter((p) => p.position === 'G').map((p) => `${p.name} ${p.gp ?? 0} GP${p.sv ? ` SV% ${Number(p.sv).toFixed(3)}` : ''}`)
+      return [`${t.team.name}`, `Top skaters: ${top.join('; ')}`, `Goalies: ${g.join('; ') || '—'}`, `Weaknesses: ${t.weaknesses.map((w) => `${w.area} ${w.value} (${w.rank}/${w.of})`).join('; ') || 'none in the bottom third'}`, `Prospects: ${t.prospects.length}`, `Method: ${t.method}`].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_standings',
+    description: 'Current NHL standings (official, with the date they are from).',
+    schema: z.object({}),
+    risk: 'safe',
+    category: 'hockey',
+    describe: () => ({ title: 'NHL standings', detail: '' }),
+    run: async (_i, ctx) => {
+      const s = svc(ctx).standings()
+      if (!s.rows.length) return 'No standings stored yet: the hockey research job has not run.'
+      return [`NHL standings, ${s.day} (as of ${when(s.asOf)}${s.stale ? ' — not current' : ''}):`, ...s.rows.map((r, k) => `${k + 1}. ${r.team} ${r.pts} pts (${r.w}-${r.l}-${r.otl}, ${r.gp} GP) ${r.division}`)].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_analytics',
+    description: 'League leaders for an advanced stat (MoneyPuck 5v5, this season, minimum ice time): xgfPct (expected goals share), cfPct (Corsi), ffPct (Fenwick), pdo, p60 (points per 60), ixG (individual expected goals), hdcfPct (high-danger share). Includes how each is calculated.',
+    schema: z.object({ metric: z.enum(['xgfPct', 'cfPct', 'ffPct', 'pdo', 'p60', 'ixG', 'hdcfPct']), position: z.enum(['F', 'D']).optional(), limit: z.number().int().min(1).max(30).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey analytics', detail: i.metric }),
+    run: async (i, ctx) => {
+      const r = svc(ctx).analytics(i.metric, { position: i.position, limit: i.limit ?? 15 })
+      if (!r.rows.length) return 'No advanced stats stored yet (MoneyPuck data loads with the hockey research job).'
+      const fmt = (v: number) => (i.metric === 'p60' || i.metric === 'ixG' ? v.toFixed(2) : i.metric === 'pdo' ? v.toFixed(1) : `${(v * 100).toFixed(1)}%`)
+      return [`${r.metric?.label} — ${r.metric?.formula}${r.metric?.note ? ` (${r.metric.note})` : ''}`, ...r.rows.map((x, k) => `${k + 1}. ${x.name} (${x.team}, ${x.position}) ${fmt(x.value!)} in ${x.toiMin.toFixed(0)} min`), `Source: ${r.source}, as of ${when(r.asOf)}.`].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_trade',
+    description: 'Evaluate a proposed NHL trade: each side’s players (names) and draft picks; returns JARVIS’s value model per asset, cap implications when contracts are known, arguments for each side, risks and uncertainty. Analysis only.',
+    schema: z.object({ team_a: z.string().min(2).max(3), players_a: z.array(z.string()).max(6).default([]), picks_a: z.array(z.object({ year: z.number().int(), round: z.number().int().min(1).max(7) })).max(6).default([]), team_b: z.string().min(2).max(3), players_b: z.array(z.string()).max(6).default([]), picks_b: z.array(z.object({ year: z.number().int(), round: z.number().int().min(1).max(7) })).max(6).default([]) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Evaluate trade', detail: `${i.team_a} ↔ ${i.team_b}` }),
+    run: async (i, ctx) => {
+      const ids = (names: string[]) => names.map((n) => resolve(ctx, n)?.id).filter((x): x is number => !!x)
+      const mk = (team: string, names: string[], picks: { year: number; round: number }[]) => ({ team: team.toUpperCase(), playerIds: ids(names), players: ids(names).map((id) => ({ id, name: '', position: '', age: null, gp: 0, pts: 0, toiSec: 0, xgfPct: null, savePct: null, capHit: null, years: null })), picks: picks.map((p) => ({ ...p, expectedOverall: null })) })
+      const e = await svc(ctx).trade(mk(i.team_a, i.players_a, i.picks_a), mk(i.team_b, i.players_b, i.picks_b))
+      return [`Verdict: ${e.verdict}`, ...e.sides.map((s) => `${s.team} gives: ${s.items.map((x) => `${x.label} (${x.value.toFixed(0)}: ${x.detail})`).join('; ') || 'nothing'}`), `For ${i.team_a.toUpperCase()}: ${e.forA.join(' ') || '—'}`, `For ${i.team_b.toUpperCase()}: ${e.forB.join(' ') || '—'}`, `Risks: ${e.risks.join(' ') || '—'}`, `Method: ${e.method}`].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_tactic',
+    description: `Explain a hockey tactic or system with a rink diagram in the Hockey Intelligence Centre. Library: ${TACTICS.map((t) => `${t.id} (${t.name})`).join(', ')}. For other systems, explain from general hockey knowledge and say it is not in the library.`,
+    schema: z.object({ tactic: z.string().min(2).max(60) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey tactic', detail: i.tactic }),
+    run: async (i, ctx) => {
+      const q = i.tactic.toLowerCase()
+      const t = TACTICS.find((x) => x.id === q || x.name.toLowerCase().includes(q) || q.includes(x.id))
+      if (!t) return `“${i.tactic}” is not in JARVIS’s tactical library (${TACTICS.map((x) => x.name).join(', ')}). Explain it from general knowledge and say so.`
+      ctx.emit({ type: 'navigate', target: 'view:hockey', tab: `tactics:${t.id}` })
+      return [`${t.name} (${t.phase}) — ${t.summary}`, `How: ${t.how.join('; ')}`, `Strengths: ${t.strengths.join('; ')}`, `Weaknesses: ${t.weaknesses.join('; ')}`, 'The diagram is open in the Hockey Intelligence Centre (illustrative positions).'].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_history',
+    description: 'Hockey history questions: JARVIS’s stored records (past drafts, seasons, players) plus cited web research (Hockey-Reference, NHL Records, IIHF and others) when a web-search key is configured.',
+    schema: z.object({ question: z.string().min(3).max(200) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey history', detail: i.question }),
+    run: async (i, ctx) => {
+      const h = await svc(ctx).history(i.question)
+      const local = [...(h.local.picks as { year: number; overall: number; team: string; name: string }[]).map((p) => `${p.year} draft #${p.overall} ${p.team}: ${p.name}`), ...(h.local.players as { name: string; team: string | null }[]).slice(0, 5).map((p) => `${p.name}${p.team ? ` (${p.team})` : ''}`)]
+      return [local.length ? `Stored records: ${local.join('; ')}` : 'No stored records match.', ...h.web.map((w, k) => `[${k + 1}] ${w.title} — ${w.url}${w.published ? ` (${w.published.slice(0, 10)})` : ''}\n${w.content.slice(0, 500)}`), h.note ?? 'Cite the web sources by number; they are external and may disagree.'].join('\n\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_my_hockey',
+    description: 'The user’s own hockey: profile (team, league, position, style), logged games, development goals and footage reviews. Use for coaching questions about their game; never assume anything they have not recorded.',
+    schema: z.object({}),
+    risk: 'safe',
+    category: 'hockey',
+    describe: () => ({ title: 'My hockey', detail: '' }),
+    run: async (_i, ctx) => {
+      const m = svc(ctx).me()
+      if (!m.profile && !m.games.length) return 'The user has not set up a personal hockey profile (Hockey Intelligence → Development). Ask rather than assume.'
+      return [svc(ctx).personalContext(), ...m.games.slice(0, 8).map((g) => `${g.date} vs ${g.opponent || '?'}: ${g.goals ?? 0} G ${g.assists ?? 0} A ${g.shots ?? '?'} S${g.notes ? ` — ${g.notes}` : ''}`), ...m.reports.slice(0, 3).map((r) => `Footage review ${String(r.at).slice(0, 10)}: ${r.title}`)].filter(Boolean).join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_record_game',
+    description: 'Record one of the user’s own hockey games in their personal hockey log (only what they state).',
+    schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), opponent: z.string().max(80).optional(), goals: z.number().int().min(0).max(20).optional(), assists: z.number().int().min(0).max(20).optional(), shots: z.number().int().min(0).max(60).optional(), result: z.string().max(20).optional(), notes: z.string().max(1000).optional() }),
+    risk: 'confirm',
+    defaultMode: 'auto',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Log my hockey game', detail: `${i.date} vs ${i.opponent ?? '?'}` }),
+    run: async (i, ctx) => `Game logged (#${svc(ctx).addGame(i)}).`
+  }),
+  defineTool({
+    name: 'open_hockey',
+    description: 'Open the Hockey Intelligence Centre (dashboard, NHL, teams, players, prospects, draft, analytics, trade simulator, tactics, history, development, research), optionally on a player (id).',
+    schema: z.object({ section: z.enum(['dashboard', 'nhl', 'teams', 'players', 'prospects', 'draft', 'analytics', 'trade', 'tactics', 'history', 'development', 'research']).optional(), player: z.number().int().optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Open Hockey Intelligence', detail: i.section ?? '' }),
+    run: async (i, ctx) => {
+      ctx.emit({ type: 'navigate', target: 'view:hockey', ...(i.player ? { tab: `player:${i.player}` } : i.section ? { tab: i.section } : {}) })
+      return 'Opened the Hockey Intelligence Centre.'
+    }
+  })
+]

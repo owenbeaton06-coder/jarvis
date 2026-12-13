@@ -11,6 +11,10 @@ describe('tool routing', () => {
     expect(routeGroups('Summarize the PDF in my downloads', 'standby').has('files')).toBe(true)
     expect(routeGroups('How is my battery doing?', 'standby').has('system')).toBe(true)
   })
+  it('routes hockey questions to the hockey tools, and only those', () => {
+    for (const q of ['How is McDavid doing this season?', 'Who are the top prospects in the OHL?', 'Show me the 2027 mock draft', 'Explain the 1-3-1 trap system', 'What is a good Corsi?', 'Compare the Leafs and the Habs power play', 'Log my hockey game: 1 goal 2 assists']) expect(routeGroups(q, 'standby').has('hockey'), q).toBe(true)
+    for (const q of ['Center this div in my React app', 'When are the stars visible tonight?', 'What are the capitals of Europe?', 'Email the senators office', 'Any breakout stocks today?', 'What are our business prospects?']) expect(routeGroups(q, 'standby').has('hockey'), q).toBe(false)
+  })
   it('keeps recent groups for follow-ups and widens by mode', () => {
     expect(routeGroups('yes, send it', 'standby', ['email']).has('email')).toBe(true)
     const cmd = routeGroups('hello', 'command')

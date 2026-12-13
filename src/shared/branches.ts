@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution', 'workforce'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution', 'workforce', 'hockey'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -198,6 +198,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     tools: ['self_improvement_status', 'propose_improvement', 'development_status', 'record_skill_self_rating'],
     dependencies: ['Software Engineering Intelligence (code changes)', 'Performance Intelligence (goals)', 'Tavily (technology discovery)', 'AI provider (evaluations and suggestions)'],
     settings: [{ label: 'Evolution Centre settings', section: 'system' }]
+  },
+  hockey: {
+    id: 'hockey',
+    name: 'Hockey Intelligence',
+    description: 'A hockey scouting department, analytics team, historian and development coach: NHL teams and players, prospects and the draft, advanced stats, trades, tactics, history and your own hockey — from official and credited sources, kept current by a research job.',
+    responsibilities: ['NHL standings, rosters, players and teams', 'Prospect database and JARVIS projections', 'Draft rankings (NHL Central Scouting) and mock drafts', 'Advanced analytics (MoneyPuck)', 'Comparisons across seasons and eras', 'Trade and roster evaluation', 'Tactical library with rink diagrams', 'Hockey history (stored records + cited research)', 'Personal hockey development and footage reviews', 'Autonomous hockey research and findings'],
+    groups: ['hockey'],
+    dependencies: ['NHL public data endpoints (no key)', 'MoneyPuck data files (credited)', 'Tavily web research (history, news)', 'Elite Prospects API (optional, your key)', 'Contract data (PuckPedia licence, or entered by you)', 'AI provider (summaries, footage reviews)', 'Video service (footage)'],
+    settings: [{ label: 'AI Providers (web research key)', section: 'providers' }]
   },
   workforce: {
     id: 'workforce',

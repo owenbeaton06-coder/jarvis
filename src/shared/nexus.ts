@@ -100,6 +100,8 @@ export function branchOfJob(kind: string): BranchId {
       return 'workforce'
     case 'trading':
       return 'finance'
+    case 'hockey':
+      return 'hockey'
     case 'reminder':
     case 'workflow':
     case 'system':

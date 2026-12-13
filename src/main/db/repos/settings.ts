@@ -78,7 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   archive: { analysis: { onDevice: true, ocr: true, cloud: 'off' }, access: { assistant: true, intelligence: true, finance: true, memory: true } },
   plugins: { canva: { clientId: '', redirect: 'http://127.0.0.1:3001/oauth/redirect' }, notion: { clientId: '', redirect: 'http://localhost:3002/notion/callback' }, gmailVia: null },
   monitor: { intervalSec: 3, paused: false, tempUnit: 'C', alerts: { enabled: true, cpu: 90, memory: 90, battery: 15, storageFreeGb: 10, sustainSec: 60, thermal: 'heavy' } },
-  memory: { autoExtract: true, retentionDays: 0, askBeforeSensitive: true },
+  memory: { autoExtract: true, retentionDays: 0, askBeforeSensitive: true, graphAiCalls: 4 },
   profile: { honorific: '', units: 'metric', responseStyle: 'balanced', about: '' },
   scripts: [],
   google: { clientId: '' },

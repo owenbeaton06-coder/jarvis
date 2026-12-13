@@ -37,7 +37,26 @@ test.beforeAll(async () => {
      INSERT INTO memories (content, category, source, created_at, updated_at, conflict_with) VALUES ('User prefers evening workouts', 'preference', 'user', '${now}', '${now}', 2);
      INSERT INTO goals (kind, name, created_at, updated_at) VALUES ('long', 'Reach 1500 elo in chess', '${now}', '${now}');`
   ])
+  // Science candidates (the real table): shown as one cluster until opened.
+  const cols = execFileSync('sqlite3', [join(dataDir, 'jarvis.db'), "SELECT group_concat(name || ':' || \"notnull\" || ':' || ifnull(dflt_value,'')) FROM pragma_table_info('sci_candidates')"]).toString()
+  execFileSync('sqlite3', [
+    join(dataDir, 'jarvis.db'),
+    Array.from({ length: 12 }, (_, i) => sciInsert(cols, i, now)).join('\n')
+  ])
 })
+/** One sci_candidates row filling every required column (the schema is read, not assumed). */
+function sciInsert(cols: string, i: number, now: string): string {
+  const known: Record<string, string> = { code: `'E2E-${i}'`, tic: String(1000 + i), status: "'candidate'", period: String(1.5 + i), created_at: `'${now}'`, updated_at: `'${now}'` }
+  const names: string[] = []
+  const vals: string[] = []
+  for (const c of cols.trim().split(',')) {
+    const [name, notnull, dflt] = c.split(':')
+    if (name === 'id') continue
+    if (known[name]) (names.push(name), vals.push(known[name]))
+    else if (notnull === '1' && !dflt) (names.push(name), vals.push(/_at$|date/.test(name) ? `'${now}'` : '0'))
+  }
+  return `INSERT INTO sci_candidates (${names.join(', ')}) VALUES (${vals.join(', ')});`
+}
 test.afterAll(async () => {
   await app?.close()
 })
@@ -85,6 +104,18 @@ test('Knowledge Universe: build, explore, inspect, discoveries, timeline, ask, 2
   await ku.getByLabel('Ask the knowledge graph').fill('What payments will TaxPilot use?')
   await ku.getByLabel('Ask the knowledge graph').press('Enter')
   await expect(page.getByTestId('kg-ask')).toContainText('TaxPilot')
+
+  // Science candidates start as one cluster (selecting it in the graph, or this toggle, opens it).
+  await expect(page.getByTestId('kg-count')).toContainText('12 science candidates grouped')
+  await ku.getByLabel('Group science candidates').uncheck()
+  await expect(page.getByTestId('kg-count')).not.toContainText('grouped')
+  await ku.getByLabel('Group science candidates').check()
+  await expect(page.getByTestId('kg-count')).toContainText('12 science candidates grouped')
+
+  // The memory branch reports the graph's health from the real service.
+  const mem = (await page.evaluate(() => (window as any).jarvis.call('branches.detail', 'memory'))) as { connectionList: { name: string; detail: string }[]; facts: { label: string; value: string }[] }
+  expect(mem.connectionList.find((c) => c.name === 'Knowledge Graph 2.0')?.detail).toMatch(/\d+ items · \d+ links · updated/)
+  expect(mem.facts.find((f) => f.label.startsWith('Graph retrieval@5'))?.value).toMatch(/%|not measured yet/)
 
   // 2D view.
   await ku.getByRole('button', { name: '2D' }).click()

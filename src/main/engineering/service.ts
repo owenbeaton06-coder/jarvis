@@ -14,6 +14,7 @@ import { ENG_AGENTS, type Bug, type CheckCommand, type EngEvent, type EngProject
 import { analyzeRepo, dependentsOf, relevantTests, type FileRecord } from './analyzer'
 import { BRANCH_PREFIX, commit, createWorktree, diff, git, isRepo, mergeInto, overlayWorkingChanges, removeWorktree, runSandboxed, slugify, type Worktree } from './workspace'
 import { ApprovalPending, type AutonomyService } from '../autonomy/service'
+import { relatedSection, type KnowledgeLookup } from '../knowledge/related'
 
 export interface EngDeps {
   /** Run repository analysis in a worker thread (keeps the main process responsive). */
@@ -32,6 +33,8 @@ export interface EngDeps {
   notify?: (title: string, body: string, level: 'info' | 'warn' | 'error') => void
   trigger?: (t: WorkflowTrigger, data: Record<string, unknown>) => void
   createJarvisProject?: (name: string, description: string) => number
+  /** Knowledge graph lookup for this branch (past decisions, bugs and related projects). */
+  knowledge?: KnowledgeLookup
   now?: () => Date
 }
 
@@ -695,9 +698,10 @@ export class EngineeringService {
     this.stage(t.id, 'reporting', 'Determining the root cause', 'Debugging Agent')
     let cause: string
     if (this.d.complete && this.d.aiReady().ok) {
+      const related = await relatedSection(this.d.knowledge, `${p.name}: ${error || text.slice(0, 300)}`)
       cause = await this.d.complete({
         system: `You are a debugging expert. ${UNTRUSTED} Determine the most likely root cause from the evidence. Do not propose a change until the cause is explained. Answer with: Root cause; Evidence; Fix (specific); How to verify.`,
-        prompt: `Error:\n${text.slice(0, 6000)}\n\nCode at the frames in this repository:\n${context.join('\n\n') || '(no frames in this repository)'}\n\nRecent commits touching these files:\n${history || '(none)'}\n\n${repro ? `Related tests: ${repro.passed} passed, ${repro.failed} failed${repro.failures.length ? `\n${repro.failures.map((f) => `${f.name}: ${f.message}`).join('\n')}` : ''}` : 'No related tests were run.'}`,
+        prompt: `Error:\n${text.slice(0, 6000)}\n\nCode at the frames in this repository:\n${context.join('\n\n') || '(no frames in this repository)'}\n\nRecent commits touching these files:\n${history || '(none)'}\n\n${repro ? `Related tests: ${repro.passed} passed, ${repro.failed} failed${repro.failures.length ? `\n${repro.failures.map((f) => `${f.name}: ${f.message}`).join('\n')}` : ''}` : 'No related tests were run.'}${related ? `\n\n${related}` : ''}`,
         maxTokens: 1200
       })
     } else {
@@ -723,9 +727,10 @@ export class EngineeringService {
     const words = [...new Set(t.objective.toLowerCase().match(/[a-z][a-z0-9]{3,}/g) ?? [])].filter((w) => !/^(this|that|with|from|into|should|would|could|make|create|build|update|change|feature|implement|please|there|their)$/.test(w)).slice(0, 8)
     const candidates = [...new Set(words.flatMap((w) => this.search(t.projectId, w, 8).map((h) => h.file)))].slice(0, 25)
     this.stage(t.id, 'planning', 'Writing the implementation plan', 'Development Planner')
+    const related = await relatedSection(this.d.knowledge, `${p.name}: ${t.objective}`)
     const plan = await this.d.complete({
       system: `You are a senior engineer planning a change. ${UNTRUSTED} Produce a concise plan: 1) what the change does, 2) files to modify or create (paths), 3) tests to add or update, 4) risks and what could break. Use the existing stack and conventions.`,
-      prompt: `Objective: ${t.objective}\n\nRepository: ${p.name}\n${this.architectureReport(p.name, summary).slice(0, 6000)}\n\nFiles that look relevant: ${candidates.join(', ') || '(none found by search)'}`,
+      prompt: `Objective: ${t.objective}\n\nRepository: ${p.name}\n${this.architectureReport(p.name, summary).slice(0, 6000)}\n\nFiles that look relevant: ${candidates.join(', ') || '(none found by search)'}${related ? `\n\n${related}` : ''}`,
       maxTokens: 1500
     })
     this.update(t.id, { plan })

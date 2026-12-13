@@ -479,6 +479,7 @@ export class JarvisApp {
     })
     // PERFORMANCE INTELLIGENCE: goals and habits on the shared Tasks, Calendar, Memory and notifier.
     this.performance = new PerformanceService({
+      knowledge: (q, max) => this.knowledge?.kg.promptLines(q, 'performance', max) ?? Promise.resolve([]),
       repos: this.repos,
       settings: () => this.settings.performance,
       emit,
@@ -765,6 +766,11 @@ export class JarvisApp {
     })
     this.branches = new BranchService({
       evolution: () => this.sii?.branchInfo(),
+      knowledge: async () => {
+        if (!this.knowledge) throw new Error('not started')
+        const k = await this.knowledge.status()
+        return { nodes: k.nodes, edges: k.edges, lastMaintenance: k.lastMaintenance, errors: k.errors, retrievalAt5: k.retrievalAt5, retrievalBaseline: k.retrievalBaseline, discoveriesNew: k.discoveriesNew, pendingExtraction: k.pendingExtraction, semantic: k.semantic, aiCalls: this.settings.memory.graphAiCalls ?? 4, jobStatus: this.repos.jobs.byKey('knowledge:maintain')?.status ?? null }
+      },
       runs: this.brainRuns,
       repos: this.repos,
       registry: this.registry,
@@ -972,7 +978,9 @@ export class JarvisApp {
       webResearch: async (q, sessionName) => ({ taskId: (await this.web.run(q, { sessionName })).task.id }),
       secretConfigured: (name) => !!this.vault.get(name as never),
       window: () => this.window,
-      analyzerWorker: () => createAnalyzerWorker({})
+      analyzerWorker: () => createAnalyzerWorker({}),
+      // The graph module starts later; until then (and on failure) lookups return nothing.
+      knowledge: (q, branch, max) => this.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([])
     })
     this.register(intel)
     this.intelligence = intel
@@ -1044,6 +1052,7 @@ export class JarvisApp {
       embedder: () => this.memory.embeddingModel(),
       complete: (p) => this.provider().complete(p),
       aiReady: () => this.providers.canSend().ok,
+      extractBudget: () => Math.max(0, Math.min(20, Math.round(Number(this.settings.memory.graphAiCalls ?? 4)) || 0)),
       notion: () => {
         const c = this.plugins?.notion()
         return c ? { createPage: (parent, title, content) => c.createPage(parent, title, content), append: (id, content) => c.append(id, content) } : null

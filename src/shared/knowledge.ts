@@ -130,7 +130,16 @@ export interface GraphSlice {
   total: { nodes: number; edges: number }
   /** True when more nodes exist than were returned (load more by expanding nodes). */
   truncated: boolean
+  /**
+   * Sources shown as one cluster node instead of individually (e.g. 149 science candidates). A cluster
+   * node has a negative id and sourceType 'cluster'; its edges are the grouped nodes' links, combined.
+   */
+  clusters?: { sourceType: string; label: string; count: number; nodeId: number }[]
 }
+
+/** Sources that can be grouped into a single cluster in the Knowledge Universe, with their label. */
+export const CLUSTERABLE: Record<string, string> = { science: 'Science candidates' }
+export const isCluster = (n: Pick<KNode, 'sourceType'>): boolean => n.sourceType === 'cluster'
 
 export interface ContextFact {
   node: Pick<KNode, 'id' | 'type' | 'name' | 'description' | 'trust' | 'confidence' | 'sourceType' | 'sourceId' | 'validTo' | 'access'>
@@ -198,6 +207,8 @@ export interface KSliceQuery {
   until?: string
   includeExpired?: boolean
   minImportance?: number
+  /** Source types to show as one cluster node each (keys of CLUSTERABLE). */
+  group?: string[]
 }
 export interface KMaintenanceSummary {
   sources: number

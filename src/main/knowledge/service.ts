@@ -165,7 +165,9 @@ export class KnowledgeService {
    */
   async promptLines(query: string, branch = 'brain', max = 5): Promise<string[]> {
     if (!this.store.counts().nodes) return []
-    const facts = (await this.context(query, branch, { limit: max * 3, excludeSourceTypes: ['memory', 'system'], access: ['normal', 'personal'] })).filter((f) => f.score >= 0.32)
+    // Only what both the automatic-context rule (normal, personal) and the asking branch allow.
+    const access = (['normal', 'personal'] as Access[]).filter((a) => mayAccess(branch, a))
+    const facts = (await this.context(query, branch, { limit: max * 3, excludeSourceTypes: ['memory', 'system'], access })).filter((f) => f.score >= 0.32)
     const plain = (t: string): string => t.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim()
     const lines = facts.map((f) => {
       const d = plain(f.node.description)
@@ -328,9 +330,10 @@ export class KnowledgeService {
     const ingest = ingestAll(this.store)
     errors.push(...ingest.errors)
     let extract: MaintenanceReport['extract'] = null
-    if (o.extract !== false && this.d.aiReady() && !o.signal?.aborted) {
+    const budget = this.d.extractBudget?.() ?? 4
+    if (o.extract !== false && budget > 0 && this.d.aiReady() && !o.signal?.aborted) {
       try {
-        extract = await extractPass(this.store, this.d.complete, this.d.extractBudget?.() ?? 4)
+        extract = await extractPass(this.store, this.d.complete, budget)
         errors.push(...extract.errors.map((e) => `extract: ${e}`))
       } catch (e) {
         errors.push(`extract: ${(e as Error).message}`)

@@ -367,3 +367,68 @@ describe('knowledge graph — evaluation scheduling', () => {
     expect((await kg.maintain()).retrieval?.queries).toBeGreaterThan(0)
   })
 })
+
+describe('knowledge graph — improvements', () => {
+  it('groups science candidates into one cluster node with their combined links, and shows them on request', () => {
+    const { db, store } = setup()
+    seed(db)
+    ingestAll(store)
+    const concept = store.upsertNode({ key: 'concept:exo', type: 'concept', name: 'Exoplanet search', sourceType: 'entity', trust: 'user', importance: 0.6 }, 'test').id
+    for (let i = 0; i < 30; i++) {
+      const id = store.upsertNode({ key: `science:${i}`, type: 'research', name: `Planet candidate C${i}`, sourceType: 'science', sourceId: String(i), trust: 'unverified', importance: 0.9 }, 'test').id
+      store.upsertEdge({ src: id, dst: concept, type: 'part_of', confidence: 1, explicit: true, source: { type: 'science', id: String(i), evidence: 'test' } }, 'test')
+    }
+    const all = store.slice({ branch: 'memory', limit: 10 })
+    // Ungrouped, the high-importance candidates crowd everything else out of a small view.
+    expect(all.nodes.filter((n) => n.sourceType === 'science').length).toBeGreaterThan(5)
+    const g = store.slice({ branch: 'memory', limit: 10, group: ['science'] })
+    expect(g.nodes.some((n) => n.sourceType === 'science')).toBe(false)
+    const cluster = g.nodes.find((n) => n.sourceType === 'cluster')!
+    expect(cluster).toMatchObject({ id: -1, name: 'Science candidates (30)', meta: { cluster: 'science', count: 30 } })
+    expect(g.clusters).toEqual([{ sourceType: 'science', label: 'Science candidates', count: 30, nodeId: -1 }])
+    // The 30 part_of links become one combined link to the concept (when the concept is shown).
+    const toConcept = g.edges.filter((e) => e.src === -1 && e.dst === concept)
+    expect(toConcept).toHaveLength(1)
+    expect(toConcept[0].sources[0].evidence).toMatch(/30 link/)
+    expect(new Set(g.edges.map((e) => e.id)).size).toBe(g.edges.length)
+    // Unknown source types are never grouped; nothing to group → no cluster.
+    expect(store.slice({ branch: 'memory', group: ['memory'] }).clusters).toBeUndefined()
+    // The branch in the query cannot be overridden from outside the store's caller.
+    expect(store.slice({ branch: 'science', group: ['science'] }).nodes.some((n) => n.access === 'finance')).toBe(false)
+  })
+
+  it('the AI budget controls extraction: 0 turns it off; n allows at most n calls', async () => {
+    const { db, store } = setup()
+    seed(db)
+    for (let i = 0; i < 20; i++) ins(db, "INSERT INTO notes (title, body, created_at, updated_at) VALUES (?, 'Notes about Kubernetes and Stripe', ?, ?)", `Note ${i}`, NOW, NOW)
+    let calls = 0
+    const complete = async () => (calls++, '{"items":[]}')
+    const off = new KnowledgeService({ store, embedder: async () => null, complete, aiReady: () => true, log: () => undefined, extractBudget: () => 0 })
+    expect((await off.maintain()).extract).toBeNull()
+    expect(calls).toBe(0)
+    const two = new KnowledgeService({ store, embedder: async () => null, complete, aiReady: () => true, log: () => undefined, extractBudget: () => 2 })
+    expect((await two.maintain()).extract?.calls).toBe(2)
+    expect(calls).toBe(2)
+  })
+
+  it('other branches get only what they may see, as a labelled, bounded prompt section', async () => {
+    const { relatedSection, RELATED_HEADER } = await import('../../src/main/knowledge/related')
+    const { db, store } = setup()
+    seed(db)
+    const kg = new KnowledgeService({ store, embedder: async () => fakeEmbedder, complete: async () => '{"items":[]}', aiReady: () => false, log: () => undefined })
+    await kg.maintain()
+    const eng = await relatedSection((q, m) => kg.promptLines(q, 'engineering', m), 'TaxPilot onboarding project')
+    expect(eng.startsWith(RELATED_HEADER)).toBe(true)
+    expect(eng).toMatch(/TaxPilot/)
+    // Personal knowledge reaches Performance but not Engineering; finance reaches neither.
+    store.upsertNode({ key: 'note:personal', type: 'note', name: 'TaxPilot burnout worries', description: 'TaxPilot personal note', sourceType: 'test', trust: 'user', access: 'personal' }, 'test')
+    await kg.maintain()
+    expect(await kg.promptLines('TaxPilot burnout worries', 'engineering', 8)).not.toEqual(expect.arrayContaining([expect.stringMatching(/burnout/)]))
+    expect((await kg.promptLines('TaxPilot burnout worries', 'performance', 8)).some((l) => /burnout/.test(l))).toBe(true)
+    expect((await kg.promptLines('BYDDY Wealthsimple TFSA holding', 'performance', 8)).some((l) => /BYDDY|TFSA/.test(l))).toBe(false)
+    // Failures and slow lookups never block the caller.
+    expect(await relatedSection(async () => { throw new Error('x') }, 'q')).toBe('')
+    expect(await relatedSection(() => new Promise(() => undefined), 'q', { ms: 20 })).toBe('')
+    expect(await relatedSection(undefined, 'q')).toBe('')
+  })
+})

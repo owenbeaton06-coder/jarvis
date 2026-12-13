@@ -75,7 +75,7 @@ export interface Settings {
   plugins: { canva: { clientId: string; redirect: string }; notion: { clientId: string; redirect: string }; gmailVia: 'mac' | null }
   /** System Intelligence: sampling interval, pause, alert thresholds. */
   monitor: import('./system').MonitorSettings
-  memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean } // retentionDays 0 = keep conversations forever
+  memory: { autoExtract: boolean; retentionDays: number; askBeforeSensitive: boolean; /** Knowledge graph: AI extraction calls allowed per 30-minute update (0 = off). */ graphAiCalls: number } // retentionDays 0 = keep conversations forever
   profile: { honorific: string; units: 'metric' | 'imperial'; responseStyle: 'concise' | 'balanced' | 'detailed'; about: string }
   scripts: { name: string; command: string; cwd: string; description: string }[]
   google: { clientId: string }

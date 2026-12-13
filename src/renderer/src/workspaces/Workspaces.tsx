@@ -1,6 +1,6 @@
 // Dedicated workspaces for the deeper features, opened over the HUD so the main screen stays
 // focused on the conversation: Timeline, Projects, Profile, Knowledge graph and Second Brain.
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Atom, BookOpenText, Clapperboard, FolderTree, Target, Images, BrainCircuit, Cpu, GitBranch, Wallet, FolderKanban, Globe, History, Network, UserRound, X } from 'lucide-react'
 import { useStore, type WorkspaceId } from '../state/store'
@@ -14,6 +14,7 @@ import { SystemWorkspace } from './SystemWorkspace'
 import { VisualGallery } from '../visual/Gallery'
 import { Intelligence } from './Intelligence'
 import { BranchesWorkspace } from '../branches/Branches'
+import { isWeb } from '../settings/Account'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'intelligence', label: 'Intelligence', icon: <BrainCircuit size={15} /> },
@@ -43,7 +44,7 @@ export function Workspaces() {
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[rgba(var(--accent-rgb),0.12)] p-2 pr-12 md:block md:w-52 md:overflow-visible md:border-r md:border-b-0 md:p-3 scroll-thin" aria-label="Workspaces">
           <div className="hud-label mb-4 hidden px-2 pt-1 md:block">Workspaces</div>
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => (t.id === 'browser' ? useStore.setState({ workspace: null, centerView: 'web', webFocus: 'operator' }) : t.id === 'finance' || t.id === 'archive' || t.id === 'studio' || t.id === 'documents' || t.id === 'performance' ? useStore.setState({ workspace: null, centerView: t.id }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
+            <button key={t.id} onClick={() => (t.id === 'graph' && !isWeb() ? useStore.setState({ workspace: null, centerView: 'knowledge' }) : t.id === 'browser' ? useStore.setState({ workspace: null, centerView: 'web', webFocus: 'operator' }) : t.id === 'finance' || t.id === 'archive' || t.id === 'studio' || t.id === 'documents' || t.id === 'performance' ? useStore.setState({ workspace: null, centerView: t.id }) : useStore.setState({ workspace: t.id }))} className={`mb-0.5 flex shrink-0 items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-[14px] whitespace-nowrap transition md:w-full ${ws === t.id ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-white/5'}`}>
               {t.icon}
               {t.label}
             </button>
@@ -56,7 +57,8 @@ export function Workspaces() {
           {ws === 'timeline' && <Timeline />}
           {ws === 'projects' && <ProjectsWorkspace />}
           {ws === 'profile' && <Profile />}
-          {ws === 'graph' && <Graph />}
+          {/* The Knowledge Graph runs on the Mac; the browser app keeps the simpler graph built from synced records. */}
+          {ws === 'graph' && (isWeb() ? <Graph /> : <OpenUniverse />)}
           {ws === 'library' && <Library />}
           {ws === 'browser' && <Browser />}
           {ws === 'system' && <SystemWorkspace />}
@@ -67,6 +69,12 @@ export function Workspaces() {
       </motion.div>
     </div>
   )
+}
+
+/** On the Mac the knowledge graph is the Knowledge Universe: a workspace link to it opens it. */
+function OpenUniverse() {
+  useEffect(() => useStore.setState({ workspace: null, centerView: 'knowledge' }), [])
+  return null
 }
 
 export function WsHeader({ title, sub, right }: { title: string; sub?: ReactNode; right?: ReactNode }) {

@@ -369,7 +369,7 @@ export class WorkforceService {
       if (why) throw new BudgetExceeded(why)
       const t0 = Date.now()
       try {
-        const r = await this.d.providerFor(m.model).run({ system: o.system, messages: [{ role: 'user', content: [{ type: 'text', text: o.prompt }] }], tools: [], signal: o.signal, maxTokens: 3000 })
+        const r = await this.d.providerFor(m.model).run({ system: o.system, messages: [{ role: 'user', content: [{ type: 'text', text: o.prompt }] }], tools: [], signal: o.signal, maxTokens: 2000 })
         this.meter({ missionId: o.missionId, taskId: o.taskId, agentId: o.agentId, purpose: o.purpose, model: r.model || m.model, tier: m.tier, input: r.usage?.input ?? 0, output: r.usage?.output ?? 0, reported: !!r.usage, ok: true, ms: Date.now() - t0 })
         return textOf(r.message)
       } catch (e) {
@@ -548,6 +548,7 @@ export class WorkforceService {
       internal,
       exec: (name, input, sig) => this.d.tools.execute(name, input, sig),
       maxSteps: s.maxStepsPerTask,
+      maxRequestTokens: s.maxRequestTokens,
       signal,
       budget: () => this.budgetIssue(m.id),
       meter: (u) => this.meter({ ...u, missionId: m.id, taskId: t.id, agentId: agent.id, purpose: 'task' }),
@@ -590,7 +591,7 @@ export class WorkforceService {
     this.setAgent(reviewer.id, 'reviewing', t.title, t.id)
     if (reviewer.id === JARVIS) this.jarvisState = { state: 'reviewing', detail: t.title }
     try {
-      const text = await this.jsonCall({ purpose: 'review', tier: tierFor('review', reviewer.modelTier), missionId: m.id, agentId: reviewer.id, taskId: t.id, system: `${reviewer.instructions}\n\nYou are reviewing another agent's work for JARVIS. Be specific and fair; judge only against the objective and the evidence. Reply with JSON only.`, prompt: reviewPrompt({ title: t.title, objective: t.objective, deliverable: t.deliverable, result: sub.result, evidence: sub.evidence, verification }), signal })
+      const text = await this.jsonCall({ purpose: 'review', tier: tierFor('review', reviewer.modelTier), missionId: m.id, agentId: reviewer.id, taskId: t.id, system: `${reviewer.instructions}\n\nYou are reviewing another agent's work for JARVIS. You cannot browse or check sources yourself, so never dispute a factual claim from your own memory: models misremember. Ask for a revision only when the result misses part of the objective, contradicts its own cited evidence, makes claims with no evidence at all, contains arithmetic or logic errors, or the automatic checks failed. Be specific and fair. Reply with JSON only.`, prompt: reviewPrompt({ title: t.title, objective: t.objective, deliverable: t.deliverable, result: sub.result, evidence: sub.evidence, verification }), signal })
       const p = z.object({ verdict: z.enum(['accept', 'revise']), score: z.number().min(1).max(5), issues: z.array(z.string().max(500)).max(10).default([]) }).safeParse(parseJsonObject(text))
       if (!p.success) return null
       const review: Review = { reviewer: reviewer.id, verdict: p.data.verdict, score: Math.round(p.data.score), issues: p.data.issues, at: this.iso() }

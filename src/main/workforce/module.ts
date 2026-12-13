@@ -126,7 +126,7 @@ export function createWorkforceModule(h: WorkforceHost) {
     'wf.settings': () => wf.settings(),
     'wf.updateSettings': (patch: unknown) => {
       const p = z
-        .object({ enabled: z.boolean(), maxConcurrentAgents: z.number(), maxTasksPerMission: z.number(), maxDelegationDepth: z.number(), maxTemporaryAgents: z.number(), maxStepsPerTask: z.number(), defaultMissionTokens: z.number(), dailyTokens: z.number(), prices: z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })), missionUsd: z.number().nullable(), models: z.object({ light: z.string().nullable(), standard: z.string().nullable(), deep: z.string().nullable() }).partial(), peerReview: z.enum(['important', 'always', 'off']), approveJarvisMissions: z.boolean(), autoOptimize: z.boolean() })
+        .object({ enabled: z.boolean(), maxConcurrentAgents: z.number(), maxTasksPerMission: z.number(), maxDelegationDepth: z.number(), maxTemporaryAgents: z.number(), maxStepsPerTask: z.number(), maxRequestTokens: z.number(), defaultMissionTokens: z.number(), dailyTokens: z.number(), prices: z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })), missionUsd: z.number().nullable(), models: z.object({ light: z.string().nullable(), standard: z.string().nullable(), deep: z.string().nullable() }).partial(), peerReview: z.enum(['important', 'always', 'off']), approveJarvisMissions: z.boolean(), autoOptimize: z.boolean() })
         .partial()
         .parse(patch)
       const out = wf.store.setSettings(p as never, 'user')

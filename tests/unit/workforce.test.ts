@@ -469,3 +469,46 @@ describe('workforce — missions end to end (real job engine, scripted model)', 
     expect(proposals.some((p) => /Missing role: Patent Analyst/.test(p))).toBe(true)
   })
 })
+
+describe('workforce — provider request limits (found running a real mission on Groq)', () => {
+  it('trims old tool results to fit, and a "too large" error leads to a submission instead of an endless retry', async () => {
+    const { runAgentLoop, compact, estimateTokens, TooLarge } = await import('../../src/main/workforce/agentLoop')
+    expect(TooLarge).toBeDefined()
+    const big = 'x'.repeat(30_000)
+    let calls = 0
+    const sizes: number[] = []
+    const provider = (model: string): LLMProvider => ({
+      id: 'fake',
+      model,
+      ping: async () => undefined,
+      listModels: async () => [],
+      complete: async () => '',
+      run: async (p: RunParams): Promise<TurnResult> => {
+        calls++
+        const est = estimateTokens(p.system, p.messages, p.tools)
+        sizes.push(est)
+        // Like Groq's free tier: anything over ~8k tokens per request is refused outright.
+        if (est + (p.maxTokens ?? 0) > 8000) throw new ProviderError("That request was too large for your Groq plan's per-minute limit.", 'rate_limit', false)
+        const n = p.messages.filter((m) => m.role === 'assistant').length
+        if (n < 3 && p.tools.some((t) => t.name === 'web_search')) return { message: { role: 'assistant', content: [{ type: 'tool_use', id: `u${calls}`, name: 'web_search', input: {} }] }, stopReason: 'tool_use', model }
+        return { message: { role: 'assistant', content: [{ type: 'tool_use', id: `u${calls}`, name: 'workforce_submit', input: { result: 'A result long enough to be a deliverable for this test.', summary: 's' } }] }, stopReason: 'tool_use', model }
+      }
+    })
+    const r = await runAgentLoop({ system: 'sys', prompt: 'do it', models: [{ model: 'm', tier: 'standard' }], provider, direct: [{ spec: { name: 'web_search', description: 'search', inputSchema: {} }, research: true }], requestable: [], internal: {}, exec: async () => ({ content: `https://example.com ${big}`, isError: false, status: 'ok' }), maxSteps: 8, maxRequestTokens: 6000, signal: new AbortController().signal, budget: () => null, meter: () => undefined, state: () => undefined })
+    expect(r.submission?.result).toMatch(/deliverable/)
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(6000)
+    expect(r.urlsSeen.has('https://example.com')).toBe(true)
+    // compact() reports when nothing can make it fit.
+    expect(compact('s'.repeat(40_000), [{ role: 'user', content: [{ type: 'text', text: 'x' }] }], [], 1000)).toBe(false)
+  })
+})
+
+describe('workforce — chat routing', () => {
+  it('a mission request routes only the workforce tools (the objective text no longer pulls in finance, visual, desktop…)', async () => {
+    const { routeGroups } = await import('../../src/main/llm/toolRouter')
+    const t = 'Start an Agent Workforce mission with a token budget of 60000: research what the Model Context Protocol (MCP) is and write a short brief.'
+    expect([...routeGroups(t, 'standby')].sort()).toEqual(['memory', 'workforce'])
+    expect(routeGroups('what is my budget this month', 'standby').has('finance')).toBe(true)
+    expect(routeGroups('open mission control', 'standby').has('workforce')).toBe(true)
+  })
+})

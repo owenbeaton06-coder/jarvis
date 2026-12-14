@@ -250,6 +250,9 @@ export class HockeyGlobal {
       pl.rows.map((p) => ({ ...p, birthDate: null, shoots: null })),
       pl.retrievedAt
     )
+    // Liiga marks under-20 players (it publishes no birth dates): kept for prospect discovery.
+    const u20 = this.db.prepare("UPDATE hk_league_players SET u20 = ? WHERE league = 'LIIGA' AND ext_id = ?")
+    this.db.transaction(() => pl.rows.forEach((p) => u20.run(p.u20 ? 1 : 0, p.id)))()
     let games = 0
     try {
       const g = await this.liiga.games(season)

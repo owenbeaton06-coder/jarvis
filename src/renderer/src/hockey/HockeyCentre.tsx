@@ -26,7 +26,13 @@ import {
   Swords,
   Trophy,
   Users,
-  Video
+  Video,
+  Newspaper,
+  ShieldCheck,
+  Megaphone,
+  Briefcase,
+  Map as MapIcon,
+  GraduationCap
 } from 'lucide-react'
 import type { Tactic } from '@shared/hockey'
 import { METRICS, seasonLabel, SOURCES } from '@shared/hockey'
@@ -38,26 +44,36 @@ import { Directory } from './Directory'
 import { ProspectCards, Watchlists } from './Watchlists'
 import { ScoutingCentre } from './Scouting'
 import { VideoCentre } from './Video'
+import { AnalyticsLab, DraftHistory, GoaliePanel, GoaliesView, Leaders, QualityPanel, ShotMapPanel, StyleTab, TeamLines } from './Intel'
+import { Desk } from './Desk'
+import { Coaching, FrontOffice } from './Office'
+import { University, WorldMap } from './World'
 import { send, toast, useStore } from '../state/store'
 import { LineChart, SERIES } from '../finance/charts'
 
-type Sec = 'dashboard' | 'leagues' | 'nhl' | 'teams' | 'players' | 'prospects' | 'draft' | 'scouting' | 'analytics' | 'trade' | 'tactics' | 'history' | 'video' | 'development' | 'research'
-const NAV: { id: Sec; label: string; icon: ReactNode }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: <Activity size={13} /> },
-  { id: 'leagues', label: 'League Centre', icon: <Globe2 size={13} /> },
-  { id: 'nhl', label: 'NHL Standings', icon: <Trophy size={13} /> },
-  { id: 'teams', label: 'Teams', icon: <Building2 size={13} /> },
-  { id: 'players', label: 'Players', icon: <Users size={13} /> },
-  { id: 'prospects', label: 'Prospect Centre', icon: <Star size={13} /> },
-  { id: 'draft', label: 'Draft Centre', icon: <ListOrdered size={13} /> },
-  { id: 'scouting', label: 'Scouting & Predictions', icon: <ClipboardCheck size={13} /> },
-  { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={13} /> },
-  { id: 'trade', label: 'Trade Simulator', icon: <Swords size={13} /> },
-  { id: 'tactics', label: 'Tactics', icon: <Shield size={13} /> },
-  { id: 'history', label: 'History', icon: <History size={13} /> },
-  { id: 'video', label: 'Video Intelligence', icon: <Video size={13} /> },
-  { id: 'development', label: 'My Development', icon: <Dumbbell size={13} /> },
-  { id: 'research', label: 'Research Activity', icon: <Brain size={13} /> }
+type Sec = 'dashboard' | 'news' | 'leagues' | 'nhl' | 'teams' | 'players' | 'goalies' | 'prospects' | 'draft' | 'scouting' | 'analytics' | 'coaching' | 'frontoffice' | 'trade' | 'tactics' | 'history' | 'world' | 'university' | 'video' | 'development' | 'research'
+const NAV: { id: Sec; label: string; icon: ReactNode; group: string }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: <Activity size={13} />, group: 'Overview' },
+  { id: 'news', label: 'News & Briefing', icon: <Newspaper size={13} />, group: 'Overview' },
+  { id: 'leagues', label: 'League Centre', icon: <Globe2 size={13} />, group: 'Hockey data' },
+  { id: 'nhl', label: 'NHL Standings', icon: <Trophy size={13} />, group: 'Hockey data' },
+  { id: 'teams', label: 'Teams', icon: <Building2 size={13} />, group: 'Hockey data' },
+  { id: 'players', label: 'Players', icon: <Users size={13} />, group: 'Hockey data' },
+  { id: 'goalies', label: 'Goaltending', icon: <ShieldCheck size={13} />, group: 'Hockey data' },
+  { id: 'prospects', label: 'Prospect Centre', icon: <Star size={13} />, group: 'Scouting' },
+  { id: 'draft', label: 'Draft Centre', icon: <ListOrdered size={13} />, group: 'Scouting' },
+  { id: 'scouting', label: 'Scouting & Predictions', icon: <ClipboardCheck size={13} />, group: 'Scouting' },
+  { id: 'analytics', label: 'Analytics Lab', icon: <BarChart3 size={13} />, group: 'Analysis' },
+  { id: 'coaching', label: 'Coaching', icon: <Megaphone size={13} />, group: 'Analysis' },
+  { id: 'frontoffice', label: 'Front Office', icon: <Briefcase size={13} />, group: 'Analysis' },
+  { id: 'trade', label: 'Trade Simulator', icon: <Swords size={13} />, group: 'Analysis' },
+  { id: 'tactics', label: 'Tactics', icon: <Shield size={13} />, group: 'Analysis' },
+  { id: 'history', label: 'History', icon: <History size={13} />, group: 'Knowledge' },
+  { id: 'world', label: 'World Map', icon: <MapIcon size={13} />, group: 'Knowledge' },
+  { id: 'university', label: 'Hockey University', icon: <GraduationCap size={13} />, group: 'Knowledge' },
+  { id: 'video', label: 'Video Intelligence', icon: <Video size={13} />, group: 'Personal' },
+  { id: 'development', label: 'My Development', icon: <Dumbbell size={13} />, group: 'Personal' },
+  { id: 'research', label: 'Research & Data Quality', icon: <Brain size={13} />, group: 'System' }
 ]
 export function HockeyCentre() {
   const focus = useStore((s) => s.hockeyFocus)
@@ -96,7 +112,9 @@ export function HockeyCentre() {
           </div>
         </div>
         <nav aria-label="Hockey" className="space-y-0.5">
-          {NAV.map((n) => (
+          {NAV.map((n, i) => (
+            <div key={n.id}>
+            {(i === 0 || NAV[i - 1].group !== n.group) && <div className="px-2 pt-2 pb-0.5 text-[9px] tracking-[0.18em] text-faint uppercase">{n.group}</div>}
             <button
               key={n.id}
               onClick={() => (setSec(n.id), n.id === 'players' && (setPlayer(null), setLp(null)), n.id === 'leagues' && setLeague(null))}
@@ -106,6 +124,7 @@ export function HockeyCentre() {
               {n.icon}
               {n.label}
             </button>
+            </div>
           ))}
         </nav>
         {compare.length > 0 && (
@@ -129,6 +148,12 @@ export function HockeyCentre() {
         {sec === 'leagues' && <LeagueCentre league={league} setLeague={setLeague} openPlayer={openPlayer} openTeam={openTeam} openLeaguePlayer={openLeaguePlayer} />}
         {sec === 'scouting' && <ScoutingCentre openPlayer={openPlayer} />}
         {sec === 'video' && <VideoCentre />}
+        {sec === 'news' && <Desk openPlayer={openPlayer} />}
+        {sec === 'goalies' && <GoaliesView openPlayer={openPlayer} />}
+        {sec === 'coaching' && <Coaching />}
+        {sec === 'frontoffice' && <FrontOffice />}
+        {sec === 'world' && <WorldMap openPlayer={openPlayer} openLeague={openLeague} />}
+        {sec === 'university' && <University openTactic={(t) => (setTactic(t), setSec('tactics'))} />}
         {sec === 'nhl' && <Standings openTeam={openTeam} />}
         {sec === 'teams' && <Teams team={team} setTeam={setTeam} openPlayer={openPlayer} />}
         {sec === 'players' &&
@@ -663,6 +688,7 @@ function TeamView({ abbrev, openPlayer }: { abbrev: string; openPlayer: (id: num
         )}
         <p className="mt-1.5 text-[10.5px] text-faint">{v.method}</p>
       </Panel>
+      <TeamLines team={abbrev} />
       <Panel title="Roster — this season" right="NHL">
         <table className="w-full text-[11.5px]">
           <thead className="text-[10px] tracking-wider text-faint uppercase">
@@ -811,7 +837,7 @@ function Players({
           <button className="text-[11.5px] text-accent hover:underline" onClick={back}>
             ← Player database
           </button>
-          <PlayerProfile id={id} addCompare={addCompare} openTeam={openTeam} openLeague={openLeague} />
+          <PlayerProfile id={id} addCompare={addCompare} openTeam={openTeam} openLeague={openLeague} openPlayer={openPlayer} />
         </>
       ) : (
         <Directory openPlayer={openPlayer} openLeaguePlayer={openLeaguePlayer} />
@@ -841,9 +867,9 @@ function ProspectCentre({ openPlayer, openLeaguePlayer, addCompare }: { openPlay
   )
 }
 
-function PlayerProfile({ id, addCompare, openTeam, openLeague }: { id: number; addCompare: (id: number) => void; openTeam: (t: string) => void; openLeague: (id: string) => void }) {
+function PlayerProfile({ id, addCompare, openTeam, openLeague, openPlayer }: { id: number; addCompare: (id: number) => void; openTeam: (t: string) => void; openLeague: (id: string) => void; openPlayer: (id: number) => void }) {
   const p = useHk('hockey.profile', [id], [id])
-  const [tab, setTab] = useState<'overview' | 'career' | 'scouting'>('overview')
+  const [tab, setTab] = useState<'overview' | 'career' | 'style' | 'scouting'>('overview')
   const [busy, setBusy] = useState<string | null>(null)
   const [contract, setContract] = useState({
     capHit: '',
@@ -904,6 +930,7 @@ function PlayerProfile({ id, addCompare, openTeam, openLeague }: { id: number; a
         tabs={[
           { id: 'overview', label: 'Overview' },
           { id: 'career', label: 'Career & timeline' },
+          { id: 'style', label: v.player.position === 'G' ? 'Goaltending & comparisons' : 'Style & comparisons' },
           { id: 'scouting', label: `Scouting & predictions${(v.predictions as R[]).length ? ` (${(v.predictions as R[]).length})` : ''}` }
         ]}
         value={tab}
@@ -912,6 +939,7 @@ function PlayerProfile({ id, addCompare, openTeam, openLeague }: { id: number; a
       />
       {tab === 'career' && <CareerTab v={v} openLeague={openLeague} />}
       {tab === 'scouting' && <ScoutingTab id={id} v={v} />}
+      {tab === 'style' && (v.player.position === 'G' ? <div className="space-y-3"><GoaliePanel id={id} /><ShotMapPanel id={id} against /></div> : <StyleTab id={id} openPlayer={openPlayer} />)}
       {tab === 'overview' && (
         <>
           <div className="flex flex-wrap gap-1.5">
@@ -1323,6 +1351,12 @@ function Draft({ openPlayer }: { openPlayer: (id: number) => void }) {
   const lists = d.data.lists as Record<string, R[]>
   return (
     <div className="space-y-3" data-testid="hockey-draft">
+      <details className="rounded-md border border-white/[0.07] bg-black/20 p-2.5" data-testid="hockey-draft-history-toggle">
+        <summary className="cursor-pointer text-[11.5px] text-[#8fd3ff]">Draft history: what each pick slot became, class reviews</summary>
+        <div className="mt-2">
+          <DraftHistory openPlayer={openPlayer} />
+        </div>
+      </details>
       <div className="flex flex-wrap items-center gap-2">
         <div className="font-display text-[13px] tracking-[0.2em] text-ink uppercase">{d.data.upcoming} NHL Draft</div>
         {(['rankings', 'mock', 'history'] as const).map((t) => (
@@ -1565,6 +1599,7 @@ function Analytics({ openPlayer }: { openPlayer: (id: number) => void }) {
   return (
     <div className="space-y-3" data-testid="hockey-analytics">
       <TeamCompare />
+      <AnalyticsLab openPlayer={openPlayer} />
       <div className="flex flex-wrap items-center gap-1.5">
         {(['xgfPct', 'cfPct', 'ffPct', 'hdcfPct', 'pdo', 'p60', 'ixG'] as const).map((m) => (
           <button
@@ -1968,6 +2003,7 @@ function HistoryView({ openPlayer }: { openPlayer: (id: number) => void }) {
   const [busy, setBusy] = useState(false)
   return (
     <div className="space-y-3" data-testid="hockey-history">
+      <Leaders openPlayer={openPlayer} />
       <form
         className="flex gap-1.5"
         onSubmit={(e) => {
@@ -2078,6 +2114,7 @@ function Development() {
   )
   return (
     <div className="space-y-3" data-testid="hockey-development">
+      <ProgressPanel />
       <p className="text-[11.5px] text-faint">Your own hockey: kept separately from the public hockey database and used only to tailor JARVIS’s coaching. JARVIS never assumes anything you have not recorded.</p>
       <Panel title="My hockey profile">
         <div className="grid gap-2 md:grid-cols-4">
@@ -2230,6 +2267,7 @@ function Research({ openPlayer }: { openPlayer: (id: number) => void }) {
   const d = r.data
   return (
     <div className="space-y-3" data-testid="hockey-research">
+      <QualityPanel />
       <Panel
         title="Hockey research agent"
         right={
@@ -2325,5 +2363,26 @@ function Research({ openPlayer }: { openPlayer: (id: number) => void }) {
         </Panel>
       </div>
     </div>
+  )
+}
+
+/** Personal progress from the user's own game log (rolling form, trends, goal work). */
+function ProgressPanel() {
+  const p = useHk('hockey.personalProgress')
+  if (!p.data) return null
+  const d = p.data
+  const pts = (d.series as R[]).filter((x) => x.rollPoints !== null).map((x, i) => ({ x: i + 1, y: Number(x.rollPoints) }))
+  const tr = (t: R | null, label: string) => (t && t.before !== null && t.recent !== null ? <span className="mr-3">{label}: {Number(t.before).toFixed(2)} → <span className={t.recent >= t.before ? 'text-[#4dffb8]' : 'text-amber'}>{Number(t.recent).toFixed(2)}</span></span> : null)
+  return (
+    <Panel title="Progress intelligence" right={`${d.games} games logged`} testid="hockey-progress">
+      {pts.length >= 2 ? <LineChart title="Points per game, rolling five games" series={[{ id: 'p', label: 'Rolling P/GP', color: SERIES[0], points: pts }]} formatX={(x) => `G${x}`} formatY={(y) => y.toFixed(2)} height={160} /> : null}
+      <div className="mt-1 text-[11.5px] text-muted">
+        {tr(d.trends.points, 'Points/game')}
+        {tr(d.trends.shots, 'Shots/game')}
+        {tr(d.trends.rating, 'Self-rating')}
+      </div>
+      {(d.goals as R[]).length > 0 && <div className="mt-1 text-[11.5px] text-muted">Goals: {(d.goals as R[]).map((g) => `${g.skill} — ${g.sessions} session${g.sessions === 1 ? '' : 's'} logged (${g.status})`).join(' · ')}</div>}
+      <p className="mt-1.5 text-[10.5px] text-faint">{d.note}</p>
+    </Panel>
   )
 }

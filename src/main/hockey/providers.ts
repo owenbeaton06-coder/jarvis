@@ -229,6 +229,40 @@ export class NhlProvider {
       retrievedAt: r.retrievedAt
     }
   }
+  /** A club's season schedule (game ids, dates, state, opponent). */
+  async clubSchedule(team: string) {
+    const r = await this.web(`club-schedule-season/${team}/now`, 3 * H)
+    return { games: ((r.body as { games?: Record<string, unknown>[] }).games ?? []).map((g) => ({ id: String(g.id), date: String(g.gameDate ?? String(g.startTimeUTC ?? '').slice(0, 10)), state: String(g.gameState ?? ''), gameType: num(g.gameType), home: String((g.homeTeam as { abbrev?: string })?.abbrev ?? ''), away: String((g.awayTeam as { abbrev?: string })?.abbrev ?? ''), homeScore: num((g.homeTeam as { score?: unknown })?.score), awayScore: num((g.awayTeam as { score?: unknown })?.score) })), retrievedAt: r.retrievedAt }
+  }
+  /** A game's play-by-play (finished games never change: cached for a year). */
+  async playByPlay(gameId: string, final: boolean) {
+    const r = await this.web(`gamecenter/${gameId}/play-by-play`, final ? 365 * 24 * H : H / 4)
+    return { body: r.body as Record<string, unknown>, retrievedAt: r.retrievedAt }
+  }
+  async boxscore(gameId: string, final: boolean) {
+    const r = await this.web(`gamecenter/${gameId}/boxscore`, final ? 365 * 24 * H : H / 4)
+    return { body: r.body as Record<string, unknown>, retrievedAt: r.retrievedAt }
+  }
+  /** Career NHL totals of every player drafted in a year who has played (skaters and goalies), with pick numbers. */
+  async draftClassOutcomes(year: number) {
+    const rows: Record<string, unknown>[] = []
+    let retrievedAt = ''
+    for (const kind of ['skater', 'goalie'] as const)
+      for (let start = 0, page = 0; page < 5; page++, start += 100) {
+        const r = await this.stats(`${kind}/bios?isAggregate=true&isGame=false&limit=100&start=${start}&sort=draftOverall&cayenneExp=gameTypeId=2%20and%20draftYear=${year}`, year < new Date().getUTCFullYear() - 1 ? 30 * 24 * H : 7 * 24 * H)
+        const data = ((r.body as { data?: Record<string, unknown>[] }).data ?? []).map((x) => ({ ...x, kind }))
+        rows.push(...data)
+        retrievedAt ||= r.retrievedAt
+        if (data.length < 100) break
+      }
+    return { rows, retrievedAt }
+  }
+  /** All-time NHL regular-season leaders (career totals) for a statistic. */
+  async allTimeLeaders(kind: 'skater' | 'goalie', property: string, limit = 50) {
+    const sort = encodeURIComponent(JSON.stringify([{ property, direction: 'DESC' }]))
+    const r = await this.stats(`${kind}/summary?isAggregate=true&isGame=false&sort=${sort}&start=0&limit=${limit}&cayenneExp=gameTypeId=2%20and%20seasonId%3E=19171918`, 7 * 24 * H)
+    return { rows: (r.body as { data?: Record<string, unknown>[] }).data ?? [], retrievedAt: r.retrievedAt }
+  }
   /** The most recent Central Scouting publication: its draft year. */
   async draftRankingsLatest(): Promise<number | null> {
     const r = await this.web('draft/rankings/now', 24 * H)
@@ -286,8 +320,8 @@ export function parseCsv(text: string): Record<string, string>[] {
 export class MoneyPuckProvider {
   constructor(private http: HockeyHttp) {}
   /** Season summary (`kind`: skaters | goalies | teams), season = start year (2026 for 2026–27). */
-  async season(startYear: number, kind: 'skaters' | 'goalies' | 'teams') {
-    const r = await this.http.get('moneypuck', `${MONEYPUCK}/${startYear}/regular/${kind}.csv`, 24 * H, 'text')
+  async season(startYear: number, kind: 'skaters' | 'goalies' | 'teams' | 'lines') {
+    const r = await this.http.get(kind === 'goalies' || kind === 'lines' ? `moneypuck:${kind}` : 'moneypuck', `${MONEYPUCK}/${startYear}/regular/${kind}.csv`, 24 * H, 'text')
     return { rows: parseCsv(String(r.body)), retrievedAt: r.retrievedAt }
   }
 }
@@ -343,6 +377,7 @@ export class LiigaProvider {
       jersey: num(x.jersey),
       headshot: (x.pictureUrl as string) ?? null,
       status: x.injured ? 'injured' : x.suspended ? 'suspended' : x.removed ? 'left the league' : 'active',
+      u20: x.isU20 === true,
       gp: num(x.games),
       g: num(x.goals),
       a: num(x.assists),

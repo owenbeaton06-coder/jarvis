@@ -40,7 +40,8 @@ export const SCOUTS = {
     keywords: /defen|position|coverage|gap|retriev|backcheck|stick|penalty kill|shut|block|board|physical|compete/i
   },
   analytics: { name: 'Analytics scout', area: 'statistical performance, underlying metrics and league-adjusted production', keywords: /xg|corsi|fenwick|analytic|per 60|possession|shot share|model/i },
-  development: { name: 'Development scout', area: 'development trend, age relative to level, progression and projected growth', keywords: /develop|progress|raw|project|upside|ceiling|floor|growth|matur|late bloom|age/i }
+  development: { name: 'Development scout', area: 'development trend, age relative to level, progression and projected growth', keywords: /develop|progress|raw|project|upside|ceiling|floor|growth|matur|late bloom|age/i },
+  goaltending: { name: 'Goaltending scout', area: 'goaltending: save quality by danger, goals saved above expected, rebound control, positioning and athleticism where documented', keywords: /goalie|goaltend|save|rebound|crease|butterfly|positioning|tracking|post|glove|blocker|athletic/i }
 } as const
 export type ScoutId = keyof typeof SCOUTS | 'lead'
 
@@ -70,7 +71,7 @@ export interface ScoutReport {
 export function citedOnly(claims: unknown, ids: Set<string>): { kept: string[]; dropped: number } {
   const list = Array.isArray(claims) ? claims.map(String).filter((s) => s.trim()) : []
   const kept = list.filter((c) => {
-    const refs = [...c.matchAll(/\[(E\d+)\]/g)].map((m) => m[1])
+    const refs = [...c.matchAll(/\[([A-Z]\d+)\]/g)].map((m) => m[1])
     return refs.length > 0 && refs.every((r) => ids.has(r))
   })
   return { kept: kept.slice(0, 6), dropped: list.length - kept.length }
@@ -107,6 +108,8 @@ export interface ScoutingDeps {
   aiReady?: () => boolean
   modelLabel?: () => string
   changed?: () => void
+  /** Goalie metrics as evidence lines (from the goaltending division). */
+  goalieEvidence?: (playerId: number) => { text: string; asOf: string | null }[]
 }
 
 export class HockeyScouting {
@@ -118,10 +121,11 @@ export class HockeyScouting {
 
   /** The numbered evidence list for a player, split by which scouts may use each item. */
   evidence(playerId: number): { items: EvidenceItem[]; byScout: Record<keyof typeof SCOUTS, string[]>; goalie: boolean } {
+    // (goalie evidence comes from the goaltending division when available)
     const p = this.db.prepare('SELECT * FROM hk_players WHERE id = ?').get(playerId) as Row | undefined
     if (!p) throw new Error(`No player ${playerId}.`)
     const items: EvidenceItem[] = []
-    const by: Record<keyof typeof SCOUTS, string[]> = { skating: [], offense: [], defense: [], analytics: [], development: [] }
+    const by: Record<keyof typeof SCOUTS, string[]> = { skating: [], offense: [], defense: [], analytics: [], development: [], goaltending: [] }
     const add = (kind: EvidenceItem['kind'], text: string, source: string, asOf: string | null, scouts: (keyof typeof SCOUTS)[]) => {
       const id = `E${items.length + 1}`
       items.push({ id, kind, text, source, asOf })
@@ -135,7 +139,7 @@ export class HockeyScouting {
       `${p.full_name}: ${p.position ?? '?'}, shoots/catches ${p.shoots ?? '?'}, ${age !== null ? `age ${age.toFixed(1)}` : 'age unknown'}${p.height_in ? `, ${Math.floor(Number(p.height_in) / 12)}'${Number(p.height_in) % 12}" ${p.weight_lb ?? '?'} lb` : ''}; ${p.team ? `NHL: ${p.team}` : p.is_prospect_of ? `${p.is_prospect_of} prospect` : 'no NHL team'}${p.draft_year ? `; drafted ${p.draft_year} round ${p.draft_round}, #${p.draft_overall} overall by ${p.draft_team}` : '; undrafted'}.`,
       'NHL',
       (p.profile_at as string) ?? (p.retrieved_at as string),
-      ['skating', 'offense', 'defense', 'analytics', 'development']
+      ['skating', 'offense', 'defense', 'analytics', 'development', 'goaltending']
     )
     // Regular seasons, most recent five (split seasons combined per league).
     const nhle = this.d.global.nhleMap()
@@ -153,7 +157,7 @@ export class HockeyScouting {
       const line = goalie
         ? `${seasonLabel(Number(s.season))} ${s.league} (${s.team}): ${gp} GP, save % ${s.sv !== null ? Number(s.sv).toFixed(3) : '—'}, GAA ${s.gaa !== null ? Number(s.gaa).toFixed(2) : '—'}.`
         : `${seasonLabel(Number(s.season))} ${s.league} (${s.team}): ${gp} GP, ${s.g ?? '—'} G, ${s.a ?? '—'} A, ${s.pts ?? '—'} P (${(Number(s.pts ?? 0) / gp).toFixed(2)}/GP)${s.shots ? `, ${s.shots} shots` : ''}${s.pm !== null ? `, ${Number(s.pm) >= 0 ? '+' : ''}${s.pm}` : ''}${adj !== null ? `; NHL-equivalent ≈${adj.toFixed(0)} pts/82 (league factor ${nhle[String(s.league)]})` : '; league not translated (no factor)'}.`
-      add('stat', line, 'NHL player record', (s.at as string) ?? null, goalie ? ['defense', 'analytics', 'development'] : ['offense', 'analytics', 'development'])
+      add('stat', line, 'NHL player record', (s.at as string) ?? null, goalie ? ['goaltending', 'analytics', 'development'] : ['offense', 'analytics', 'development'])
     }
     // Linked league-feed seasons (e.g. Liiga, with its own xG and ice time).
     for (const s of this.db
@@ -194,6 +198,8 @@ export class HockeyScouting {
         )
       }
     }
+    // Goaltending division (MoneyPuck): danger-zone save %, goals saved above expected, rebound control.
+    if (goalie && this.d.goalieEvidence) for (const g of this.d.goalieEvidence(playerId)) add('advanced', g.text, 'MoneyPuck.com', g.asOf, ['goaltending', 'analytics'])
     // The JARVIS prospect model (a model, labelled) and Central Scouting.
     const proj = this.d.base.careerSeasons(playerId)
     if (!goalie) {
@@ -239,7 +245,9 @@ export class HockeyScouting {
   /** Whether a scout has anything in its own area to work from. */
   private insufficientReason(scout: keyof typeof SCOUTS, ids: string[], items: EvidenceItem[], goalie: boolean): string | null {
     const own = items.filter((i) => ids.includes(i.id) && i.kind !== 'identity')
-    if (goalie && scout === 'offense') return 'Not applicable: offensive scouting does not apply to a goaltender.'
+    if (goalie && (scout === 'offense' || scout === 'defense' || scout === 'skating')) return `Not applicable: ${scout === 'offense' ? 'offensive' : scout === 'defense' ? 'skater defensive' : 'skater skating'} scouting does not apply to a goaltender (the goaltending scout evaluates him).`
+    if (!goalie && scout === 'goaltending') return 'Not applicable: he is not a goaltender.'
+    if (scout === 'goaltending' && !own.some((i) => i.kind === 'advanced' || i.kind === 'stat')) return 'Insufficient evidence: no goaltending statistics on record.'
     if (scout === 'skating' && !own.some((i) => i.kind === 'note' || i.kind === 'user' || i.kind === 'video'))
       return 'Insufficient evidence: no documented skating observations (scouting notes, your notes) and no video-derived movement metrics for this player. Skating cannot be judged from statistics.'
     if (scout === 'defense' && !own.some((i) => i.kind === 'advanced' || i.kind === 'note' || i.kind === 'user') && !goalie)

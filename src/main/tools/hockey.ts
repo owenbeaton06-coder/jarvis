@@ -418,11 +418,196 @@ export const hockeyTools: Tool[] = [
     }
   }),
   defineTool({
+    name: 'hockey_goalies',
+    description: 'Goaltending intelligence: NHL goalies ranked by goals saved above expected (MoneyPuck), with save %, high-danger save %, rebound control and workload; or one goalie (name) with season-by-season numbers and league ranks; or several goalies compared.',
+    schema: z.object({ goalies: z.array(z.string().min(2).max(80)).max(4).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Goaltending intelligence', detail: (i.goalies ?? []).join(', ') }),
+    run: async (i, ctx) => {
+      const I = ctx.hockey!.intel
+      const all = I.goalies({ minGp: 3 })
+      if (!all.rows.length) return all.note ?? 'No goalie data yet.'
+      const line = (g: (typeof all.rows)[number], k: number) => `${k}. ${g.name} (${g.team}): ${g.gp} GP, sv% ${g.svPct?.toFixed(3) ?? '—'}, GSAx ${g.gsax?.toFixed(1) ?? '—'}, HD sv% ${g.hdSvPct?.toFixed(3) ?? '—'}, rebound control ${g.reboundControl?.toFixed(2) ?? '—'}, workload ${g.workload !== null ? Math.round(g.workload * 100) + '%' : '—'}`
+      if (!i.goalies?.length) return [`Goaltending ${seasonLabel(Number(all.season))} (MoneyPuck), by goals saved above expected:`, ...all.rows.slice(0, 15).map((g, k) => line(g, k + 1)), all.method].join('\n')
+      const out: string[] = []
+      for (const q of i.goalies) {
+        const r = resolve(ctx, q)
+        const g = r ? all.rows.find((x) => x.id === r.id) : null
+        out.push(g ? line(g, all.rows.indexOf(g) + 1) + ` (rank ${all.rows.indexOf(g) + 1} of ${all.rows.length})` : `${q}: no goalie data this season.`)
+      }
+      return [...out, all.method].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_similar',
+    description: 'Player DNA and comparisons: a player’s playing-style fingerprint (percentiles for scoring, playmaking, shot volume and quality, physical play, puck winning, two-way impact, deployment, discipline), the most similar current NHL players by style, historical comparables (similar season at similar age in the same league, with what they became), and how his production may translate to the NHL.',
+    schema: z.object({ player: z.string().min(2).max(80) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Similar players and Player DNA', detail: i.player }),
+    run: async (i, ctx) => {
+      const r = resolve(ctx, i.player)
+      if (!r) return `No player matching “${i.player}”.`
+      const I = ctx.hockey!.intel
+      const d = I.dna(r.id)
+      const c = I.comparables(r.id)
+      const t = I.translate(r.id)
+      return [
+        d.traits ? `Playing-style DNA (${seasonLabel(Number(d.season))}, percentiles vs NHL ${d.position === 'D' ? 'defencemen' : 'forwards'}): ${d.traits.map((x) => `${x.label} ${x.pct}`).join(', ')}.` : d.basic ? `Box-score DNA (${d.basic.league} ${seasonLabel(d.basic.season)}): ${d.basic.traits.map((x) => `${x.label} ${x.pct}th pct`).join(', ')}.` : 'No style data.',
+        d.similar.length ? `Most similar style this season: ${d.similar.slice(0, 5).map((s) => `${s.name} (${s.similarity}% — shared: ${s.shared.join(', ') || 'overall profile'})`).join('; ')}.` : '',
+        c.summary ? `Historical comparables (${c.base?.league} ${c.base ? seasonLabel(c.base.season) : ''}, age ${c.base?.age}, ${c.base?.ppg.toFixed(2)} P/GP): ${c.summary.n} similar seasons, ${Math.round(c.summary.reached82 * 100)}% reached 82 NHL games, ${Math.round(c.summary.reached200 * 100)}% reached 200. Closest: ${c.rows.slice(0, 5).map((x) => `${x.name} (${x.nhlGp} NHL GP)`).join(', ')}.` : c.note,
+        t?.empirical ? `NHL translation from ${t.from.league}: ${t.empirical.low.toFixed(0)}–${t.empirical.high.toFixed(0)} points per 82 (mid ${t.empirical.mid.toFixed(0)}; ${t.empirical.n} past jumps; confidence ${t.confidence}).${t.nhle !== null ? ` NHLe estimate ${t.nhle.toFixed(0)}.` : ''}` : '',
+        d.note,
+        c.summary ? c.note : ''
+      ].filter(Boolean).join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_discoveries',
+    description: 'Hidden-gem discovery: underrated or overlooked players JARVIS found in the data (late-round/undrafted outperformers, accelerating development, teenagers producing in men’s leagues such as the KHL, SHL or Liiga, defensive value the box score misses, statistical outliers), each with evidence and the autopilot’s investigation. Also the latest regression flags (players likely to cool off or heat up).',
+    schema: z.object({ kind: z.enum(['late-pick', 'accelerating', 'young-in-men', 'defensive-value', 'outlier']).optional(), league: z.string().max(20).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: () => ({ title: 'Hockey discoveries', detail: '' }),
+    run: async (i, ctx) => {
+      const X = ctx.hockey!.discovery
+      X.scan()
+      let rows = X.list({ kind: i.kind, limit: 60 }).filter((r) => r.status !== 'dismissed')
+      if (i.league) rows = rows.filter((r) => JSON.stringify(r.evidence).toLowerCase().includes(i.league!.toLowerCase()) || String(r.title).toLowerCase().includes(i.league!.toLowerCase()))
+      const reg = ctx.hockey!.intel.regression()
+      return [
+        rows.length ? rows.slice(0, 12).map((r) => `• ${r.title} — ${r.explanation} Evidence: ${(r.evidence as { label: string; value: string; source: string }[]).map((e) => `${e.label}: ${e.value} (${e.source})`).join('; ')}`).join('\n') : 'No discoveries match.',
+        reg.players.length ? `Regression flags: ${reg.players.slice(0, 8).map((p) => `${p.name} (${p.flag}, likely ${p.direction}: ${p.evidence})`).join('; ')}. ${reg.method}` : ''
+      ].filter(Boolean).join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_news',
+    description: 'Hockey news from established outlets’ feeds (ESPN, Sportsnet, The Hockey News, CBS), each labelled credible reporting or rumour (as framed by the outlet), rumoured trades checked against official NHL roster changes, injury reports by player, and the daily hockey briefing (results, standings movers, transactions, watchlist alerts, discoveries, injuries, news).',
+    schema: z.object({ view: z.enum(['news', 'injuries', 'briefing', 'rumours']).optional(), team: z.string().max(4).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey news', detail: i.view ?? 'news' }),
+    run: async (i, ctx) => {
+      const N = ctx.hockey!.news
+      await N.sync().catch(() => '')
+      if (i.view === 'injuries') {
+        const j = N.injuries()
+        return [j.players.map((p) => `${p.name}: ${p.latest.title} (${p.latest.source}, ${String(p.latest.published ?? '').slice(0, 10)})`).join('\n') || 'No injury reports matched to players.', j.note].join('\n')
+      }
+      if (i.view === 'briefing') {
+        const b = N.briefing()
+        return [`Daily hockey briefing ${b.date}:`, b.results.length ? `Results: ${b.results.slice(0, 10).map((g) => `${g.away_name ?? g.away} ${g.away_score}–${g.home_score} ${g.home_name ?? g.home} (${g.league})`).join('; ')}` : 'No results in the last day.', b.movers.length ? `Standings movers (week): ${b.movers.map((m) => `${m.team} ${m.from}→${m.to}`).join(', ')}` : '', b.transactions.length ? `Transactions (official rosters): ${b.transactions.map((t) => `${t.player_name} ${t.from_team}→${t.to_team}`).join('; ')}` : '', b.alerts.length ? `Watchlist: ${b.alerts.map((a) => a.title).join('; ')}` : '', b.discoveries.length ? `Discoveries: ${b.discoveries.map((d) => d.title).join('; ')}` : '', b.news.length ? `News: ${b.news.slice(0, 8).map((n) => `[${n.reliability}] ${n.title} (${n.source})`).join('; ')}` : '', b.note].filter(Boolean).join('\n')
+      }
+      const rows = N.list({ team: i.team, reliability: i.view === 'rumours' ? 'rumour' : undefined, limit: 15 })
+      return rows.length ? rows.map((n) => `[${n.reliability === 'rumour' ? 'RUMOUR' : 'credible report'}, ${n.category}] ${n.title} — ${n.source}, ${String(n.published ?? '').slice(0, 10)} ${n.url}${n.verification ? ` | ${n.verification}` : ''}`).join('\n') : 'No hockey news stored yet.'
+    }
+  }),
+  defineTool({
+    name: 'hockey_game_prep',
+    description: 'Game preparation for an NHL matchup (team abbreviations, e.g. TOR and MTL): the opponent’s recent form, head-to-head, special teams and 5v5 shares with league ranks, most-used lines and pairings, goalies, top scorers and the statistical edges. With staff=true the AI coaching staff (head coach, offensive, defensive and special-teams coordinators, game-prep analyst) adds recommendations that cite the facts.',
+    schema: z.object({ team: z.string().regex(/^[A-Za-z]{3}$/), opponent: z.string().regex(/^[A-Za-z]{3}$/), staff: z.boolean().optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Game preparation', detail: `${i.team} vs ${i.opponent}` }),
+    run: async (i, ctx) => {
+      const C = ctx.hockey!.coaching
+      const a = i.team.toUpperCase()
+      const b = i.opponent.toUpperCase()
+      if (i.staff) {
+        const r = await C.coachingStaff(a, b)
+        return [...r.prep.facts.map((f) => `[${f.id}] ${f.text}`), ...r.staff.map((s) => `${s.role}: ${s.recommendations.join(' | ') || '—'}${s.risks.length ? ` Risks: ${s.risks.join(' | ')}` : ''}`), r.label].join('\n')
+      }
+      const p = await C.gamePrep(a, b)
+      return [...p.facts.map((f) => f.text), p.edges.length ? `Edges: ${p.edges.map((e) => `${e.measure} favours ${e.favours} (${e.ranks})`).join('; ')}` : 'No large statistical edges.', p.note].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_franchise',
+    description: 'A hypothetical five-year franchise plan for an NHL team (abbreviation): skaters projected along the measured aging curve, the prospect pipeline translated to the NHL, own picks valued by historical outcomes, and three strategies (contend, balanced, rebuild); plus the cap sheet from user-entered contracts. Clearly hypothetical.',
+    schema: z.object({ team: z.string().regex(/^[A-Za-z]{3}$/) }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Franchise plan', detail: i.team }),
+    run: async (i, ctx) => {
+      const F = ctx.hockey!.front
+      const f = F.franchise(i.team.toUpperCase())
+      const cap = F.capSheet(i.team.toUpperCase())
+      return [f.label, `Projected skater points (index of current roster) by season ${f.years.join(', ')}: ${f.totals.map((t) => t.toFixed(0)).join(', ')}.`, `Top players: ${f.players.slice(0, 8).map((p) => `${p.name} (age ${p.age}, ${p.projected82.map((x) => (x === null ? '—' : x.toFixed(0))).join('→')} pts/82)`).join('; ')}`, `Pipeline: ${f.prospects.slice(0, 6).map((p) => `${p.name}${p.translation ? ` (${p.translation.low.toFixed(0)}–${p.translation.high.toFixed(0)} NHL pts/82, ${p.translation.confidence})` : ''}`).join('; ') || 'none loaded'}`, `Picks: ${f.picks.map((p) => `${p.year} 1st (likely #${p.likelySlot}${p.value?.regular !== null && p.value?.regular !== undefined ? `, ${Math.round(p.value.regular * 100)}% of such picks reached 82 NHL GP` : ''})`).join('; ')}`, ...f.strategies.map((s) => `${s.title}: ${s.detail} Relies on: ${s.relies.join(', ') || '—'}.`), `Cap: ${cap.note}`, f.method].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_debate',
+    description: 'The hockey debate room: five AI analysts (statistician, scouting record, style, development, competition level) argue a hard question about a player from the same cited evidence, challenge each other, and a moderator reports the split, the strongest arguments, missing evidence and a conclusion — disagreements are preserved.',
+    schema: z.object({ player: z.string().min(2).max(80), question: z.string().min(5).max(300) }),
+    risk: 'confirm',
+    defaultMode: 'auto',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey debate', detail: `${i.player}: ${i.question}` }),
+    run: async (i, ctx) => {
+      const r = resolve(ctx, i.player)
+      if (!r) return `No player matching “${i.player}”.`
+      const D = ctx.hockey!.debate
+      const id = await D.debate(r.id, i.question)
+      const d = D.get(id) as unknown as Record<string, unknown> & { report: { conclusion: string; confidence: number; for: string[]; against: string[]; missing: string[]; disagreement: string; tally: Record<string, number> } | null; status: string; error?: string }
+      if (!d.report) return `The debate did not complete: ${d.error ?? d.status}.`
+      const rep = d.report
+      return [`Debate: ${i.question} (${r.name}) — final positions: ${rep.tally.yes} yes, ${rep.tally.no} no, ${rep.tally.uncertain} uncertain.`, `Conclusion (confidence ${Math.round(rep.confidence * 100)}%): ${rep.conclusion}`, `For: ${rep.for.join(' | ') || '—'}`, `Against: ${rep.against.join(' | ') || '—'}`, `Still disputed: ${rep.disagreement}`, `Missing evidence: ${rep.missing.join('; ') || '—'}`, 'AI-written from cited evidence.'].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_draft_history',
+    description: 'NHL draft history and records: how often each pick slot produced 82- or 200-game NHL players (from real career totals), a draft class review (steals, early picks who did not establish themselves), and all-time NHL leaders (points, goals, assists, games, goalie wins, shutouts).',
+    schema: z.object({ year: z.number().int().min(1963).max(2100).optional(), leaders: z.enum(['points', 'goals', 'assists', 'games', 'wins', 'shutouts']).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Draft history and records', detail: i.year ? String(i.year) : (i.leaders ?? '') }),
+    run: async (i, ctx) => {
+      const D = ctx.hockey!.draft
+      if (i.leaders) {
+        const l = D.leaders(i.leaders)
+        return l.rows.length ? [`All-time NHL ${l.metric.label}:`, ...l.rows.slice(0, 20).map((r) => `${r.rank}. ${r.name} ${r.value} (${r.gp} GP)`), l.note].join('\n') : 'All-time leaders not loaded yet.'
+      }
+      if (i.year) {
+        const c = D.classReview(i.year)
+        return [`${i.year} draft: ${c.note}`, `Most NHL games: ${c.byGames.map((p) => `${p.name} (#${p.overall}, ${p.gp} GP)`).join('; ')}`, c.steals.length ? `Steals (after round 1): ${c.steals.map((p) => `${p.name} #${p.overall} (${p.gp} GP)`).join('; ')}` : '', c.notEstablished.length ? `Top-10 picks under 82 NHL games: ${c.notEstablished.map((p) => `${p.name} #${p.overall}`).join('; ')}` : ''].filter(Boolean).join('\n')
+      }
+      const h = D.history()
+      return [`Draft slot outcomes (${h.classes.length} classes):`, ...h.buckets.map((b) => `${b.label}: ${b.picks} picks, ${b.regular !== null ? Math.round(b.regular * 100) : '—'}% reached 82 NHL GP, ${b.established !== null ? Math.round(b.established * 100) : '—'}% reached 200, median ${b.medianGp ?? '—'} GP`), h.note].join('\n')
+    }
+  }),
+  defineTool({
+    name: 'hockey_connections',
+    description: 'Hockey relationships: a player’s teammates across leagues (from career records), the shortest teammate chain linking two players, or a club’s alumni and what they became in the NHL. Shared history is a fact, not a cause.',
+    schema: z.object({ player: z.string().max(80).optional(), other: z.string().max(80).optional(), club: z.string().max(80).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Hockey connections', detail: [i.player, i.other, i.club].filter(Boolean).join(' – ') }),
+    run: async (i, ctx) => {
+      const R = ctx.hockey!.relations
+      if (i.club) {
+        const c = R.clubAlumni(i.club)
+        return c.summary ? [`${i.club}: ${c.summary.n} players in the database, ${c.summary.reachedNhl} reached the NHL, ${c.summary.established} played 200+ games.`, `Most NHL games: ${(c.players as Record<string, unknown>[]).slice(0, 10).map((p) => `${p.name} (${p.nhl_gp})`).join(', ')}`, c.note].join('\n') : `No players from ${i.club} in the database.`
+      }
+      const a = i.player ? resolve(ctx, i.player) : null
+      if (!a) return 'Name a player (or a club).'
+      if (i.other) {
+        const b = resolve(ctx, i.other)
+        if (!b) return `No player matching “${i.other}”.`
+        const p = R.path(a.id, b.id)
+        return p.found ? `${a.name} → ${b.name}: ${(p.chain as { fromName: string; toName: string; via: string }[]).map((c) => `${c.fromName} and ${c.toName} were teammates at ${c.via}`).join('; ')}` : (p.note ?? 'No chain found.')
+      }
+      const t = R.teammates(a.id)
+      return [`${a.name}: ${t.total} teammates in the database.`, t.teammates.slice(0, 15).map((x) => `${x.name} (${x.together})`).join('\n'), t.note].join('\n')
+    }
+  }),
+  defineTool({
     name: 'open_hockey',
     description:
       'Open the Hockey Intelligence Centre (dashboard, league centre, NHL standings, teams, players, prospects and watchlists, draft, scouting and predictions, analytics, trade simulator, tactics, history, video intelligence, development, research), optionally on a player (id) or a league (id such as NHL, LIIGA, SHL, KHL, OHL).',
     schema: z.object({
-      section: z.enum(['dashboard', 'leagues', 'nhl', 'teams', 'players', 'prospects', 'draft', 'scouting', 'analytics', 'trade', 'tactics', 'history', 'video', 'development', 'research']).optional(),
+      section: z.enum(['dashboard', 'leagues', 'nhl', 'teams', 'players', 'prospects', 'draft', 'scouting', 'analytics', 'goalies', 'frontoffice', 'coaching', 'trade', 'tactics', 'history', 'world', 'news', 'university', 'video', 'development', 'research']).optional(),
       player: z.number().int().optional(),
       league: z.string().max(12).optional()
     }),

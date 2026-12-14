@@ -1160,7 +1160,26 @@ export class JarvisApp {
       notify: (title, body) => this.notifier.notify(title, body, 'hockey'),
       changed: () => this.emit({ type: 'data-changed', entity: 'hockey' }),
       secret: (name) => this.vault.get(name as never),
-      askVideo: (videoId, question) => this.video.ask(videoId, question)
+      askVideo: (videoId, question) => this.video.ask(videoId, question),
+      assetsDir: join(paths.dataDir, 'hockey', 'assets'),
+      videoDir: join(paths.dataDir, 'hockey', 'video'),
+      videoNative: () => (this.native.available ? this.native.hockeyVideo() : null),
+      pickVideo: async () => {
+        // Isolated test profiles only: a fixed file instead of the open dialog.
+        if (process.env.JARVIS_USER_DATA && process.env.JARVIS_TEST_PICK_VIDEO) return process.env.JARVIS_TEST_PICK_VIDEO
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title: 'Upload hockey footage', properties: ['openFile'], filters: [{ name: 'Video (MP4, MOV, M4V)', extensions: ['mp4', 'mov', 'm4v'] }] }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        return r.canceled ? null : (r.filePaths[0] ?? null)
+      },
+      setSecret: (name, value) => {
+        if (value) this.vault.set(name, value)
+        else this.vault.clear(name)
+      },
+      modelLabel: () => {
+        const p = this.provider()
+        return `${p.id} (utility model)`
+      }
     })
     this.register(this.hockey)
     this.account = new AccountService({

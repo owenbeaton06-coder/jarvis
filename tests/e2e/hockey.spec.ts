@@ -1,9 +1,12 @@
 // Hockey Intelligence through the real UI, in a throwaway profile. A local server stands in for the NHL's
-// public endpoints and MoneyPuck's season files (same paths and response shapes, fictional players), so the
-// real providers, cache, research cycle, database, views and UI all run — and no real service is contacted.
+// public endpoints, MoneyPuck's season files, Liiga, the NHL all-time search, Wikidata/Commons, the image
+// hosts and an OpenAI-compatible AI provider (same paths and response shapes, fictional players), so the
+// real providers, cache, research cycle, database, scouting, video pipeline (on-device), views and UI all
+// run — and no real service is contacted.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hockeyFixture } from '../unit/hockeyFixtures'
@@ -14,21 +17,266 @@ let server: Server
 const dataDir = mkdtempSync(join(tmpdir(), 'jarvis-hockey-e2e-'))
 const errors: string[] = []
 const hits: string[] = []
+const BIN = join(import.meta.dirname, '../../resources/bin/jarvis-native')
+const clip = join(dataDir, 'practice.mp4')
+let base = ''
+const day = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#1d4ed8"/></svg>'
+const liiga = (path: string): unknown => {
+  if (path.startsWith('standings'))
+    return {
+      season: [
+        {
+          teamId: '624554857:lukko',
+          teamName: 'Lukko',
+          teamLogos: { lightBg: `${base}/img/lukko.svg`, darkBg: null },
+          ranking: 1,
+          games: 31,
+          wins: 19,
+          losses: 7,
+          overtimeWins: 4,
+          overtimeLosses: 1,
+          ties: 5,
+          points: 66,
+          goals: 99,
+          goalsAgainst: 66
+        },
+        {
+          teamId: '397361672:tappara',
+          teamName: 'Tappara',
+          teamLogos: { lightBg: null, darkBg: null },
+          ranking: 2,
+          games: 31,
+          wins: 17,
+          losses: 10,
+          overtimeWins: 2,
+          overtimeLosses: 2,
+          ties: 4,
+          points: 58,
+          goals: 90,
+          goalsAgainst: 75
+        }
+      ]
+    }
+  if (path.startsWith('players/stats'))
+    return [
+      {
+        playerId: 9001,
+        teamId: 624554857,
+        teamName: 'Lukko',
+        role: 'H',
+        firstName: 'Eero',
+        lastName: 'Laine',
+        nationality: 'FIN',
+        jersey: 21,
+        games: 31,
+        goals: 15,
+        assists: 20,
+        points: 35,
+        plusMinus: 9,
+        penaltyMinutes: 4,
+        shots: 80,
+        timeOnIceAvg: 1010,
+        expectedGoals: 12.4
+      },
+      {
+        playerId: 9003,
+        teamId: 397361672,
+        teamName: 'Tappara',
+        role: 'P',
+        firstName: 'Mikko',
+        lastName: 'Virta',
+        nationality: 'FIN',
+        jersey: 4,
+        games: 29,
+        goals: 3,
+        assists: 9,
+        points: 12,
+        plusMinus: 2,
+        timeOnIceAvg: 1200,
+        expectedGoals: 2.1
+      }
+    ]
+  if (path.startsWith('games'))
+    return [
+      {
+        id: 1,
+        start: day(-20),
+        started: true,
+        ended: true,
+        finishedType: 'ENDED_DURING_REGULAR_GAME_TIME',
+        homeTeam: { teamId: '624554857:lukko', teamName: 'Lukko', goals: 4 },
+        awayTeam: { teamId: '397361672:tappara', teamName: 'Tappara', goals: 2 },
+        iceRink: { name: 'Kivikylän Areena' }
+      },
+      { id: 2, start: day(26), started: false, ended: false, homeTeam: { teamId: '397361672:tappara', teamName: 'Tappara' }, awayTeam: { teamId: '624554857:lukko', teamName: 'Lukko' } }
+    ]
+  return null
+}
+const schedule = () => ({
+  previousStartDate: null,
+  gameWeek: [
+    {
+      date: day(0).slice(0, 10),
+      games: [
+        {
+          id: 2026020500,
+          season: 20262027,
+          gameType: 2,
+          startTimeUTC: day(-18),
+          gameState: 'OFF',
+          gameOutcome: { lastPeriodType: 'OT' },
+          venue: { default: 'Scotiabank Arena' },
+          homeTeam: { abbrev: 'TOR', placeName: { default: 'Toronto' }, commonName: { default: 'Maple Leafs' }, score: 3 },
+          awayTeam: { abbrev: 'MTL', placeName: { default: 'Montréal' }, commonName: { default: 'Canadiens' }, score: 2 }
+        },
+        {
+          id: 2026020501,
+          season: 20262027,
+          gameType: 2,
+          startTimeUTC: day(30),
+          gameState: 'FUT',
+          homeTeam: { abbrev: 'EDM', placeName: { default: 'Edmonton' }, commonName: { default: 'Oilers' } },
+          awayTeam: { abbrev: 'VAN', placeName: { default: 'Vancouver' }, commonName: { default: 'Canucks' } }
+        }
+      ]
+    }
+  ]
+})
+const GRETZKY = {
+  playerId: 8447400,
+  firstName: { default: 'Wayne' },
+  lastName: { default: 'Gretzky' },
+  position: 'C',
+  shootsCatches: 'L',
+  heightInInches: 72,
+  weightInPounds: 185,
+  birthDate: '1961-01-26',
+  birthCity: { default: 'Brantford' },
+  birthCountry: 'CAN',
+  isActive: false,
+  sweaterNumber: 99,
+  headshot: '',
+  awards: [{ trophy: { default: 'Hart Memorial Trophy' }, seasons: [{ seasonId: 19791980 }] }],
+  seasonTotals: [
+    { season: 19771978, leagueAbbrev: 'OHA-Jr.', teamName: { default: 'Sault Ste. Marie Greyhounds' }, gameTypeId: 2, sequence: 1, gamesPlayed: 64, goals: 70, assists: 112, points: 182 },
+    { season: 19781979, leagueAbbrev: 'WHA', teamName: { default: 'Edmonton Oilers' }, gameTypeId: 2, sequence: 2, gamesPlayed: 72, goals: 43, assists: 61, points: 104 },
+    { season: 19791980, leagueAbbrev: 'NHL', teamName: { default: 'Edmonton Oilers' }, gameTypeId: 2, sequence: 3, gamesPlayed: 79, goals: 51, assists: 86, points: 137 },
+    { season: 19811982, leagueAbbrev: 'NHL', teamName: { default: 'Edmonton Oilers' }, gameTypeId: 2, sequence: 4, gamesPlayed: 80, goals: 92, assists: 120, points: 212 },
+    { season: 19811982, leagueAbbrev: 'WC', teamName: { default: 'Canada' }, gameTypeId: 2, sequence: 5, gamesPlayed: 10, goals: 6, assists: 8, points: 14 }
+  ]
+}
+/** The stand-in AI provider: the scouts and the lead answer with JSON, as a model would. */
+function model(body: { messages: { role: string; content: string }[]; stream?: boolean }, res: import('node:http').ServerResponse) {
+  const system = String(body.messages[0]?.content ?? '')
+  const lead = /lead scout/.test(system)
+  const content = lead
+    ? JSON.stringify({
+        summary: 'A productive OHL centre whose scoring rate rose sharply; his skating has not been documented.',
+        grade: 7,
+        strengths: ['Scoring rate jumped year over year [E3]'],
+        weaknesses: ['Only junior evidence so far [E2]'],
+        projection: 'Middle-six NHL forward if the scoring holds.',
+        uncertainty: 'No viewing; skating unknown.',
+        confidence: 0.55,
+        disagreements: [{ topic: 'overall grade', scouts: ['offense', 'development'], positions: 'offense 8, development 5', resolution: 'The production is real; his age keeps development risk moderate.' }],
+        resolution: 'Weighted the league-adjusted production.',
+        predictions: [{ kind: 'role', targetSeason: 20272028, role: 'nhl-games', confidence: 0.3, statement: 'Plays NHL games in 2027–28' }]
+      })
+    : JSON.stringify({
+        grade: /Offensive/.test(system) ? 8 : 5,
+        strengths: ['Points per game well above his league [E3]'],
+        weaknesses: ['Limited sample [E2]'],
+        statContext: 'OHL, age 19.',
+        projection: 'Upward.',
+        uncertainty: 'Statistics only.',
+        confidence: 0.6
+      })
+  if (!body.stream)
+    return void res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(
+        JSON.stringify({
+          id: 'c',
+          object: 'chat.completion',
+          created: 1,
+          model: 'mock-large',
+          choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 300, completion_tokens: 100, total_tokens: 400 }
+        })
+      )
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  res.write(
+    `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'mock-large', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
+  )
+  res.end()
+}
 
 test.beforeAll(async () => {
+  // A synthetic practice clip (moving title text, no people), rendered on this Mac.
+  execFileSync(BIN, ['video-render', JSON.stringify({ out: clip, width: 960, height: 540, fps: 24, durationMs: 5000, text: [{ start: 0, end: 5000, body: 'PRACTICE', size: 70 }] })], { timeout: 120000 })
   server = createServer((req, res) => {
-    const url = decodeURIComponent(req.url ?? '').replace(/\?.*$/, '')
-    hits.push(url)
-    const m = /^\/(v1|stats|mp)\/(.*)$/.exec(url)
-    const f = m ? hockeyFixture(m[1] === 'v1' ? 'web' : m[1] === 'stats' ? 'stats' : 'moneypuck', m[2]) : null
-    if (!f) return void res.writeHead(404).end('not found')
-    res.writeHead(200, { 'content-type': f.type }).end(f.body)
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const full = decodeURIComponent(req.url ?? '')
+      const url = full.replace(/\?.*$/, '')
+      hits.push(url)
+      const js = (v: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v))
+      if (req.method === 'POST' && url.endsWith('/chat/completions')) return model(JSON.parse(body), res)
+      if (url.endsWith('/llm/v1/models')) return js({ data: [{ id: 'mock-large' }] })
+      if (url.startsWith('/img/')) return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(SVG)
+      if (url.startsWith('/liiga/')) {
+        const v = liiga(url.slice(7))
+        return v ? js(v) : void res.writeHead(404).end()
+      }
+      if (url === '/v1/schedule/now') return js(schedule())
+      if (url.startsWith('/v1/schedule/')) return js({ gameWeek: [] })
+      if (url === '/v1/player/8447400/landing') return js(GRETZKY)
+      if (url.startsWith('/search/')) return js([{ playerId: '8447400', name: 'Wayne Gretzky', positionCode: 'C', active: false, lastTeamAbbrev: 'NYR', lastSeasonId: '19981999', birthCountry: 'CAN' }])
+      if (url === '/wd/w/api.php') {
+        const q = new URL(req.url ?? '', 'http://x').searchParams.get('search') ?? ''
+        return js({ search: /National Hockey League|American Hockey League/.test(q) ? [{ id: q.startsWith('National') ? 'Q1215892' : 'Q464995', label: q, description: 'ice hockey league' }] : [] })
+      }
+      if (url === '/wd/sparql') {
+        const q = new URL(req.url ?? '', 'http://x').searchParams.get('query') ?? ''
+        if (q.includes('p:P118')) return js({ results: { bindings: [] } })
+        return js({
+          results: {
+            bindings: q.includes('Q1215892')
+              ? [{ c2: { value: 'CA' }, inception: { value: '1917-11-26T00:00:00Z' }, logo: { value: `${base}/img/nhl.svg` } }]
+              : [{ c2: { value: 'US' }, inception: { value: '1936-01-01T00:00:00Z' } }]
+          }
+        })
+      }
+      if (url === '/wd/commons/w/api.php') return js({ query: { pages: {} } })
+      const m = /^\/(v1|stats|mp)\/(.*)$/.exec(url)
+      const f = m ? hockeyFixture(m[1] === 'v1' ? 'web' : m[1] === 'stats' ? 'stats' : 'moneypuck', m[2]) : null
+      if (!f) return void res.writeHead(404).end('not found')
+      res.writeHead(200, { 'content-type': f.type }).end(f.body)
+    })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v
-  app = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...env, JARVIS_USER_DATA: dataDir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1', JARVIS_NHL_WEB_URL: `${base}/v1`, JARVIS_NHL_STATS_URL: `${base}/stats`, JARVIS_MONEYPUCK_URL: `${base}/mp` } })
+  app = await electron.launch({
+    args: [join(import.meta.dirname, '../../out/main/index.js')],
+    env: {
+      ...env,
+      JARVIS_USER_DATA: dataDir,
+      JARVIS_NO_MIC: '1',
+      JARVIS_TEST_NO_LOGIN: '1',
+      JARVIS_NHL_WEB_URL: `${base}/v1`,
+      JARVIS_NHL_STATS_URL: `${base}/stats`,
+      JARVIS_MONEYPUCK_URL: `${base}/mp`,
+      JARVIS_LIIGA_URL: `${base}/liiga`,
+      JARVIS_NHL_SEARCH_URL: `${base}/search`,
+      JARVIS_WIKIDATA_URL: `${base}/wd`,
+      JARVIS_ASSET_TEST_HOST: base.replace('http://', ''),
+      JARVIS_TEST_PICK_VIDEO: clip
+    }
+  })
   for (let i = 0; i < 120 && !page; i++) {
     page = app.windows().find((p) => !/#(orb|command)\b/.test(p.url()) && p.url() !== 'about:blank') as Page
     if (!page) await new Promise((r) => setTimeout(r, 250))
@@ -37,6 +285,7 @@ test.beforeAll(async () => {
   await page.setViewportSize({ width: 1500, height: 940 })
   await page.waitForSelector('text=J.A.R.V.I.S.')
   if (await page.getByText('System config').isVisible()) await page.keyboard.press('Escape')
+  await call('settings.update', { provider: 'custom', customBaseUrl: `${base}/llm/v1`, customModel: 'mock-large' })
 })
 test.afterAll(async () => {
   await app?.close()
@@ -54,7 +303,9 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await expect(page.getByTestId('hockey-dashboard')).toBeVisible()
 
   // A research cycle from the (fixture) sources, started from the UI.
+  const before = ((await call('hockey.research')) as { lastCycle: { at: string } | null }).lastCycle?.at ?? ''
   await page.getByTestId('hockey-update').click()
+  await expect.poll(async () => ((await call('hockey.research')) as { lastCycle: { at: string } | null }).lastCycle?.at ?? '', { timeout: 60_000 }).not.toBe(before)
   await expect.poll(async () => ((await call('hockey.dashboard')) as { counts: { teams: number } }).counts.teams, { timeout: 30_000 }).toBe(4)
   await expect.poll(async () => ((await call('hockey.dashboard')) as { counts: { profiles: number } }).counts.profiles, { timeout: 30_000 }).toBeGreaterThanOrEqual(5)
   expect(hits.some((u) => u === '/v1/standings/now')).toBe(true)
@@ -66,7 +317,7 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await page.screenshot({ path: 'test-results/hockey-dashboard.png' })
 
   // Standings by division.
-  await hc.getByRole('button', { name: 'NHL', exact: true }).click()
+  await hc.getByRole('button', { name: 'NHL Standings', exact: true }).click()
   const st = page.getByTestId('hockey-standings')
   await expect(st).toContainText('Atlantic division')
   await expect(st).toContainText('Toronto Maple Leafs')
@@ -77,7 +328,7 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await page.getByTestId('hockey-search-results').getByRole('button', { name: /^Aleksi Korhonen/ }).click()
   const pl = page.getByTestId('hockey-player')
   await expect(page.getByTestId('hockey-player-name')).toContainText('Aleksi Korhonen')
-  await expect(pl).toContainText('drafted 2017, round 1, #9 overall by TOR')
+  await expect(pl).toContainText('drafted 2017 round 1, #9 by TOR')
   await expect(pl).toContainText('Liiga')
   await expect(pl).toContainText('MoneyPuck.com')
   await expect(pl).toContainText('xGF%')
@@ -116,9 +367,11 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await expect(team).toContainText('Cédric Thibault')
   await expect(team).toContainText('Goals for per game')
   await expect(team).toContainText('Henrik Sundqvist') // organisation prospect
+  await expect(page.getByTestId('hockey-team-history')).toContainText('2026–27')
+  await expect(team).toContainText('Player movements')
 
   // Prospects: the JARVIS ranking, flags and filters.
-  await hc.getByRole('button', { name: 'Prospects', exact: true }).click()
+  await hc.getByRole('button', { name: 'Prospect Centre', exact: true }).click()
   const pr = page.getByTestId('hockey-prospects')
   await expect(pr).toContainText('Gavin Pelletier')
   await expect(pr).toContainText('sleeper')
@@ -149,6 +402,11 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   // Analytics leaders with formulas.
   await hc.getByRole('button', { name: 'Analytics', exact: true }).click()
   const an = page.getByTestId('hockey-analytics')
+  const tc = page.getByTestId('hockey-team-compare')
+  await tc.getByLabel('First team').selectOption('TOR')
+  await tc.getByLabel('Second team').selectOption('MTL')
+  await expect(tc).toContainText('Goals for per game')
+  await expect(tc).toContainText('/4')
   await an.getByRole('button', { name: 'Corsi %' }).click()
   await expect(an).toContainText('CF ÷ (CF + CA)')
   await expect(an).toContainText('Aleksi Korhonen')
@@ -201,5 +459,170 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
 
   // A tool-driven deep link (as the chat tool would) opens a player.
   await call('hockey.follow', 'player', '8470004', true)
+  expect(errors).toEqual([])
+})
+
+test('Hockey Intelligence 2.0: league centre with logos, global dashboard, directory, profile 2.0, watchlists, AI scouting, predictions, video and historical search', async () => {
+  test.setTimeout(180_000)
+  const hc = page.getByTestId('hockey-centre')
+  if (!(await hc.isVisible()))
+    await page
+      .getByRole('button', { name: /^Hockey Intelligence/ })
+      .first()
+      .click()
+  // A research cycle now also covers Liiga, the NHL schedule and league identity (Wikidata).
+  await call('hockey.cycle')
+  expect(hits.some((u) => u === '/liiga/standings/')).toBe(true)
+  expect(hits.some((u) => u === '/v1/schedule/now')).toBe(true)
+  expect(hits.some((u) => u === '/wd/sparql')).toBe(true)
+
+  // League Centre: every competition by region, with marks from the image cache or a labelled monogram.
+  await hc.getByRole('button', { name: 'League Centre', exact: true }).click()
+  const lc = page.getByTestId('hockey-leagues')
+  await expect(lc).toContainText('Russia and Eurasia')
+  await expect(lc).toContainText('International')
+  await expect(page.getByTestId('hockey-league-LIIGA')).toContainText('live data')
+  await expect(page.getByTestId('hockey-league-OHL')).toContainText('needs key')
+  await expect(page.getByTestId('hockey-league-KHL')).toContainText('no open feed')
+  const nhlLogo = page.getByTestId('hockey-league-NHL').getByTestId('hk-logo')
+  await expect(nhlLogo).toHaveAttribute('src', /^jarvis-media:\/\/hockey\/img\?u=/)
+  await expect.poll(() => nhlLogo.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0) // fetched, cached and served locally
+  await expect(page.getByTestId('hockey-league-KHL').getByTestId('hk-logo-fallback')).toBeVisible() // no licensed logo: a monogram, not a made-up logo
+  await page.screenshot({ path: 'test-results/hockey-leagues.png' })
+  // Add a competition at run time.
+  await page.getByTestId('hockey-add-league').click()
+  await lc.getByLabel('League id').fill('ALPS')
+  await lc.getByLabel('League name').fill('Alps Hockey League')
+  await lc.getByLabel('Aliases').fill('AlpsHL')
+  await page.getByTestId('hockey-add-league-save').click()
+  await expect(page.getByTestId('hockey-league-ALPS')).toBeVisible()
+
+  // Liiga: standings with club logos (and a fallback), results, scorers and a club page.
+  await page.getByTestId('hockey-league-LIIGA').click()
+  const lv = page.getByTestId('hockey-league-view')
+  await expect(page.getByTestId('hockey-league-name')).toHaveText('Liiga')
+  const stand = page.getByTestId('hockey-league-standings')
+  await expect(stand).toContainText('Lukko')
+  await expect
+    .poll(() =>
+      stand
+        .getByTestId('hk-logo')
+        .first()
+        .evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)
+    )
+    .toBeGreaterThan(0)
+  await expect(stand.getByTestId('hk-logo-fallback').first()).toBeVisible() // Tappara has no logo in the feed
+  await expect(lv).toContainText('Eero Laine')
+  await expect(lv.getByTestId('hockey-game').first()).toBeVisible()
+  await page.screenshot({ path: 'test-results/hockey-liiga.png' })
+  await stand.getByRole('button', { name: 'Tappara' }).click()
+  await expect(page.getByTestId('hockey-club')).toContainText('Mikko Virta')
+  await page
+    .getByTestId('hockey-club')
+    .getByRole('button', { name: /Mikko Virta/ })
+    .click()
+  await expect(page.getByTestId('hockey-league-player')).toContainText('Mikko Virta')
+  await expect(page.getByTestId('hockey-league-player')).toContainText('Not available from this source')
+  // A league without an open feed says so, and shows NHL-database careers from there.
+  await hc.getByRole('button', { name: 'League Centre', exact: true }).click()
+  await page.getByTestId('hockey-league-OHL').click()
+  await expect(page.getByTestId('hockey-league-status')).toContainText('key issued by the league')
+  await expect(page.getByTestId('hockey-league-missing')).toContainText('standings')
+  await expect(page.getByTestId('hockey-league-view')).toContainText('Gavin Pelletier')
+
+  // The global dashboard: league selector, games across leagues.
+  await hc.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await expect(page.getByTestId('hockey-league-selector')).toContainText('Liiga')
+  const dash = page.getByTestId('hockey-dashboard')
+  await expect(dash).toContainText('Upcoming games')
+  await expect(dash).toContainText('Lukko')
+  await expect(dash).toContainText('EDM')
+  await page.getByTestId('hockey-league-selector').getByRole('button', { name: 'Liiga' }).click()
+  await expect(dash.getByTestId('hockey-game').filter({ hasText: 'EDM' })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/hockey-dashboard-2.png' })
+
+  // Player database with filters.
+  await hc.getByRole('button', { name: 'Players', exact: true }).click()
+  const dir = page.getByTestId('hockey-directory')
+  await page.getByTestId('hockey-directory-league').selectOption('LIIGA')
+  await expect(page.getByTestId('hockey-directory-rows')).toContainText('Eero Laine')
+  await page.getByTestId('hockey-directory-league').selectOption('')
+  await page.getByTestId('hockey-directory-q').fill('Pelletier')
+  await expect(page.getByTestId('hockey-directory-rows')).toContainText('OHL')
+  await expect(dir).toContainText('Adj. pts/82')
+
+  // Profile 2.0: hero, career timeline, season selector.
+  await page
+    .getByTestId('hockey-directory-rows')
+    .getByRole('button', { name: /Gavin Pelletier/ })
+    .click()
+  await expect(page.getByTestId('hockey-profile-hero')).toContainText('TOR prospect')
+  await expect(page.getByTestId('hockey-player-status')).toContainText('TOR prospect')
+  await page.getByTestId('hockey-profile-tabs').getByRole('tab', { name: 'Career & timeline' }).click()
+  await expect(page.getByTestId('hockey-timeline')).toContainText('Kingston Frontenacs')
+  await page.getByTestId('hockey-season-select').selectOption({ label: '2024–25' })
+  await expect(page.getByTestId('hockey-career')).toContainText('60')
+  await page.screenshot({ path: 'test-results/hockey-profile-2.png' })
+
+  // Watchlist with a note, then the AI scouting department (via the stand-in provider).
+  await page.getByTestId('hockey-watch-btn').click()
+  await page.getByTestId('hockey-watch-form').getByLabel('Notes').fill('Smart passer, quick hands in tight')
+  await page.getByTestId('hockey-watch-add').click()
+  await expect(page.getByTestId('hockey-watch-btn')).toContainText('Watching (1)')
+  await page
+    .getByTestId('hockey-profile-tabs')
+    .getByRole('tab', { name: /Scouting & predictions/ })
+    .click()
+  await page.getByTestId('hockey-scout-run').click()
+  const run = page.getByTestId('hockey-scout-run-view')
+  await expect(run).toContainText('A productive OHL centre', { timeout: 30_000 })
+  await expect(run).toContainText('insufficient evidence') // skating: no documented observation
+  await expect(page.getByTestId('hockey-disagreements')).toContainText('development risk moderate')
+  await expect(page.getByTestId('hockey-predictions-table')).toContainText('Plays NHL games in 2027–28')
+  await expect(page.getByTestId('hockey-predictions-table')).toContainText('open')
+  await page.screenshot({ path: 'test-results/hockey-scouting.png' })
+
+  // Prospect Centre: cards and the watchlist.
+  await hc.getByRole('button', { name: 'Prospect Centre', exact: true }).click()
+  await page.getByTestId('hockey-prospect-tabs').getByRole('tab', { name: 'Prospect cards' }).click()
+  await expect(page.getByTestId('hockey-prospect-cards')).toContainText('Gavin Pelletier')
+  await page.getByTestId('hockey-prospect-tabs').getByRole('tab', { name: 'Watchlists' }).click()
+  await expect(page.getByTestId('hockey-watch-item')).toContainText('Gavin Pelletier')
+  await expect(page.getByTestId('hockey-watch-item')).toContainText('Smart passer')
+  await page.getByTestId('hockey-watchlists').getByRole('button', { name: 'history' }).click()
+  await expect(page.getByTestId('hockey-watch-history')).toContainText('OHL')
+
+  // Scouting & Predictions: the record and its (not yet measurable) accuracy.
+  await hc.getByRole('button', { name: 'Scouting & Predictions', exact: true }).click()
+  await expect(page.getByTestId('hockey-scouting')).toContainText('Gavin Pelletier')
+  await page.getByTestId('hockey-scouting').getByRole('tab', { name: 'Prediction tracker' }).click()
+  await expect(page.getByTestId('hockey-prediction-tracker')).toContainText('No prediction has reached its horizon yet')
+  await expect(page.getByTestId('hockey-prediction-tracker')).toContainText('baseline') // the statistical baseline recorded beside the lead
+
+  // Video: upload (a synthetic clip), on-device processing with status, the report and its limits, deletion.
+  expect(existsSync(clip)).toBe(true)
+  await hc.getByRole('button', { name: 'Video Intelligence', exact: true }).click()
+  await page.getByTestId('hockey-video').getByLabel('Video title').fill('Practice')
+  await page.getByTestId('hockey-video-upload').click()
+  const vd = page.getByTestId('hockey-video-detail')
+  await expect(vd).toContainText('analysed', { timeout: 90_000 })
+  await expect(page.getByTestId('hockey-video-report')).toContainText('Analysed 5 s')
+  await expect(page.getByTestId('hockey-video-report')).toContainText('not metres')
+  await expect(page.getByTestId('hockey-video-capabilities')).toContainText('Puck detection')
+  await expect(page.getByTestId('hockey-video-capabilities')).toContainText('not available')
+  await page.screenshot({ path: 'test-results/hockey-video.png' })
+  page.once('dialog', (d) => void d.accept())
+  await page.getByTestId('hockey-video-delete').click()
+  await expect(page.getByTestId('hockey-video')).toContainText('No footage yet')
+  expect(((await call('hockey.videos')) as unknown[]).length).toBe(0)
+
+  // Historical players through the NHL all-time search.
+  await page.getByTestId('hockey-search').fill('Gretzky')
+  await page.getByTestId('hockey-search-historical').first().click()
+  await expect(page.getByTestId('hockey-player-name')).toContainText('Wayne Gretzky')
+  await expect(page.getByTestId('hockey-player-status')).toContainText('Retired')
+  await page.getByTestId('hockey-profile-tabs').getByRole('tab', { name: 'Career & timeline' }).click()
+  await expect(page.getByTestId('hockey-awards')).toContainText('Hart Memorial Trophy')
+  await expect(page.getByTestId('hockey-international')).toContainText('IIHF World Championship')
   expect(errors).toEqual([])
 })

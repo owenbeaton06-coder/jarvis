@@ -315,6 +315,100 @@ export const ADAPTERS: Adapter[] = [
       const id = w.self({ type: 'document', name: `Mission: ${S(r.title)}`, description: `${S(r.objective).slice(0, 300)}\n\n${S(r.result).slice(0, 900)}`, meta: { kind: 'workforce-mission', verified: v.passed ?? null }, access: r.finance ? 'finance' : 'normal', trust: v.passed === true ? 'verified' : 'inferred', confidence: v.passed === true ? 0.85 : 0.65, importance: 0.45, validFrom: S(r.completed_at ?? r.created_at) })
       w.edge(id, w.ref('jarvis'), 'created_by', 'Produced by JARVIS’s Agent Workforce')
     }
+  },
+  {
+    // Hockey Intelligence: only the players the user cares about (watched, followed or scouted) enter the
+    // graph, with the user's watchlist notes; the full hockey database stays in Hockey Intelligence.
+    type: 'hockey_player',
+    rows: (db) =>
+      has(db, 'hk_watch_items')
+        ? all(
+            db,
+            'hk_players',
+            `SELECT p.id, p.full_name, p.position, p.team, p.is_prospect_of, p.birth_country, p.birth_date, p.draft_year, p.draft_overall, p.draft_team, t.name AS team_name,
+              (SELECT group_concat(w.notes, ' | ') FROM hk_watch_items w WHERE w.player_id = p.id AND w.notes != '') AS notes,
+              (SELECT group_concat(l.name, ', ') FROM hk_watch_items w JOIN hk_watchlists l ON l.id = w.list_id WHERE w.player_id = p.id) AS lists,
+              EXISTS (SELECT 1 FROM hk_follows f WHERE f.kind = 'player' AND f.ref = CAST(p.id AS TEXT)) AS followed
+             FROM hk_players p LEFT JOIN hk_teams t ON t.abbrev = coalesce(p.team, p.is_prospect_of)
+             WHERE p.id IN (SELECT player_id FROM hk_watch_items WHERE player_id IS NOT NULL UNION SELECT CAST(ref AS INTEGER) FROM hk_follows WHERE kind = 'player' UNION SELECT player_id FROM hk_scout_runs)`
+          ).map((r) => ({ id: S(r.id), row: r }))
+        : [],
+    apply: (w, r) => {
+      const role = r.team ? `${S(r.position)} for the ${S(r.team_name || r.team)}` : r.is_prospect_of ? `${S(r.position)}, ${S(r.team_name || r.is_prospect_of)} prospect` : `${S(r.position)}`
+      const id = w.self({
+        type: 'person',
+        name: S(r.full_name),
+        description: `Hockey player — ${role}${r.birth_date ? `, born ${S(r.birth_date)}` : ''}${r.birth_country ? ` (${S(r.birth_country)})` : ''}${r.draft_year ? `; drafted ${S(r.draft_year)} #${S(r.draft_overall)} by ${S(r.draft_team)}` : ''}.${r.notes ? ` Your notes: ${S(r.notes)}` : ''}`,
+        meta: { kind: 'hockey-player', hockeyId: Number(r.id), team: r.team ?? null },
+        trust: 'verified',
+        importance: r.lists ? 0.6 : 0.45
+      })
+      if (r.team_name)
+        w.edge(id, w.entity('organization', S(r.team_name), { trust: 'verified', description: 'NHL team' }), r.team ? 'belongs_to' : 'related_to', r.team ? 'On the NHL roster' : 'Organisation holding his rights')
+      if (r.lists) w.edge(w.ref('self'), id, 'related_to', `On your hockey watchlist (${S(r.lists)})`)
+      else if (r.followed) w.edge(w.ref('self'), id, 'related_to', 'You follow him in Hockey Intelligence')
+    }
+  },
+  {
+    // AI scouting evaluations (the lead scout's synthesis), labelled as AI inferences.
+    type: 'hockey_scouting',
+    rows: (db) =>
+      all(
+        db,
+        'hk_scout_runs',
+        "SELECT r.id, r.player_id, r.at, r.summary, p.full_name, l.strengths, l.weaknesses, l.confidence FROM hk_scout_runs r JOIN hk_players p ON p.id = r.player_id LEFT JOIN hk_scout_reports l ON l.run_id = r.id AND l.scout = 'lead' WHERE r.status = 'done' AND r.summary IS NOT NULL"
+      ).map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const strip = (x: string) => x.replace(/\s*\[E\d+\]/g, '')
+      const id = w.self({
+        type: 'research',
+        name: `Scouting report: ${S(r.full_name)} (${S(r.at).slice(0, 10)})`,
+        description: `${S(r.summary)}\nStrengths: ${J<string[]>(r.strengths, []).map(strip).join('; ') || '—'}\nWeaknesses: ${J<string[]>(r.weaknesses, []).map(strip).join('; ') || '—'}`,
+        meta: { kind: 'hockey-scouting', runId: Number(r.id) },
+        trust: 'inferred',
+        confidence: Math.min(0.9, Number(r.confidence ?? 0.5)),
+        importance: 0.45,
+        validFrom: S(r.at)
+      })
+      w.edge(id, w.ref(`hockey_player:${r.player_id}`), 'about', 'AI scouting evaluation (from database evidence)')
+      w.edge(id, w.ref('jarvis'), 'created_by', 'JARVIS scouting department')
+    }
+  },
+  {
+    // The permanent prediction record, with its outcome once known.
+    type: 'hockey_prediction',
+    rows: (db) =>
+      all(
+        db,
+        'hk_predictions',
+        "SELECT p.id, p.player_id, p.made_at, p.by, p.statement, p.confidence, o.hit, o.actual FROM hk_predictions p LEFT JOIN hk_prediction_outcomes o ON o.prediction_id = p.id WHERE p.by = 'lead'"
+      ).map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const outcome = r.hit === null || r.hit === undefined ? 'open' : Number(r.hit) === 1 ? 'came true' : Number(r.hit) === 0 ? 'missed' : 'unverifiable'
+      const id = w.self({
+        type: 'research',
+        name: `Prediction: ${S(r.statement).slice(0, 110)}`,
+        description: `${S(r.statement)} (stated confidence ${Math.round(Number(r.confidence) * 100)}%; ${outcome}${r.actual ? `: ${J<{ text?: string }>(r.actual, {}).text ?? ''}` : ''})`,
+        meta: { kind: 'hockey-prediction', outcome },
+        trust: 'inferred',
+        confidence: 0.7,
+        importance: 0.35,
+        validFrom: S(r.made_at)
+      })
+      w.edge(id, w.ref(`hockey_player:${r.player_id}`), 'about', 'JARVIS hockey prediction')
+    }
+  },
+  {
+    // The user's own hockey (team, league, position, style): their preferences and context.
+    type: 'hockey_me',
+    rows: (db) => all(db, 'hk_me', 'SELECT id, data, updated_at FROM hk_me').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const d = J<Record<string, string>>(r.data, {})
+      const bits = [d.position && `plays ${d.position}`, d.shoots && `shoots ${d.shoots}`, d.team && `for ${d.team}`, d.league && `(${d.league})`, d.style && `— style: ${d.style}`].filter(Boolean).join(' ')
+      if (!bits) return
+      const id = w.self({ type: 'custom', name: 'Your hockey', description: `You ${bits}.${d.about ? ` ${d.about}` : ''}`, meta: { kind: 'hockey-me' }, trust: 'user', importance: 0.5, validFrom: S(r.updated_at) })
+      w.edge(id, w.ref('self'), 'belongs_to', 'Your own hockey profile')
+    }
   }
 ]
 

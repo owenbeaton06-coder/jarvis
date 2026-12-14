@@ -40,7 +40,7 @@ export function draftEligible(birthDate: string, year: number): boolean {
 export interface SourceInfo {
   id: string
   name: string
-  kind: 'official' | 'analytics' | 'scouting' | 'contracts' | 'research'
+  kind: 'official' | 'analytics' | 'scouting' | 'contracts' | 'research' | 'reference'
   /** How it is accessed, and the terms that apply. */
   access: string
   reliability: 'high' | 'medium' | 'varies'
@@ -50,6 +50,9 @@ export interface SourceInfo {
 export const SOURCES: SourceInfo[] = [
   { id: 'nhl', name: 'NHL (api-web.nhle.com, api.nhle.com)', kind: 'official', access: 'Public, key-free endpoints used by NHL.com (undocumented; personal use, cached and rate-limited)', reliability: 'high', needsKey: false, url: 'https://www.nhl.com' },
   { id: 'moneypuck', name: 'MoneyPuck', kind: 'analytics', access: 'Downloadable season data, free for non-commercial use with credit to MoneyPuck.com (no scraping of other pages)', reliability: 'high', needsKey: false, url: 'https://moneypuck.com/data.htm' },
+  { id: 'liiga', name: 'Liiga (liiga.fi)', kind: 'official', access: 'Public, key-free endpoints used by liiga.fi (undocumented; personal use, cached and rate-limited): standings, clubs, player statistics, schedule and results', reliability: 'high', needsKey: false, url: 'https://liiga.fi' },
+  { id: 'hockeytech', name: 'HockeyTech league feeds (AHL, ECHL, OHL, WHL, QMJHL, USHL, BCHL)', kind: 'official', access: 'The stats platform these leagues use for their own sites. Needs a key issued by each league; JARVIS bundles none, so these leagues stay unavailable until you add one. Connector unverified until its first sync.', reliability: 'high', needsKey: true, url: 'https://hockeytech.com' },
+  { id: 'wikidata', name: 'Wikidata and Wikimedia Commons', kind: 'reference', access: 'Open data (CC0) for league and club identity (country, founding, arena); logos only where Commons hosts them, shown with their licence and author', reliability: 'medium', needsKey: false, url: 'https://www.wikidata.org' },
   { id: 'eliteprospects', name: 'Elite Prospects', kind: 'scouting', access: 'Paid API (needs your API key); junior and European league statistics', reliability: 'high', needsKey: true, url: 'https://www.eliteprospects.com/api' },
   { id: 'puckpedia', name: 'PuckPedia', kind: 'contracts', access: 'Contract data by licence (needs an API agreement); until then contracts are entered by you with a source', reliability: 'high', needsKey: true, url: 'https://puckpedia.com' },
   { id: 'web', name: 'Web research (Tavily)', kind: 'research', access: 'Search results with citations (Hockey-Reference, Natural Stat Trick, IIHF, The Hockey News, team sites…); pages are cited, not scraped', reliability: 'varies', needsKey: true, url: 'https://tavily.com' }

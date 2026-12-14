@@ -83,6 +83,15 @@ export class NativeBridge {
   mediaPeaks(path: string, buckets: number): Promise<{ peaks: number[]; durationMs: number }> {
     return this.call('media-peaks', { path, buckets }, 120000)
   }
+  /** Hockey video: probe, on-device people detection with camera pan, annotated frames and clips. */
+  hockeyVideo(): import('../hockey/video').VideoNative {
+    return {
+      probe: (path) => this.call('hockey-probe', { path }, 60000),
+      track: async (path, o, progress) => (await this.stream('hockey-track', { path, ...o }, (l) => typeof l.progress === 'number' && progress(l.progress))) as never,
+      annotate: (path, outDir, frames) => this.call('hockey-annotate', { path, outDir, frames }, 120000),
+      clip: async (path, out, fps, frames, progress) => (await this.stream('hockey-clip', { path, out, fps, frames }, (l) => typeof l.progress === 'number' && progress(l.progress))) as never
+    }
+  }
   /** Run a long native command, streaming its JSON progress lines (e.g. the video renderer). */
   stream(cmd: string, args: Record<string, unknown>, onLine: (o: Record<string, unknown>) => void, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (!this.available) return Promise.reject(new Error(this.unavailable))

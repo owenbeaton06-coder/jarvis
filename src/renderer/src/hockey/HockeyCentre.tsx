@@ -4,104 +4,61 @@
 // figure carries its source and as-of time; statistics, external opinions and JARVIS projections are
 // shown separately and labelled.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Activity, BarChart3, BookOpen, Brain, Building2, ChevronRight, Dumbbell, GitCompare, History, Loader2, ListOrdered, RefreshCw, Search, Send, Shield, Star, Swords, Trophy, Users } from 'lucide-react'
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  Brain,
+  Building2,
+  ChevronRight,
+  ClipboardCheck,
+  Dumbbell,
+  GitCompare,
+  Globe2,
+  History,
+  Loader2,
+  ListOrdered,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  Star,
+  Swords,
+  Trophy,
+  Users,
+  Video
+} from 'lucide-react'
 import type { Tactic } from '@shared/hockey'
 import { METRICS, seasonLabel, SOURCES } from '@shared/hockey'
 import { call, errText } from '../lib/rpc'
+import { Btn, Empty, Flag, Headshot, hk, ht, Label, Logo, Panel, Tabs, Td, Th, f2, pctf, toi, useHk, when, type R } from './kit'
+import { CareerTab, ProfileHero, ScoutingTab } from './Profile'
+import { GameList, LeagueCentre, LeaguePlayerView } from './Leagues'
+import { Directory } from './Directory'
+import { ProspectCards, Watchlists } from './Watchlists'
+import { ScoutingCentre } from './Scouting'
+import { VideoCentre } from './Video'
 import { send, toast, useStore } from '../state/store'
 import { LineChart, SERIES } from '../finance/charts'
 
-type R = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
-type Sec = 'dashboard' | 'nhl' | 'teams' | 'players' | 'prospects' | 'draft' | 'analytics' | 'trade' | 'tactics' | 'history' | 'development' | 'research'
+type Sec = 'dashboard' | 'leagues' | 'nhl' | 'teams' | 'players' | 'prospects' | 'draft' | 'scouting' | 'analytics' | 'trade' | 'tactics' | 'history' | 'video' | 'development' | 'research'
 const NAV: { id: Sec; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <Activity size={13} /> },
-  { id: 'nhl', label: 'NHL', icon: <Trophy size={13} /> },
+  { id: 'leagues', label: 'League Centre', icon: <Globe2 size={13} /> },
+  { id: 'nhl', label: 'NHL Standings', icon: <Trophy size={13} /> },
   { id: 'teams', label: 'Teams', icon: <Building2 size={13} /> },
   { id: 'players', label: 'Players', icon: <Users size={13} /> },
-  { id: 'prospects', label: 'Prospects', icon: <Star size={13} /> },
+  { id: 'prospects', label: 'Prospect Centre', icon: <Star size={13} /> },
   { id: 'draft', label: 'Draft Centre', icon: <ListOrdered size={13} /> },
+  { id: 'scouting', label: 'Scouting & Predictions', icon: <ClipboardCheck size={13} /> },
   { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={13} /> },
   { id: 'trade', label: 'Trade Simulator', icon: <Swords size={13} /> },
   { id: 'tactics', label: 'Tactics', icon: <Shield size={13} /> },
   { id: 'history', label: 'History', icon: <History size={13} /> },
+  { id: 'video', label: 'Video Intelligence', icon: <Video size={13} /> },
   { id: 'development', label: 'My Development', icon: <Dumbbell size={13} /> },
   { id: 'research', label: 'Research Activity', icon: <Brain size={13} /> }
 ]
-const when = (iso: unknown) =>
-  iso
-    ? new Date(String(iso)).toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-    : '—'
-const pctf = (v: unknown, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(d)}%`)
-const f2 = (v: unknown, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(d))
-const toi = (sec: unknown) => (sec ? `${Math.floor(Number(sec) / 60)}:${String(Math.round(Number(sec) % 60)).padStart(2, '0')}` : '—')
-const ht = (inch: unknown) => (inch ? `${Math.floor(Number(inch) / 12)}'${Number(inch) % 12}"` : '—')
-
-function useHk<T = R>(
-  method: string,
-  args: unknown[] = [],
-  deps: unknown[] = []
-): {
-  data: T | null
-  error: string | null
-  reload: () => void
-  loading: boolean
-} {
-  const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const reload = () => {
-    setLoading(true)
-    void (call as (m: string, ...a: unknown[]) => Promise<T>)(method, ...args)
-      .then(
-        (d) => (setData(d), setError(null)),
-        (e) => setError(errText(e))
-      )
-      .finally(() => setLoading(false))
-  }
-  useEffect(() => {
-    reload()
-    const off = window.jarvis.on((e) => e.type === 'data-changed' && e.entity === 'hockey' && reload())
-    return off
-  }, deps)
-  return { data, error, reload, loading }
-}
-const hk = (method: string, ...args: unknown[]) => (call as (m: string, ...a: unknown[]) => Promise<R>)(method, ...args)
-
-const Panel = ({ title, right, children, testid, className = '' }: { title: ReactNode; right?: ReactNode; children: ReactNode; testid?: string; className?: string }) => (
-  <section className={`rounded-md border border-white/[0.07] bg-[linear-gradient(165deg,rgba(14,26,42,0.75),rgba(5,10,18,0.6))] p-3.5 ${className}`} data-testid={testid}>
-    <div className="mb-2.5 flex items-center gap-2">
-      <h3 className="font-display text-[10.5px] tracking-[0.2em] text-[#8fd3ff] uppercase">{title}</h3>
-      <div className="ml-auto flex items-center gap-1.5 text-[10.5px] text-faint">{right}</div>
-    </div>
-    {children}
-  </section>
-)
-const Label = ({ kind }: { kind: 'stat' | 'external' | 'jarvis' }) => (
-  <span
-    className={`rounded-sm border px-1.5 py-px text-[9px] tracking-wider uppercase ${kind === 'stat' ? 'border-[#4dffb8]/40 text-[#4dffb8]' : kind === 'external' ? 'border-amber/40 text-amber' : 'border-[#b49cff]/50 text-[#cbb8ff]'}`}
-  >
-    {kind === 'stat' ? 'Statistics' : kind === 'external' ? 'External opinion' : 'JARVIS projection'}
-  </span>
-)
-const Btn = ({ children, onClick, busy, primary, testid, disabled }: { children: ReactNode; onClick: () => void; busy?: boolean; primary?: boolean; testid?: string; disabled?: boolean }) => (
-  <button className={`hud-btn inline-flex items-center gap-1.5 !text-[11px] ${primary ? 'primary' : ''}`} onClick={onClick} disabled={busy || disabled} data-testid={testid}>
-    {busy && <Loader2 size={11} className="animate-spin" />}
-    {children}
-  </button>
-)
-const Th = ({ children, right }: { children: ReactNode; right?: boolean }) => <th className={`px-1.5 pb-1 font-normal first:pl-0 last:pr-0 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
-const Td = ({ children, right, className = '', colSpan }: { children: ReactNode; right?: boolean; className?: string; colSpan?: number }) => (
-  <td colSpan={colSpan} className={`px-1.5 py-1 first:pl-0 last:pr-0 ${right ? 'text-right tabular-nums' : ''} ${className}`}>
-    {children}
-  </td>
-)
-const Empty = ({ children }: { children: ReactNode }) => <div className="rounded-sm border border-dashed border-white/10 px-3 py-4 text-center text-[12px] text-faint">{children}</div>
-
 export function HockeyCentre() {
   const focus = useStore((s) => s.hockeyFocus)
   const [sec, setSec] = useState<Sec>('dashboard')
@@ -109,14 +66,19 @@ export function HockeyCentre() {
   const [team, setTeam] = useState<string | null>(null)
   const [compare, setCompare] = useState<number[]>([])
   const [tactic, setTactic] = useState<string | null>(null)
+  const [league, setLeague] = useState<string | null>(null)
+  const [lp, setLp] = useState<{ league: string; ext: string } | null>(null)
   useEffect(() => {
     if (!focus) return
     const t = focus.tab
     if (t?.startsWith('player:')) (setPlayer(Number(t.slice(7))), setSec('players'))
     else if (t?.startsWith('tactics:')) (setTactic(t.slice(8)), setSec('tactics'))
+    else if (t?.startsWith('league:')) (setLeague(t.slice(7)), setSec('leagues'))
     else if (t) setSec(t as Sec)
   }, [focus?.at])
-  const openPlayer = (id: number) => (setPlayer(id), setSec('players'))
+  const openPlayer = (id: number) => (setLp(null), setPlayer(id), setSec('players'))
+  const openLeague = (id: string) => (setLeague(id), setSec('leagues'))
+  const openLeaguePlayer = (l: string, ext: string) => (setLp({ league: l, ext }), setSec('players'))
   const openTeam = (t: string) => (setTeam(t), setSec('teams'))
   const addCompare = (id: number) => setCompare((c) => (c.includes(id) ? c : [...c, id].slice(-4)))
   return (
@@ -137,7 +99,7 @@ export function HockeyCentre() {
           {NAV.map((n) => (
             <button
               key={n.id}
-              onClick={() => setSec(n.id)}
+              onClick={() => (setSec(n.id), n.id === 'players' && (setPlayer(null), setLp(null)), n.id === 'leagues' && setLeague(null))}
               aria-current={sec === n.id ? 'page' : undefined}
               className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] ${sec === n.id ? 'bg-[#8fd3ff]/12 text-[#bfe6ff]' : 'text-muted hover:bg-white/[0.04] hover:text-ink'}`}
             >
@@ -159,15 +121,33 @@ export function HockeyCentre() {
             </button>
           </div>
         )}
-        <p className="mt-auto px-2 pt-3 text-[9.5px] leading-snug text-faint">Data: NHL (official public data) · advanced stats from MoneyPuck.com · cited web research.</p>
+        <p className="mt-auto px-2 pt-3 text-[9.5px] leading-snug text-faint">Data: NHL and Liiga public data · advanced stats from MoneyPuck.com · identity from Wikidata · cited web research.</p>
       </aside>
       <div className="min-w-0 flex-1 space-y-3 overflow-y-auto p-4 scroll-thin">
-        <TopBar openPlayer={openPlayer} openTeam={openTeam} />
-        {sec === 'dashboard' && <Dashboard openPlayer={openPlayer} openTeam={openTeam} go={setSec} />}
+        <TopBar openPlayer={openPlayer} openTeam={openTeam} openLeague={openLeague} openLeaguePlayer={openLeaguePlayer} />
+        {sec === 'dashboard' && <Dashboard openPlayer={openPlayer} openTeam={openTeam} go={setSec} openLeague={openLeague} openLeaguePlayer={openLeaguePlayer} />}
+        {sec === 'leagues' && <LeagueCentre league={league} setLeague={setLeague} openPlayer={openPlayer} openTeam={openTeam} openLeaguePlayer={openLeaguePlayer} />}
+        {sec === 'scouting' && <ScoutingCentre openPlayer={openPlayer} />}
+        {sec === 'video' && <VideoCentre />}
         {sec === 'nhl' && <Standings openTeam={openTeam} />}
         {sec === 'teams' && <Teams team={team} setTeam={setTeam} openPlayer={openPlayer} />}
-        {sec === 'players' && <Players id={player} openPlayer={openPlayer} compare={compare} addCompare={addCompare} setCompare={setCompare} openTeam={openTeam} />}
-        {sec === 'prospects' && <Prospects openPlayer={openPlayer} />}
+        {sec === 'players' &&
+          (lp ? (
+            <LeaguePlayerView league={lp.league} ext={lp.ext} back={() => setLp(null)} openPlayer={openPlayer} />
+          ) : (
+            <Players
+              id={player}
+              openPlayer={openPlayer}
+              compare={compare}
+              addCompare={addCompare}
+              setCompare={setCompare}
+              openTeam={openTeam}
+              openLeague={openLeague}
+              openLeaguePlayer={openLeaguePlayer}
+              back={() => setPlayer(null)}
+            />
+          ))}
+        {sec === 'prospects' && <ProspectCentre openPlayer={openPlayer} openLeaguePlayer={openLeaguePlayer} addCompare={addCompare} />}
         {sec === 'draft' && <Draft openPlayer={openPlayer} />}
         {sec === 'analytics' && <Analytics openPlayer={openPlayer} />}
         {sec === 'trade' && <Trade />}
@@ -180,22 +160,44 @@ export function HockeyCentre() {
   )
 }
 
-function TopBar({ openPlayer, openTeam }: { openPlayer: (id: number) => void; openTeam: (t: string) => void }) {
+function TopBar({
+  openPlayer,
+  openTeam,
+  openLeague,
+  openLeaguePlayer
+}: {
+  openPlayer: (id: number) => void
+  openTeam: (t: string) => void
+  openLeague: (id: string) => void
+  openLeaguePlayer: (league: string, ext: string) => void
+}) {
   const [q, setQ] = useState('')
   const [res, setRes] = useState<R | null>(null)
   const [ask, setAsk] = useState('')
   useEffect(() => {
     if (q.trim().length < 2) return setRes(null)
-    const t = setTimeout(() => void hk('hockey.search', q).then(setRes, () => undefined), 200)
+    const t = setTimeout(() => void hk('hockey.searchAll', q).then(setRes, () => undefined), 250)
     return () => clearTimeout(t)
   }, [q])
   return (
     <div className="flex flex-wrap items-start gap-2">
       <div className="relative min-w-[280px] flex-1">
         <Search size={13} className="absolute top-2.5 left-2.5 text-faint" />
-        <input className="hud-input w-full !pl-8" placeholder="Search players, prospects, teams, draft picks…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Hockey search" data-testid="hockey-search" />
+        <input
+          className="hud-input w-full !pl-8"
+          placeholder="Search players (all eras and leagues), prospects, teams, leagues, draft picks…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Hockey search"
+          data-testid="hockey-search"
+        />
         {res && (
           <div className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-sm border border-white/10 bg-[#07101c] p-1 shadow-xl scroll-thin" data-testid="hockey-search-results">
+            {((res.leagues ?? []) as R[]).map((l) => (
+              <button key={`l${l.id}`} className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-[12px] hover:bg-white/5" onClick={() => (openLeague(l.id), setQ(''))}>
+                <Logo src={l.logo} name={l.name} size={16} /> <span className="text-[#8fd3ff]">League</span> {l.name}
+              </button>
+            ))}
             {(res.teams as R[]).map((t) => (
               <button key={t.abbrev} className="block w-full rounded-sm px-2 py-1 text-left text-[12px] hover:bg-white/5" onClick={() => (openTeam(t.abbrev), setQ(''))}>
                 <span className="text-[#8fd3ff]">Team</span> {t.name}
@@ -209,6 +211,27 @@ function TopBar({ openPlayer, openTeam }: { openPlayer: (id: number) => void; op
                 </span>
               </button>
             ))}
+            {((res.leaguePlayers ?? []) as R[]).map((p) => (
+              <button key={`x${p.league}${p.extId}`} className="block w-full rounded-sm px-2 py-1 text-left text-[12px] hover:bg-white/5" onClick={() => (openLeaguePlayer(p.league, p.extId), setQ(''))}>
+                <span className="text-ink">{p.name}</span> <Flag code={p.nationality} />{' '}
+                <span className="text-faint">
+                  {p.position ?? ''} · {p.teamName ?? p.team} ({p.league})
+                </span>
+              </button>
+            ))}
+            {((res.clubs ?? []) as R[]).map((c) => (
+              <button key={`c${c.league}${c.key}`} className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-[12px] hover:bg-white/5" onClick={() => (openLeague(c.league), setQ(''))}>
+                <Logo src={c.logo} name={c.name} size={16} /> <span className="text-[#8fd3ff]">Club</span> {c.name} <span className="text-faint">({c.league})</span>
+              </button>
+            ))}
+            {((res.historical ?? []) as R[]).map((p) => (
+              <button key={`h${p.id}`} className="block w-full rounded-sm px-2 py-1 text-left text-[12px] hover:bg-white/5" onClick={() => (openPlayer(p.id), setQ(''))} data-testid="hockey-search-historical">
+                <span className="text-ink">{p.name}</span> <Flag code={p.birthCountry} />{' '}
+                <span className="text-faint">
+                  {p.position ?? ''} · {p.active ? (p.team ?? 'active') : `historical${p.lastTeam ? `, last ${p.lastTeam}` : ''}${p.lastSeason ? ` ${String(p.lastSeason).slice(4)}` : ''}`} · NHL all-time search
+                </span>
+              </button>
+            ))}
             {(res.ranked as R[]).map((p, i) => (
               <div key={`r${i}`} className="px-2 py-1 text-[12px] text-muted">
                 <span className="text-amber">Draft-eligible</span> {p.name} · {p.position} · {p.club} ({p.league}) · {p.draftYear}
@@ -219,7 +242,9 @@ function TopBar({ openPlayer, openTeam }: { openPlayer: (id: number) => void; op
                 {p.year} draft #{p.overall} {p.team}: {p.name}
               </button>
             ))}
-            {!res.players.length && !res.teams.length && !res.ranked.length && !res.picks.length && <div className="p-2 text-[12px] text-faint">No matches in the hockey database.</div>}
+            {!res.players.length && !res.teams.length && !res.ranked.length && !res.picks.length && !res.historical?.length && !res.leaguePlayers?.length && !res.leagues?.length && !res.clubs?.length && (
+              <div className="p-2 text-[12px] text-faint">No matches in the hockey database.</div>
+            )}
           </div>
         )}
       </div>
@@ -242,8 +267,21 @@ function TopBar({ openPlayer, openTeam }: { openPlayer: (id: number) => void; op
 }
 
 // ================================================================ dashboard
-function Dashboard({ openPlayer, openTeam, go }: { openPlayer: (id: number) => void; openTeam: (t: string) => void; go: (s: Sec) => void }) {
+function Dashboard({
+  openPlayer,
+  openTeam,
+  go,
+  openLeague,
+  openLeaguePlayer
+}: {
+  openPlayer: (id: number) => void
+  openTeam: (t: string) => void
+  go: (s: Sec) => void
+  openLeague: (id: string) => void
+  openLeaguePlayer: (league: string, ext: string) => void
+}) {
   const d = useHk('hockey.dashboard')
+  const [lg, setLg] = useState<string>('')
   const [busy, setBusy] = useState(false)
   if (d.error) return <Empty>{d.error}</Empty>
   if (!d.data) return null
@@ -277,6 +315,131 @@ function Dashboard({ openPlayer, openTeam, go }: { openPlayer: (id: number) => v
           </Btn>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="hockey-league-selector">
+        <span className="text-[10px] tracking-[0.18em] text-faint uppercase">Leagues</span>
+        <button onClick={() => setLg('')} aria-pressed={!lg} className={`rounded-sm border px-2 py-0.5 text-[11px] ${!lg ? 'border-[#8fd3ff]/50 text-[#bfe6ff]' : 'border-white/10 text-muted'}`}>
+          All
+        </button>
+        {((x.leagues ?? []) as R[])
+          .filter((l) => l.connected || l.coverage?.games)
+          .map((l) => (
+            <button
+              key={l.id}
+              onClick={() => setLg(lg === l.id ? '' : l.id)}
+              aria-pressed={lg === l.id}
+              className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px] ${lg === l.id ? 'border-[#8fd3ff]/50 text-[#bfe6ff]' : 'border-white/10 text-muted'}`}
+            >
+              <Logo src={l.logo} name={l.name} size={14} /> {l.short}
+            </button>
+          ))}
+        <button className="ml-1 text-[11px] text-accent hover:underline" onClick={() => (lg ? openLeague(lg) : go('leagues'))}>
+          {lg ? 'Open league' : `All ${(x.leagues ?? []).length} competitions`}
+        </button>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <GameList title="Upcoming games" games={((x.games?.upcoming ?? []) as R[]).filter((g) => !lg || g.league === lg).slice(0, 10)} empty="No upcoming games in the next 48 hours." showLeague={!lg} />
+        <GameList title="Recent results" games={((x.games?.results ?? []) as R[]).filter((g) => !lg || g.league === lg).slice(0, 10)} empty="No results in the last 48 hours." showLeague={!lg} />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <Panel title="Trending players" right={x.trending?.window ? `last 7 days` : ''} testid="hockey-trending">
+          {(x.trending?.rows ?? []).length ? (
+            ((x.trending.rows ?? []) as R[])
+              .filter((t) => !lg || t.league === lg)
+              .map((t) => (
+                <button
+                  key={t.subject}
+                  className="flex w-full items-center gap-1.5 border-t border-white/5 py-1 text-left text-[11.5px] first:border-0 hover:text-accent"
+                  onClick={() => (t.league === 'NHL' ? openPlayer(Number(t.id)) : t.id ? openPlayer(Number(t.id)) : t.extKey && openLeaguePlayer(...(String(t.extKey).split(':') as [string, string])))}
+                >
+                  <Headshot src={t.headshot} name={String(t.name)} size={22} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t.name} <span className="text-faint">{t.league}</span>
+                  </span>
+                  <span className="tabular-nums text-ink">
+                    {t.pts} P / {t.gp} GP
+                  </span>
+                </button>
+              ))
+          ) : (
+            <p className="text-[11.5px] text-faint">{x.trending?.note ?? 'Collecting daily snapshots.'}</p>
+          )}
+        </Panel>
+        <Panel title="Trending prospects" right="season over season">
+          {(x.trendingProspects ?? []).length ? (
+            ((x.trendingProspects ?? []) as R[]).map((p) => (
+              <button key={p.id} className="flex w-full items-center gap-1.5 border-t border-white/5 py-1 text-left text-[11.5px] first:border-0 hover:text-accent" onClick={() => openPlayer(p.id)}>
+                <Headshot src={p.headshot} name={String(p.name)} size={22} />
+                <span className="min-w-0 flex-1 truncate">
+                  {p.name}{' '}
+                  <span className="text-faint">
+                    {p.org} · {p.league}
+                  </span>
+                </span>
+                <span className="tabular-nums text-[#4dffb8]">+{Math.round((p.change ?? 0) * 100)}%</span>
+              </button>
+            ))
+          ) : (
+            <p className="text-[11.5px] text-faint">No prospect has improved his points per game by 25% or more on last season (among loaded profiles).</p>
+          )}
+        </Panel>
+        <Panel
+          title="Watchlist alerts"
+          right={
+            <button className="text-accent hover:underline" onClick={() => go('prospects')}>
+              Watchlists
+            </button>
+          }
+        >
+          {(x.alerts ?? []).length ? (
+            ((x.alerts ?? []) as R[]).map((a) => (
+              <button
+                key={a.id}
+                disabled={!a.player_id}
+                className="block w-full border-t border-white/5 py-1 text-left text-[11.5px] first:border-0 hover:text-accent"
+                onClick={() => a.player_id && openPlayer(a.player_id)}
+              >
+                <span className="text-faint">{when(a.at)}</span> {a.title}
+              </button>
+            ))
+          ) : (
+            <p className="text-[11.5px] text-faint">No alerts. Watch players to have JARVIS monitor them.</p>
+          )}
+        </Panel>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel
+          title="Scouting discoveries"
+          right={
+            <button className="text-accent hover:underline" onClick={() => go('scouting')}>
+              Scouting
+            </button>
+          }
+        >
+          {(x.scoutRuns ?? []).length ? (
+            ((x.scoutRuns ?? []) as R[]).map((r) => (
+              <button key={r.id} className="block w-full border-t border-white/5 py-1 text-left text-[11.5px] first:border-0 hover:text-accent" onClick={() => openPlayer(r.player_id)}>
+                <span className="text-faint">{when(r.at)}</span> <span className="text-ink">{r.name}</span> <span className="text-muted">{String(r.summary ?? r.status).slice(0, 140)}</span>
+              </button>
+            ))
+          ) : (
+            <p className="text-[11.5px] text-faint">No scouting evaluations yet.</p>
+          )}
+        </Panel>
+        <Panel title="News" right="cited">
+          {(x.news ?? []).length ? (
+            ((x.news ?? []) as R[]).map((n) => (
+              <div key={n.id} className="border-t border-white/5 py-1 text-[11.5px] first:border-0">
+                <a className="text-accent hover:underline" href={n.url} onClick={(e) => (e.preventDefault(), void call('app.openExternal', n.url))}>
+                  {n.title}
+                </a>
+                <span className="text-faint"> · {n.source}</span>
+              </div>
+            ))
+          ) : (
+            <p className="text-[11.5px] text-faint">No news stored (needs a web-search key).</p>
+          )}
+        </Panel>
+      </div>
       {empty && <Empty>The hockey database is empty. Press “Update now” (or wait for the research job) to load standings, stats, rosters, prospects and the draft from the NHL.</Empty>}
       <div className="grid gap-3 xl:grid-cols-[1.2fr_1fr]">
         <Panel title="Standings" right={<>as of {when(x.standingsAsOf)} · NHL</>}>
@@ -298,7 +461,7 @@ function Dashboard({ openPlayer, openTeam, go }: { openPlayer: (id: number) => v
                       <tr key={s.team} className="border-t border-white/5 hover:bg-white/[0.03]">
                         <Td>
                           <button className="flex items-center gap-1.5 hover:text-accent" onClick={() => openTeam(s.team)}>
-                            {s.logo && <img src={s.logo} alt="" className="h-4 w-4" />}
+                            <Logo src={s.logo} name={String(s.name ?? s.team)} size={16} />
                             {s.team}
                           </button>
                         </Td>
@@ -409,7 +572,7 @@ function Standings({ openTeam }: { openTeam: (t: string) => void }) {
                     <tr key={r.team} className="border-t border-white/5 hover:bg-white/[0.03]">
                       <Td>
                         <button className="flex items-center gap-1.5 hover:text-accent" onClick={() => openTeam(r.team)}>
-                          {r.logo && <img src={r.logo} alt="" className="h-4 w-4" />}
+                          <Logo src={r.logo} name={String(r.name ?? r.team)} size={16} />
                           {r.name}
                         </button>
                       </Td>
@@ -452,7 +615,7 @@ function Teams({ team, setTeam, openPlayer }: { team: string | null; setTeam: (t
               onClick={() => setTeam(t.team)}
               className={`flex items-center gap-2 rounded-sm px-2 py-1 text-left text-[11.5px] ${team === t.team ? 'bg-[#8fd3ff]/10 text-[#bfe6ff]' : 'text-muted hover:bg-white/[0.04]'}`}
             >
-              {t.logo && <img src={t.logo} alt="" className="h-4 w-4" />}
+              <Logo src={t.logo} name={String(t.name)} size={16} />
               {t.name}
             </button>
           ))}
@@ -472,7 +635,7 @@ function TeamView({ abbrev, openPlayer }: { abbrev: string; openPlayer: (id: num
   return (
     <div className="space-y-3" data-testid="hockey-team">
       <div className="flex items-center gap-3">
-        {v.team.logo && <img src={v.team.logo} alt="" className="h-10 w-10" />}
+        <Logo src={v.team.logo} name={String(v.team.name)} size={44} />
         <div>
           <div className="text-[16px] text-ink">{v.team.name}</div>
           <div className="text-[11px] text-faint">
@@ -554,6 +717,57 @@ function TeamView({ abbrev, openPlayer }: { abbrev: string; openPlayer: (id: num
           </tbody>
         </table>
       </Panel>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Season history" right="NHL official">
+          {(v.seasons as R[]).length ? (
+            <table className="w-full text-[11.5px]" data-testid="hockey-team-history">
+              <thead className="text-[10px] tracking-wider text-faint uppercase">
+                <tr>
+                  <Th>Season</Th>
+                  <Th right>GP</Th>
+                  <Th right>W</Th>
+                  <Th right>L</Th>
+                  <Th right>OTL</Th>
+                  <Th right>PTS</Th>
+                  <Th right>GF</Th>
+                  <Th right>GA</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {(v.seasons as R[]).map((x) => (
+                  <tr key={x.season} className="border-t border-white/5">
+                    <Td>{seasonLabel(x.season)}</Td>
+                    <Td right>{x.gp}</Td>
+                    <Td right>{x.w}</Td>
+                    <Td right>{x.l}</Td>
+                    <Td right>{x.otl}</Td>
+                    <Td right className="text-ink">
+                      {x.pts}
+                    </Td>
+                    <Td right>{x.gf}</Td>
+                    <Td right>{x.ga}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-[12px] text-faint">No seasons stored yet.</p>
+          )}
+          <p className="mt-1 text-[10.5px] text-faint">Seasons accumulate as JARVIS records them; earlier history is in History (cited research).</p>
+        </Panel>
+        <Panel title="Player movements (detected)" right="from official rosters">
+          {(v.moves as R[]).length ? (
+            (v.moves as R[]).map((m) => (
+              <div key={m.id} className="border-t border-white/5 py-1 text-[11.5px] first:border-0">
+                <span className="text-faint">{when(m.detected_at)}</span> {m.player_name}: {m.from_team ?? '—'} → {m.to_team ?? '—'}
+              </div>
+            ))
+          ) : (
+            <p className="text-[12px] text-faint">No roster changes detected for this team yet.</p>
+          )}
+          <p className="mt-1 text-[10.5px] text-faint">Line combinations are not published by any connected source, so none are shown.</p>
+        </Panel>
+      </div>
       <Panel title={`Prospects (${v.prospects.length})`} right="NHL">
         <div className="grid gap-x-4 md:grid-cols-3">
           {(v.prospects as R[]).map((p) => (
@@ -574,7 +788,10 @@ function Players({
   compare,
   addCompare,
   setCompare,
-  openTeam
+  openTeam,
+  openLeague,
+  openLeaguePlayer,
+  back
 }: {
   id: number | null
   openPlayer: (id: number) => void
@@ -582,17 +799,51 @@ function Players({
   addCompare: (id: number) => void
   setCompare: (ids: number[]) => void
   openTeam: (t: string) => void
+  openLeague: (id: string) => void
+  openLeaguePlayer: (league: string, ext: string) => void
+  back: () => void
 }) {
   return (
     <div className="space-y-3">
       {compare.length >= 2 && <Compare ids={compare} setIds={setCompare} openPlayer={openPlayer} />}
-      {id ? <PlayerProfile id={id} addCompare={addCompare} openTeam={openTeam} /> : <Empty>Search for a player above, or open one from a team, the prospects or the draft.</Empty>}
+      {id ? (
+        <>
+          <button className="text-[11.5px] text-accent hover:underline" onClick={back}>
+            ← Player database
+          </button>
+          <PlayerProfile id={id} addCompare={addCompare} openTeam={openTeam} openLeague={openLeague} />
+        </>
+      ) : (
+        <Directory openPlayer={openPlayer} openLeaguePlayer={openLeaguePlayer} />
+      )}
     </div>
   )
 }
 
-function PlayerProfile({ id, addCompare, openTeam }: { id: number; addCompare: (id: number) => void; openTeam: (t: string) => void }) {
-  const p = useHk('hockey.player', [id], [id])
+function ProspectCentre({ openPlayer, openLeaguePlayer, addCompare }: { openPlayer: (id: number) => void; openLeaguePlayer: (league: string, ext: string) => void; addCompare: (id: number) => void }) {
+  const [tab, setTab] = useState<'rankings' | 'cards' | 'watchlists'>('rankings')
+  return (
+    <div className="space-y-3">
+      <Tabs
+        tabs={[
+          { id: 'rankings', label: 'Rankings' },
+          { id: 'cards', label: 'Prospect cards' },
+          { id: 'watchlists', label: 'Watchlists' }
+        ]}
+        value={tab}
+        onChange={setTab}
+        testid="hockey-prospect-tabs"
+      />
+      {tab === 'rankings' && <Prospects openPlayer={openPlayer} />}
+      {tab === 'cards' && <ProspectCards openPlayer={openPlayer} />}
+      {tab === 'watchlists' && <Watchlists openPlayer={openPlayer} openLeaguePlayer={openLeaguePlayer} addCompare={addCompare} />}
+    </div>
+  )
+}
+
+function PlayerProfile({ id, addCompare, openTeam, openLeague }: { id: number; addCompare: (id: number) => void; openTeam: (t: string) => void; openLeague: (id: string) => void }) {
+  const p = useHk('hockey.profile', [id], [id])
+  const [tab, setTab] = useState<'overview' | 'career' | 'scouting'>('overview')
   const [busy, setBusy] = useState<string | null>(null)
   const [contract, setContract] = useState({
     capHit: '',
@@ -638,274 +889,248 @@ function PlayerProfile({ id, addCompare, openTeam }: { id: number; addCompare: (
   )
   return (
     <div className="space-y-3" data-testid="hockey-player">
-      <div className="flex flex-wrap items-start gap-4 rounded-md border border-white/[0.07] bg-[linear-gradient(120deg,rgba(30,70,120,0.25),rgba(5,10,18,0.6))] p-4">
-        {pl.headshot ? (
-          <img src={pl.headshot} alt="" className="h-24 w-24 rounded-md bg-white/5 object-cover" />
-        ) : (
-          <div className="flex h-24 w-24 items-center justify-center rounded-md bg-white/5 text-[28px] text-faint">
-            {String(pl.first_name)[0]}
-            {String(pl.last_name)[0]}
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="text-[20px] text-ink" data-testid="hockey-player-name">
-            {pl.full_name} {pl.sweater ? <span className="text-faint">#{pl.sweater}</span> : null}
-          </div>
-          <div className="mt-0.5 text-[12px] text-muted">
-            {pl.position} · shoots {pl.shoots ?? '?'} · {ht(pl.height_in)}, {pl.weight_lb ?? '—'} lb · born {pl.birth_date ?? '—'} {pl.birth_city ? `in ${pl.birth_city}` : ''} {pl.birth_country ?? ''}
-          </div>
-          <div className="mt-0.5 text-[12px] text-muted">
-            {pl.team ? (
-              <button className="text-accent hover:underline" onClick={() => openTeam(pl.team)}>
-                {pl.team}
-              </button>
-            ) : pl.is_prospect_of ? (
-              `${pl.is_prospect_of} prospect`
-            ) : (
-              'No NHL team'
-            )}
-            {pl.draft_year ? ` · drafted ${pl.draft_year}, round ${pl.draft_round}, #${pl.draft_overall} overall by ${pl.draft_team}` : ' · undrafted'}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Btn onClick={() => addCompare(id)}>
-              <GitCompare size={11} /> Compare
-            </Btn>
-            <Btn onClick={() => void hk('hockey.follow', 'player', String(id), !v.followed).then(p.reload)}>{v.followed ? 'Following' : 'Follow'}</Btn>
-            <Btn busy={busy === 'ref'} onClick={() => run('ref', () => hk('hockey.player', id, true), 'Profile refreshed')}>
-              <RefreshCw size={11} /> Refresh
-            </Btn>
+      <ProfileHero
+        v={v}
+        id={id}
+        onCompare={() => addCompare(id)}
+        onRefresh={() => run('ref', () => hk('hockey.player', id, true), 'Profile refreshed')}
+        refreshing={busy === 'ref'}
+        openTeam={openTeam}
+        openLeague={openLeague}
+        followed={!!v.followed}
+        onFollow={() => void hk('hockey.follow', 'player', String(id), !v.followed).then(p.reload)}
+      />
+      <Tabs
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'career', label: 'Career & timeline' },
+          { id: 'scouting', label: `Scouting & predictions${(v.predictions as R[]).length ? ` (${(v.predictions as R[]).length})` : ''}` }
+        ]}
+        value={tab}
+        onChange={setTab}
+        testid="hockey-profile-tabs"
+      />
+      {tab === 'career' && <CareerTab v={v} openLeague={openLeague} />}
+      {tab === 'scouting' && <ScoutingTab id={id} v={v} />}
+      {tab === 'overview' && (
+        <>
+          <div className="flex flex-wrap gap-1.5">
             <Btn busy={busy === 'sum'} onClick={() => run('sum', () => hk('hockey.scoutingSummary', id), 'JARVIS statistical profile written')}>
-              JARVIS profile
+              JARVIS statistical profile
             </Btn>
           </div>
-        </div>
-        {v.current && (
-          <div className="grid grid-cols-4 gap-2 text-center">
-            {[
-              ['GP', v.current.gp],
-              ['G', v.current.g],
-              ['A', v.current.a],
-              ['P', v.current.pts]
-            ].map(([k, val]) => (
-              <div key={k as string} className="rounded-md border border-white/[0.07] bg-black/25 px-3 py-1.5">
-                <div className="text-[9.5px] tracking-wider text-faint">{k}</div>
-                <div className="font-display text-[20px] text-ink tabular-nums">{val ?? '—'}</div>
+          <div className="grid gap-3 xl:grid-cols-[1.3fr_1fr]">
+            <Panel title="Career — season by season" right={<Label kind="stat" />}>
+              <div className="max-h-80 overflow-y-auto scroll-thin">
+                <table className="w-full text-[11.5px]">
+                  <thead className="sticky top-0 bg-[#08111d] text-[10px] tracking-wider text-faint uppercase">
+                    <tr>
+                      <Th>Season</Th>
+                      <Th>League</Th>
+                      <Th>Team</Th>
+                      <Th right>GP</Th>
+                      <Th right>G</Th>
+                      <Th right>A</Th>
+                      <Th right>P</Th>
+                      <Th right>P/GP</Th>
+                      <Th right>{pl.position === 'G' ? 'SV%' : '+/-'}</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...regular].reverse().map((s, i) => (
+                      <tr key={i} className={`border-t border-white/5 ${s.league === 'NHL' ? 'text-ink' : 'text-ink/80'}`}>
+                        <Td>{seasonLabel(s.season)}</Td>
+                        <Td>{s.league}</Td>
+                        <Td className="max-w-[160px] truncate">{s.team}</Td>
+                        <Td right>{s.gp ?? '—'}</Td>
+                        <Td right>{s.g ?? '—'}</Td>
+                        <Td right>{s.a ?? '—'}</Td>
+                        <Td right>{s.pts ?? '—'}</Td>
+                        <Td right>{s.gp ? f2((s.pts ?? 0) / s.gp) : '—'}</Td>
+                        <Td right>{pl.position === 'G' ? f2(s.save_pct, 3) : (s.plus_minus ?? '—')}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
-            <div className="col-span-4 text-[10px] text-faint">This season · NHL · {when(v.current.retrieved_at)}</div>
-          </div>
-        )}
-      </div>
-      <div className="grid gap-3 xl:grid-cols-[1.3fr_1fr]">
-        <Panel title="Career — season by season" right={<Label kind="stat" />}>
-          <div className="max-h-80 overflow-y-auto scroll-thin">
-            <table className="w-full text-[11.5px]">
-              <thead className="sticky top-0 bg-[#08111d] text-[10px] tracking-wider text-faint uppercase">
-                <tr>
-                  <Th>Season</Th>
-                  <Th>League</Th>
-                  <Th>Team</Th>
-                  <Th right>GP</Th>
-                  <Th right>G</Th>
-                  <Th right>A</Th>
-                  <Th right>P</Th>
-                  <Th right>P/GP</Th>
-                  <Th right>{pl.position === 'G' ? 'SV%' : '+/-'}</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...regular].reverse().map((s, i) => (
-                  <tr key={i} className={`border-t border-white/5 ${s.league === 'NHL' ? 'text-ink' : 'text-ink/80'}`}>
-                    <Td>{seasonLabel(s.season)}</Td>
-                    <Td>{s.league}</Td>
-                    <Td className="max-w-[160px] truncate">{s.team}</Td>
-                    <Td right>{s.gp ?? '—'}</Td>
-                    <Td right>{s.g ?? '—'}</Td>
-                    <Td right>{s.a ?? '—'}</Td>
-                    <Td right>{s.pts ?? '—'}</Td>
-                    <Td right>{s.gp ? f2((s.pts ?? 0) / s.gp) : '—'}</Td>
-                    <Td right>{pl.position === 'G' ? f2(s.save_pct, 3) : (s.plus_minus ?? '—')}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!regular.length && <p className="text-[12px] text-faint">No seasons loaded — press Refresh.</p>}
-        </Panel>
-        <div className="space-y-3">
-          <Panel title="Advanced — 5v5" right={adv ? <>MoneyPuck.com · {seasonLabel(adv.season)}</> : null}>
-            {adv ? (
-              <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-                {[
-                  ['xGF%', pctf(adv.xgfPct), 'xgfPct'],
-                  ['CF%', pctf(adv.cfPct), 'cfPct'],
-                  ['FF%', pctf(adv.ffPct), 'ffPct'],
-                  ['PDO', f2(adv.pdo, 1), 'pdo'],
-                  ['P/60', f2(adv.p60), 'p60'],
-                  ['HDCF%', pctf(adv.hdcfPct), 'hdcfPct']
-                ].map(([k, val, mid]) => (
-                  <div key={k} className="rounded-sm border border-white/[0.06] bg-black/20 py-1.5" title={METRICS.find((m) => m.id === mid)?.formula}>
-                    <div className="text-[9.5px] tracking-wider text-faint">{k}</div>
-                    <div className="font-display text-[16px] text-ink tabular-nums">{val}</div>
-                  </div>
-                ))}
-                <div className="col-span-3 text-[10px] text-faint">
-                  {Number(adv.toiMin).toFixed(0)} min at 5v5 · hover a number for its formula · retrieved {when(adv.retrievedAt)}
-                </div>
-              </div>
-            ) : (
-              <p className="text-[12px] text-faint">No advanced stats (MoneyPuck covers NHL games only).</p>
-            )}
-          </Panel>
-          {chart && (
-            <Panel title="NHL points per game, by season">
-              <LineChart title="Points per game" height={150} series={chart} formatX={(x) => `${x}–${String(x + 1).slice(2)}`} formatY={(y) => y.toFixed(2)} />
+              {!regular.length && <p className="text-[12px] text-faint">No seasons loaded — press Refresh.</p>}
             </Panel>
-          )}
-        </div>
-      </div>
-      <div className="grid gap-3 lg:grid-cols-3">
-        <Panel title="Statistical evidence" right={<Label kind="stat" />}>
-          <div className="space-y-1 text-[12px] text-ink/85" data-testid="hockey-evidence">
-            {career.gp > 0 ? (
-              <p>
-                NHL regular season: {career.gp} GP, {careerG} G, {careerA} A, {career.pts} P ({(career.pts / career.gp).toFixed(2)} per game).
-                {best ? ` Best: ${best[1].pts} P in ${seasonLabel(best[0])}.` : ''}
-              </p>
-            ) : (
-              <p>No NHL games on record.</p>
-            )}
-            {v.current?.gp ? (
-              <p>
-                This season: {v.current.pts ?? 0} P in {v.current.gp} GP — an 82-game pace of {Math.round(((v.current.pts ?? 0) / v.current.gp) * 82)} (a pace, not a prediction).
-              </p>
-            ) : null}
-            {latestOther && (isProspect || !career.gp) ? (
-              <p>
-                Latest outside the NHL: {latestOther.pts ?? 0} P in {latestOther.gp} GP, {latestOther.league} {seasonLabel(latestOther.season)}.
-              </p>
-            ) : null}
+            <div className="space-y-3">
+              <Panel title="Advanced — 5v5" right={adv ? <>MoneyPuck.com · {seasonLabel(adv.season)}</> : null}>
+                {adv ? (
+                  <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                    {[
+                      ['xGF%', pctf(adv.xgfPct), 'xgfPct'],
+                      ['CF%', pctf(adv.cfPct), 'cfPct'],
+                      ['FF%', pctf(adv.ffPct), 'ffPct'],
+                      ['PDO', f2(adv.pdo, 1), 'pdo'],
+                      ['P/60', f2(adv.p60), 'p60'],
+                      ['HDCF%', pctf(adv.hdcfPct), 'hdcfPct']
+                    ].map(([k, val, mid]) => (
+                      <div key={k} className="rounded-sm border border-white/[0.06] bg-black/20 py-1.5" title={METRICS.find((m) => m.id === mid)?.formula}>
+                        <div className="text-[9.5px] tracking-wider text-faint">{k}</div>
+                        <div className="font-display text-[16px] text-ink tabular-nums">{val}</div>
+                      </div>
+                    ))}
+                    <div className="col-span-3 text-[10px] text-faint">
+                      {Number(adv.toiMin).toFixed(0)} min at 5v5 · hover a number for its formula · retrieved {when(adv.retrievedAt)}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-faint">No advanced stats (MoneyPuck covers NHL games only).</p>
+                )}
+              </Panel>
+              {chart && (
+                <Panel title="NHL points per game, by season">
+                  <LineChart title="Points per game" height={150} series={chart} formatX={(x) => `${x}–${String(x + 1).slice(2)}`} formatY={(y) => y.toFixed(2)} />
+                </Panel>
+              )}
+            </div>
           </div>
-        </Panel>
-        <Panel title="External scouting" right={<Label kind="external" />}>
-          {(v.notes.external as R[]).length ? (
-            (v.notes.external as R[]).map((n) => (
-              <div key={n.id} className="mb-1.5 text-[12px]">
-                <div className="text-ink">{n.title}</div>
-                <div className="text-ink/80">{n.body}</div>
-                <div className="text-[10.5px] text-faint">
-                  {n.source}
-                  {n.published_at ? ` · ${String(n.published_at).slice(0, 10)}` : ''}
-                  {n.url ? ' · ' : ''}
-                  {n.url && (
-                    <a className="text-accent hover:underline" href={n.url} onClick={(e) => (e.preventDefault(), void call('app.openExternal', n.url))}>
-                      link
-                    </a>
-                  )}
-                </div>
+          <div className="grid gap-3 lg:grid-cols-3">
+            <Panel title="Statistical evidence" right={<Label kind="stat" />}>
+              <div className="space-y-1 text-[12px] text-ink/85" data-testid="hockey-evidence">
+                {career.gp > 0 ? (
+                  <p>
+                    NHL regular season: {career.gp} GP, {careerG} G, {careerA} A, {career.pts} P ({(career.pts / career.gp).toFixed(2)} per game).
+                    {best ? ` Best: ${best[1].pts} P in ${seasonLabel(best[0])}.` : ''}
+                  </p>
+                ) : (
+                  <p>No NHL games on record.</p>
+                )}
+                {v.current?.gp ? (
+                  <p>
+                    This season: {v.current.pts ?? 0} P in {v.current.gp} GP — an 82-game pace of {Math.round(((v.current.pts ?? 0) / v.current.gp) * 82)} (a pace, not a prediction).
+                  </p>
+                ) : null}
+                {latestOther && (isProspect || !career.gp) ? (
+                  <p>
+                    Latest outside the NHL: {latestOther.pts ?? 0} P in {latestOther.gp} GP, {latestOther.league} {seasonLabel(latestOther.season)}.
+                  </p>
+                ) : null}
               </div>
-            ))
-          ) : (
-            <p className="text-[12px] text-faint">No external reports stored. JARVIS never writes scouting observations it did not get from a source.</p>
-          )}
-          <details className="mt-1 text-[11.5px]">
-            <summary className="cursor-pointer text-muted">Add a sourced report</summary>
-            <div className="mt-1 space-y-1">
-              <input className="hud-input w-full" placeholder="Title" value={note.title} onChange={(e) => setNote({ ...note, title: e.target.value })} />
-              <textarea className="hud-input h-16 w-full" placeholder="What the source says" value={note.body} onChange={(e) => setNote({ ...note, body: e.target.value })} />
-              <input className="hud-input w-full" placeholder="Source (required)" value={note.source} onChange={(e) => setNote({ ...note, source: e.target.value })} />
-              <input className="hud-input w-full" placeholder="URL (optional)" value={note.url} onChange={(e) => setNote({ ...note, url: e.target.value })} />
-              <Btn
-                disabled={!note.title || !note.body || !note.source}
-                onClick={() =>
-                  run(
-                    'note',
-                    () =>
-                      hk('hockey.addNote', {
-                        playerId: id,
-                        kind: 'external',
-                        title: note.title,
-                        body: note.body,
-                        source: note.source,
-                        url: note.url || null
-                      }),
-                    'Report saved'
-                  )
-                }
-              >
-                Save
-              </Btn>
-            </div>
-          </details>
-        </Panel>
-        <Panel title="JARVIS" right={<Label kind="jarvis" />}>
-          {isProspect && v.projection.score !== null && (
-            <p className="mb-1.5 text-[12px] text-ink/85" data-testid="hockey-projection">
-              <span className="block text-[10px] tracking-wider text-faint uppercase">Prospect projection (NHL-equivalent)</span>
-              {v.projection.explain}
-            </p>
-          )}
-          {(v.notes.jarvis as R[]).length ? (
-            (v.notes.jarvis as R[]).map((n) => (
-              <p key={n.id} className="mb-1 text-[12px] whitespace-pre-wrap text-ink/85">
-                {n.body}
-                <span className="block text-[10px] text-faint">
-                  {n.source} · {when(n.retrieved_at)}
-                </span>
-              </p>
-            ))
-          ) : (
-            <p className="text-[12px] text-faint">Press “JARVIS profile” for an AI-written profile from the statistics only (no claims about skating, hands or hockey sense).</p>
-          )}
-        </Panel>
-      </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Contract" right={v.contracts.length ? `source: ${v.contracts[0].source}` : 'not recorded'}>
-          {(v.contracts as R[]).length ? (
-            <div className="text-[12.5px]">
-              ${f2(v.contracts[0].cap_hit)}M cap hit × {v.contracts[0].years} yr
-              {v.contracts[0].expires ? ` (expires ${v.contracts[0].expires})` : ''} {v.contracts[0].status ?? ''}
-            </div>
-          ) : (
-            <p className="text-[12px] text-faint">No contract data source is connected (PuckPedia needs a licence). Enter it from a source:</p>
-          )}
-          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]">
-            <input className="hud-input w-24" placeholder="Cap hit $M" value={contract.capHit} onChange={(e) => setContract({ ...contract, capHit: e.target.value })} />
-            <input className="hud-input w-16" placeholder="Years" value={contract.years} onChange={(e) => setContract({ ...contract, years: e.target.value })} />
-            <input className="hud-input w-40" placeholder="Source (required)" value={contract.source} onChange={(e) => setContract({ ...contract, source: e.target.value })} />
-            <Btn
-              disabled={!Number(contract.capHit) || !contract.source}
-              onClick={() =>
-                run(
-                  'c',
-                  () =>
-                    hk('hockey.addContract', {
-                      playerId: id,
-                      capHit: Number(contract.capHit),
-                      years: Number(contract.years) || 1,
-                      source: contract.source
-                    }),
-                  'Contract saved'
-                )
-              }
-            >
-              Save
-            </Btn>
+            </Panel>
+            <Panel title="External scouting" right={<Label kind="external" />}>
+              {(v.notes.external as R[]).length ? (
+                (v.notes.external as R[]).map((n) => (
+                  <div key={n.id} className="mb-1.5 text-[12px]">
+                    <div className="text-ink">{n.title}</div>
+                    <div className="text-ink/80">{n.body}</div>
+                    <div className="text-[10.5px] text-faint">
+                      {n.source}
+                      {n.published_at ? ` · ${String(n.published_at).slice(0, 10)}` : ''}
+                      {n.url ? ' · ' : ''}
+                      {n.url && (
+                        <a className="text-accent hover:underline" href={n.url} onClick={(e) => (e.preventDefault(), void call('app.openExternal', n.url))}>
+                          link
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="text-[12px] text-faint">No external reports stored. JARVIS never writes scouting observations it did not get from a source.</p>
+              )}
+              <details className="mt-1 text-[11.5px]">
+                <summary className="cursor-pointer text-muted">Add a sourced report</summary>
+                <div className="mt-1 space-y-1">
+                  <input className="hud-input w-full" placeholder="Title" value={note.title} onChange={(e) => setNote({ ...note, title: e.target.value })} />
+                  <textarea className="hud-input h-16 w-full" placeholder="What the source says" value={note.body} onChange={(e) => setNote({ ...note, body: e.target.value })} />
+                  <input className="hud-input w-full" placeholder="Source (required)" value={note.source} onChange={(e) => setNote({ ...note, source: e.target.value })} />
+                  <input className="hud-input w-full" placeholder="URL (optional)" value={note.url} onChange={(e) => setNote({ ...note, url: e.target.value })} />
+                  <Btn
+                    disabled={!note.title || !note.body || !note.source}
+                    onClick={() =>
+                      run(
+                        'note',
+                        () =>
+                          hk('hockey.addNote', {
+                            playerId: id,
+                            kind: 'external',
+                            title: note.title,
+                            body: note.body,
+                            source: note.source,
+                            url: note.url || null
+                          }),
+                        'Report saved'
+                      )
+                    }
+                  >
+                    Save
+                  </Btn>
+                </div>
+              </details>
+            </Panel>
+            <Panel title="JARVIS" right={<Label kind="jarvis" />}>
+              {isProspect && v.projection.score !== null && (
+                <p className="mb-1.5 text-[12px] text-ink/85" data-testid="hockey-projection">
+                  <span className="block text-[10px] tracking-wider text-faint uppercase">Prospect projection (NHL-equivalent)</span>
+                  {v.projection.explain}
+                </p>
+              )}
+              {(v.notes.jarvis as R[]).length ? (
+                (v.notes.jarvis as R[]).map((n) => (
+                  <p key={n.id} className="mb-1 text-[12px] whitespace-pre-wrap text-ink/85">
+                    {n.body}
+                    <span className="block text-[10px] text-faint">
+                      {n.source} · {when(n.retrieved_at)}
+                    </span>
+                  </p>
+                ))
+              ) : (
+                <p className="text-[12px] text-faint">Press “JARVIS profile” for an AI-written profile from the statistics only (no claims about skating, hands or hockey sense).</p>
+              )}
+            </Panel>
           </div>
-        </Panel>
-        <Panel title="Sources">
-          {(v.sources as R[]).map((s, i) => (
-            <div key={i} className="text-[11.5px] text-muted">
-              {s.what}: <span className="text-ink">{s.source}</span> · retrieved {when(s.retrievedAt)}
-            </div>
-          ))}
-          {(v.transactions as R[]).map((t) => (
-            <div key={t.id} className="text-[11.5px] text-muted">
-              Roster change {when(t.detected_at)}: {t.from_team} → {t.to_team}
-            </div>
-          ))}
-        </Panel>
-      </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Panel title="Contract" right={v.contracts.length ? `source: ${v.contracts[0].source}` : 'not recorded'}>
+              {(v.contracts as R[]).length ? (
+                <div className="text-[12.5px]">
+                  ${f2(v.contracts[0].cap_hit)}M cap hit × {v.contracts[0].years} yr
+                  {v.contracts[0].expires ? ` (expires ${v.contracts[0].expires})` : ''} {v.contracts[0].status ?? ''}
+                </div>
+              ) : (
+                <p className="text-[12px] text-faint">No contract data source is connected (PuckPedia needs a licence). Enter it from a source:</p>
+              )}
+              <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]">
+                <input className="hud-input w-24" placeholder="Cap hit $M" value={contract.capHit} onChange={(e) => setContract({ ...contract, capHit: e.target.value })} />
+                <input className="hud-input w-16" placeholder="Years" value={contract.years} onChange={(e) => setContract({ ...contract, years: e.target.value })} />
+                <input className="hud-input w-40" placeholder="Source (required)" value={contract.source} onChange={(e) => setContract({ ...contract, source: e.target.value })} />
+                <Btn
+                  disabled={!Number(contract.capHit) || !contract.source}
+                  onClick={() =>
+                    run(
+                      'c',
+                      () =>
+                        hk('hockey.addContract', {
+                          playerId: id,
+                          capHit: Number(contract.capHit),
+                          years: Number(contract.years) || 1,
+                          source: contract.source
+                        }),
+                      'Contract saved'
+                    )
+                  }
+                >
+                  Save
+                </Btn>
+              </div>
+            </Panel>
+            <Panel title="Sources">
+              {(v.sources as R[]).map((s, i) => (
+                <div key={i} className="text-[11.5px] text-muted">
+                  {s.what}: <span className="text-ink">{s.source}</span> · retrieved {when(s.retrievedAt)}
+                </div>
+              ))}
+              {(v.transactions as R[]).map((t) => (
+                <div key={t.id} className="text-[11.5px] text-muted">
+                  Roster change {when(t.detected_at)}: {t.from_team} → {t.to_team}
+                </div>
+              ))}
+            </Panel>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -1264,6 +1489,72 @@ function DraftClass({ year, openPlayer }: { year: number; openPlayer: (id: numbe
 }
 
 // ================================================================ analytics
+function TeamCompare() {
+  const st = useHk('hockey.standings')
+  const teams = ((st.data?.rows ?? []) as R[]).map((r) => ({ t: String(r.team), name: String(r.name), logo: r.logo })).sort((a, b) => a.name.localeCompare(b.name))
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const c = useHk('hockey.teamCompare', [a, b], [a, b])
+  const fmt = (v: unknown, f: string) => (v === null || v === undefined ? '—' : f === 'pct' ? pctf(v) : f2(v))
+  return (
+    <Panel title="Team comparison" right={<Label kind="stat" />} testid="hockey-team-compare">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+        <select className="hud-input !h-7 !py-0" value={a} onChange={(e) => setA(e.target.value)} aria-label="First team">
+          <option value="">First team…</option>
+          {teams.map((x) => (
+            <option key={x.t} value={x.t}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+        <span className="text-faint">vs</span>
+        <select className="hud-input !h-7 !py-0" value={b} onChange={(e) => setB(e.target.value)} aria-label="Second team">
+          <option value="">Second team…</option>
+          {teams.map((x) => (
+            <option key={x.t} value={x.t}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {a && b && c.error && <p className="mt-2 text-[12px] text-faint">{c.error}</p>}
+      {a && b && c.data && (
+        <table className="mt-2 w-full text-[11.5px]">
+          <thead className="text-[10px] tracking-wider text-faint uppercase">
+            <tr>
+              <Th>Measure</Th>
+              <Th right>{a}</Th>
+              <Th right>rank</Th>
+              <Th right>{b}</Th>
+              <Th right>rank</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.data.rows as R[]).map((r) => (
+              <tr key={r.label} className="border-t border-white/5">
+                <Td>{r.label}</Td>
+                <Td right className={r.rankA && r.rankB && r.rankA < r.rankB ? 'text-[#4dffb8]' : ''}>
+                  {fmt(r.a, r.fmt)}
+                </Td>
+                <Td right className="text-faint">
+                  {r.rankA ?? '—'}/{c.data!.of}
+                </Td>
+                <Td right className={r.rankA && r.rankB && r.rankB < r.rankA ? 'text-[#4dffb8]' : ''}>
+                  {fmt(r.b, r.fmt)}
+                </Td>
+                <Td right className="text-faint">
+                  {r.rankB ?? '—'}/{c.data!.of}
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {c.data && <p className="mt-1 text-[10.5px] text-faint">{c.data.method}</p>}
+    </Panel>
+  )
+}
+
 function Analytics({ openPlayer }: { openPlayer: (id: number) => void }) {
   const [metric, setMetric] = useState<'xgfPct' | 'cfPct' | 'ffPct' | 'pdo' | 'p60' | 'ixG' | 'hdcfPct'>('xgfPct')
   const [pos, setPos] = useState<string>('')
@@ -1273,6 +1564,7 @@ function Analytics({ openPlayer }: { openPlayer: (id: number) => void }) {
   const max = Math.max(...rows.map((r) => Number(r.value)), 0.0001)
   return (
     <div className="space-y-3" data-testid="hockey-analytics">
+      <TeamCompare />
       <div className="flex flex-wrap items-center gap-1.5">
         {(['xgfPct', 'cfPct', 'ffPct', 'hdcfPct', 'pdo', 'p60', 'ixG'] as const).map((m) => (
           <button

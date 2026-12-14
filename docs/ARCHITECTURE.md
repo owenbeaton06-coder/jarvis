@@ -210,6 +210,26 @@ Data Extraction ✅.
 
 ---
 
+### 3.10 Hockey Intelligence (L5) — as built
+
+One `AppModule` (`src/main/hockey/module.ts`) composing:
+
+| Part | File | Owns tables |
+|---|---|---|
+| NHL database, research cycle, views, trade/analytics | `service.ts` | `hk_players`, `hk_player_seasons`, `hk_teams`, `hk_standings`, `hk_advanced`, `hk_draft_*`, `hk_notes`, `hk_contracts`, `hk_findings`, `hk_me*` |
+| League registry (rows, not code), league feeds, identity links, directory, Profile 2.0 | `global.ts` | `hk_leagues`, `hk_league_teams`, `hk_league_standings`, `hk_games`, `hk_league_players`, `hk_league_player_seasons`, `hk_awards` |
+| Watchlists, monitoring alerts with evidence, trending snapshots | `watch.ts` | `hk_watchlists`, `hk_watch_items`, `hk_watch_snapshots` |
+| AI scouting department (5 scouts + lead, citation-checked) | `scouting.ts` | `hk_scout_runs`, `hk_scout_reports` (append-only) |
+| Prediction tracker (resolution, Brier, calibration) | `predictions.ts` | `hk_predictions`, `hk_prediction_outcomes` (DB triggers refuse UPDATE/DELETE) |
+| Video: upload, queue, on-device detection/tracking, reports | `video.ts` + `native/jarvis-native/Hockey.swift` + `src/shared/hockeyVideo.ts` | `hk_videos`, `hk_video_results` |
+| Image cache served as `jarvis-media://hockey/…` (allowlisted hosts) | `assets.ts` | `hk_assets` |
+
+Providers (`providers.ts`): NHL (public, key-free), MoneyPuck (non-commercial, credited), Liiga (public, key-free),
+Wikidata/Commons (CC0 identity; Commons logos with licence), HockeyTech (league-issued key required; none bundled;
+connector unverified until first sync). Leagues without an open feed show identity plus NHL-database career rows.
+Knowledge graph: only watched/followed/scouted players, scouting reports, lead predictions and the user's own hockey
+profile are ingested (`knowledge/ingest.ts`, types `hockey_*`); the hockey tables stay the source of truth.
+
 ## 4. Existing versus proposed — retain, merge, refactor, create
 
 | Component | Action | Why |

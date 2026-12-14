@@ -21,9 +21,11 @@ export interface HockeyDeps {
   notify?: (title: string, body: string) => void
   changed?: () => void
   /** Elite Prospects / PuckPedia keys, when the user has them. */
-  secret?: (name: 'eliteprospects' | 'puckpedia') => string | null
+  secret?: (name: 'eliteprospects' | 'puckpedia' | 'hockeytech') => string | null
   /** Request spacing for the HTTP client (default 300 ms). */
   minGapMs?: number
+  /** Further research steps (global leagues, watchlists, predictions), run inside each cycle. */
+  more?: (step: (k: string, every: number, f: () => Promise<string>) => Promise<void>) => Promise<void>
 }
 
 type Row = Record<string, unknown>
@@ -44,29 +46,31 @@ export class HockeyService {
   readonly mp: MoneyPuckProvider
   private running: Promise<string> | null = null
 
+  readonly http: HockeyHttp
   constructor(private d: HockeyDeps) {
     const http = new HockeyHttp({ db: d.db, fetch: d.fetch, now: d.now, log: d.log, minGapMs: d.minGapMs })
+    this.http = http
     this.nhl = new NhlProvider(http)
     this.mp = new MoneyPuckProvider(http)
   }
 
-  private now(): Date {
+  now(): Date {
     return this.d.now?.() ?? new Date()
   }
-  private iso(): string {
+  iso(): string {
     return this.now().toISOString()
   }
-  private kv(k: string): string | null {
+  kv(k: string): string | null {
     return (this.d.db.prepare('SELECT value FROM hk_kv WHERE key = ?').get(k) as { value: string } | undefined)?.value ?? null
   }
-  private setKv(k: string, v: string): void {
+  setKv(k: string, v: string): void {
     this.d.db.prepare('INSERT INTO hk_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v)
   }
-  private due(k: string, everyMs: number): boolean {
+  due(k: string, everyMs: number): boolean {
     const last = this.kv(`last:${k}`)
     return !last || this.now().getTime() - Date.parse(last) >= everyMs
   }
-  private done(k: string): void {
+  done(k: string): void {
     this.setKv(`last:${k}`, this.iso())
   }
   season(): number {
@@ -298,6 +302,11 @@ export class HockeyService {
       .run(id, p.firstName, p.lastName, `${p.firstName} ${p.lastName}`, p.position, p.shoots, p.heightIn, p.weightLb, p.birthDate, p.birthCity, p.birthCountry, p.team, p.sweater, p.headshot, p.active ? 1 : 0, p.draft?.year ?? null, p.draft?.team ?? null, p.draft?.round ?? null, p.draft?.overall ?? null, retrievedAt, retrievedAt)
     const up = this.d.db.prepare("INSERT INTO hk_player_seasons (player_id, season, league, team, game_type, seq, gp, g, a, pts, pim, plus_minus, shots, shooting_pct, toi_per_game, pp_goals, pp_points, sh_goals, wins, losses, gaa, save_pct, shutouts, source, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nhl', ?) ON CONFLICT(player_id, season, league, team, game_type, seq) DO UPDATE SET gp = excluded.gp, g = excluded.g, a = excluded.a, pts = excluded.pts, pim = excluded.pim, plus_minus = excluded.plus_minus, shots = excluded.shots, shooting_pct = excluded.shooting_pct, toi_per_game = excluded.toi_per_game, wins = excluded.wins, losses = excluded.losses, gaa = excluded.gaa, save_pct = excluded.save_pct, shutouts = excluded.shutouts, retrieved_at = excluded.retrieved_at")
     for (const s of p.seasons) up.run(id, s.season, s.league, s.team, s.gameType, s.seq, s.gp, s.g, s.a, s.pts, s.pim, s.pm, s.shots, s.shPct, s.toi, s.ppg, s.ppp, s.shg, s.w, s.l, s.gaa, s.svPct, s.so, retrievedAt)
+    this.d.db.prepare('UPDATE hk_players SET hero = ?, birth_state = ? WHERE id = ?').run(p.heroImage, p.birthState, id)
+    const aw = this.d.db.prepare(
+      "INSERT INTO hk_awards (player_id, trophy, season, source, retrieved_at) VALUES (?, ?, ?, 'nhl', ?) ON CONFLICT(player_id, trophy, season) DO UPDATE SET retrieved_at = excluded.retrieved_at"
+    )
+    for (const a of p.awards) aw.run(id, a.trophy, a.season, retrievedAt)
     // Breakout detection on the junior/college/pro record (meaningful only when the profile changed).
     const seasons = this.careerSeasons(id)
     const nonNhl = seasons.filter((s) => s.league !== 'NHL' && s.gp >= 15).sort((a, b) => a.season - b.season)
@@ -391,6 +400,13 @@ export class HockeyService {
     } catch (e) {
       out.push(`profiles failed: ${e instanceof Error ? e.message : String(e)}`)
     }
+    if (this.d.more) {
+      try {
+        await this.d.more(step)
+      } catch (e) {
+        out.push(`global steps failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     const g = this.gaps()
     out.push(`gaps: ${g.missingProfiles} profiles to load, ${g.prospectsWithoutStats} prospects without league stats`)
     this.setKv('lastCycle', JSON.stringify({ at: this.iso(), summary: out }))
@@ -401,8 +417,10 @@ export class HockeyService {
     return out.join('; ')
   }
 
-  private finding(kind: string, title: string, detail: string, o: { player?: number; team?: string; importance: number; dedupe: string }): void {
-    this.d.db.prepare('INSERT OR IGNORE INTO hk_findings (at, kind, title, detail, player_id, team, importance, dedupe) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(this.iso(), kind, title.slice(0, 200), detail.slice(0, 1000), o.player ?? null, o.team ?? null, o.importance, o.dedupe)
+  finding(kind: string, title: string, detail: string, o: { player?: number; team?: string; importance: number; dedupe: string }): void {
+    this.d.db
+      .prepare('INSERT OR IGNORE INTO hk_findings (at, kind, title, detail, player_id, team, importance, dedupe) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(this.iso(), kind, title.slice(0, 200), detail.slice(0, 1000), o.player ?? null, o.team ?? null, o.importance, o.dedupe)
   }
   followed(kind: 'player' | 'team', ref: string): boolean {
     return !!this.d.db.prepare('SELECT 1 FROM hk_follows WHERE kind = ? AND ref = ?').get(kind, ref)
@@ -442,6 +460,24 @@ export class HockeyService {
   sources() {
     const st = new Map((this.d.db.prepare('SELECT * FROM hk_sources').all() as Row[]).map((r) => [r.id as string, r]))
     return SOURCES.map((s) => {
+      if (s.id === 'hockeytech') {
+        const n = Object.keys(J<Record<string, string>>(this.d.secret?.('hockeytech') ?? null, {})).length
+        const rows = [...st.entries()].filter(([k]) => k.startsWith('hockeytech:')).map(([, v]) => v)
+        const bad = rows.find((r) => r.status === 'error')
+        return {
+          ...s,
+          connected: n > 0,
+          status: !n ? 'not configured (no league key)' : bad ? `${n} league key(s) — last sync failed` : rows.length ? `${n} league key(s) — working` : `${n} league key(s) — not synced yet`,
+          lastOk:
+            (rows
+              .map((r) => r.last_ok as string)
+              .filter(Boolean)
+              .sort()
+              .pop() as string) ?? null,
+          lastError: bad ? (bad.last_error as string) : null,
+          calls: rows.reduce((a, r) => a + Number(r.calls ?? 0), 0)
+        }
+      }
       const r = st.get(s.id)
       const keyed = s.id === 'eliteprospects' ? !!this.d.secret?.('eliteprospects') : s.id === 'puckpedia' ? !!this.d.secret?.('puckpedia') : s.id === 'web' ? !!this.d.researchAvailable?.() : true
       return { ...s, connected: keyed && (s.id === 'eliteprospects' || s.id === 'puckpedia' ? false : true), status: !keyed ? 'not configured' : s.id === 'eliteprospects' || s.id === 'puckpedia' ? 'key saved — integration not built yet' : r ? String(r.status) : 'not used yet', lastOk: (r?.last_ok as string) ?? null, lastError: (r?.last_error as string) ?? null, calls: (r?.calls as number) ?? 0 }
@@ -509,7 +545,48 @@ export class HockeyService {
     const lines = this.teamLines(season)
     const me = lines.find((x) => x.team === abbrev)
     const ts = this.d.db.prepare('SELECT * FROM hk_team_seasons WHERE team = ? ORDER BY season DESC').all(abbrev) as Row[]
-    return { team: t, roster, prospects, seasons: ts, weaknesses: me ? weaknesses(me, lines) : [], line: me ?? null, followed: this.followed('team', abbrev), method: 'Weaknesses: areas where the team ranks in the bottom third of the league this season (NHL official stats and MoneyPuck 5v5 shares). A ranking, not a diagnosis of causes.' }
+    const moves = this.d.db.prepare('SELECT * FROM hk_transactions WHERE from_team = ? OR to_team = ? ORDER BY id DESC LIMIT 20').all(abbrev, abbrev) as Row[]
+    return {
+      team: t,
+      roster,
+      prospects,
+      seasons: ts,
+      moves,
+      weaknesses: me ? weaknesses(me, lines) : [],
+      line: me ?? null,
+      followed: this.followed('team', abbrev),
+      method: 'Weaknesses: areas where the team ranks in the bottom third of the league this season (NHL official stats and MoneyPuck 5v5 shares). A ranking, not a diagnosis of causes.'
+    }
+  }
+  /** Two teams side by side on the same measures, each with its league rank (1 = best). */
+  teamCompare(a: string, b: string) {
+    const season = this.season()
+    const lines = this.teamLines(season)
+    const keys: { k: keyof TeamLine; label: string; better: 'high' | 'low'; fmt: 'pct' | 'num' }[] = [
+      { k: 'gfpg', label: 'Goals for per game', better: 'high', fmt: 'num' },
+      { k: 'gapg', label: 'Goals against per game', better: 'low', fmt: 'num' },
+      { k: 'ppPct', label: 'Power play', better: 'high', fmt: 'pct' },
+      { k: 'pkPct', label: 'Penalty kill', better: 'high', fmt: 'pct' },
+      { k: 'sfpg', label: 'Shots for per game', better: 'high', fmt: 'num' },
+      { k: 'sapg', label: 'Shots against per game', better: 'low', fmt: 'num' },
+      { k: 'xgfPct', label: '5v5 expected-goals share', better: 'high', fmt: 'pct' },
+      { k: 'cfPct', label: '5v5 shot-attempt share (Corsi)', better: 'high', fmt: 'pct' },
+      { k: 'savePct', label: 'Team save %', better: 'high', fmt: 'pct' }
+    ]
+    const rank = (team: string, k: keyof TeamLine, better: 'high' | 'low') => {
+      const vals = lines.filter((l) => typeof l[k] === 'number').sort((x, y) => (better === 'high' ? (y[k] as number) - (x[k] as number) : (x[k] as number) - (y[k] as number)))
+      const i = vals.findIndex((l) => l.team === team)
+      return i < 0 ? null : i + 1
+    }
+    const la = lines.find((l) => l.team === a)
+    const lb = lines.find((l) => l.team === b)
+    if (!la || !lb) throw new Error('Team statistics for this season are not loaded yet.')
+    return {
+      season,
+      of: lines.length,
+      rows: keys.map((x) => ({ label: x.label, fmt: x.fmt, better: x.better, a: la[x.k], b: lb[x.k], rankA: rank(a, x.k, x.better), rankB: rank(b, x.k, x.better) })),
+      method: 'NHL official team statistics and MoneyPuck 5v5 shares, this season; rank 1 = best in the league.'
+    }
   }
   teamLines(season: number): TeamLine[] {
     const ts = this.d.db.prepare('SELECT * FROM hk_team_seasons WHERE season = ?').all(season) as Row[]
@@ -523,15 +600,40 @@ export class HockeyService {
 
   /** Prospects in NHL organisations, ranked by the JARVIS projection, with filters and flags. */
   prospects(o: { position?: string; shoots?: string; league?: string; team?: string; flag?: 'sleeper' | 'breakout' | 'underrated' | 'overrated'; limit?: number } = {}) {
-    type PRow = { id: number; name: string; position: string | null; shoots: string | null; birthDate: string | null; country: string | null; org: string; draftYear: number | null; draftOverall: number | null; draftRound: number | null; heightIn: number | null; weightLb: number | null }
-    const rows = this.d.db.prepare('SELECT id, full_name AS name, position, shoots, birth_date AS birthDate, birth_country AS country, is_prospect_of AS org, draft_year AS draftYear, draft_overall AS draftOverall, draft_round AS draftRound, height_in AS heightIn, weight_lb AS weightLb FROM hk_players WHERE is_prospect_of IS NOT NULL').all() as PRow[]
+    type PRow = {
+      id: number
+      name: string
+      position: string | null
+      shoots: string | null
+      birthDate: string | null
+      country: string | null
+      org: string
+      draftYear: number | null
+      draftOverall: number | null
+      draftRound: number | null
+      heightIn: number | null
+      weightLb: number | null
+      headshot: string | null
+    }
+    const rows = this.d.db
+      .prepare(
+        'SELECT id, full_name AS name, position, shoots, birth_date AS birthDate, birth_country AS country, is_prospect_of AS org, draft_year AS draftYear, draft_overall AS draftOverall, draft_round AS draftRound, height_in AS heightIn, weight_lb AS weightLb, headshot FROM hk_players WHERE is_prospect_of IS NOT NULL'
+      )
+      .all() as PRow[]
     const scored = rows.map((r) => {
       const career = this.careerSeasons(r.id)
       const proj = prospectScore(r.birthDate ?? null, career, this.nhleOverrides())
       const nonNhl = career.filter((s) => s.league !== 'NHL' && s.gp >= 15).sort((a, b) => a.season - b.season)
       const b = nonNhl.length >= 2 ? breakout(nonNhl[nonNhl.length - 2], nonNhl[nonNhl.length - 1]) : { breakout: false, change: null }
       const latest = nonNhl[nonNhl.length - 1] ?? null
-      return { ...r, projection: proj, breakout: b.breakout, ppgChange: b.change, latest }
+      // Development graph: points per game in his main league each season (10+ games), oldest first.
+      const trend = career
+        .filter((s) => s.league !== 'NHL' && s.gp >= 10)
+        .sort((a, c) => a.season - c.season || c.gp - a.gp)
+        .filter((s, i, arr) => i === arr.findIndex((x) => x.season === s.season))
+        .slice(-5)
+        .map((s) => ({ season: s.season, league: s.league, ppg: s.pts / s.gp }))
+      return { ...r, projection: proj, breakout: b.breakout, ppgChange: b.change, latest, trend }
     })
     const ranked = scored.filter((x) => x.projection.score !== null).sort((a, b) => b.projection.score! - a.projection.score!)
     ranked.forEach((x, i) => ((x as { jarvisRank?: number }).jarvisRank = i + 1))

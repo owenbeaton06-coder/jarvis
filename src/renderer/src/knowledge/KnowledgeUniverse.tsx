@@ -309,6 +309,7 @@ function NodePanel({ id, onPick, onClose, onExpand, onShowRelations }: { id: num
     const s = useStore.setState
     if (o.view === 'video') s({ centerView: 'videos', videoFocus: Number(o.id) })
     else if (o.view === 'workforce') s({ centerView: 'workforce', workforceFocus: { missionId: String(o.id), at: Date.now() } })
+    else if (o.view === 'sonic') s({ centerView: 'sonic', sonicFocus: { tab: String(o.id ?? 'overview'), at: Date.now() } })
     else if (o.view === 'hockey') s({ centerView: 'hockey', hockeyFocus: { tab: String(o.id ?? 'dashboard'), at: Date.now() } })
     else if (['performance', 'science', 'engineering', 'strategy', 'documents', 'finance', 'evolution'].includes(o.view)) s({ centerView: o.view as 'performance' })
     else s({ centerView: null })

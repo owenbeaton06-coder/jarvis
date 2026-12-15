@@ -40,6 +40,8 @@ export interface BranchDeps {
   /** Knowledge Graph 2.0: size, last maintenance, errors and the measured retrieval quality. */
   knowledge?: () => Promise<{ nodes: number; edges: number; lastMaintenance: string | null; errors: string[]; retrievalAt5: number | null; retrievalBaseline: number | null; discoveriesNew: number; pendingExtraction: number; semantic: boolean; aiCalls: number; jobStatus: string | null }>
   /** Hockey Intelligence: database size, last research cycle, source status. */
+  /** Sonic Intelligence: library size, open/failed jobs and model status. */
+  sonic?: () => { projects: number; sounds: number; compositions: number; openJobs: number; failedJobs: number; models: { id: string; name: string; status: string; configured: boolean; enabled: boolean }[] } | undefined
   hockey?: () => { players: number; profiles: number; prospects: number; lastCycle: string | null; sources: { name: string; status: string; lastError: string | null }[] } | undefined
   /** Agent Workforce: organisation, missions, approvals, today's failures and budget use. */
   workforce?: () => { enabled: boolean; agents: number; activeMissions: number; approvals: number; failedToday: number; lastError: string | null; tokensToday: number; dailyTokens: number; running: number } | undefined
@@ -552,6 +554,23 @@ export class BranchService {
             { label: 'Projects', value: String(s.projects) },
             { label: 'Jobs running', value: String(s.active) },
             { label: 'Spend this month', value: `$${s.spend.toFixed(2)}` }
+          ]
+        }
+      }
+      case 'sonic': {
+        const so = this.d.sonic?.()
+        if (!so) return { ok: false, why: 'Sonic Intelligence runs in the JARVIS Mac app.', connections: [] }
+        return {
+          ok: true,
+          degraded: so.failedJobs > 0,
+          verified: true,
+          why: so.failedJobs ? `${so.failedJobs} audio job(s) failed in the last day` : `${so.compositions} composition(s) · ${so.sounds} sound(s)`,
+          connections: so.models.filter((m) => m.status === 'ready').map((m) => ({ name: m.name, state: !m.enabled ? 'available' : m.configured ? 'connected' : 'not-configured', detail: !m.enabled ? 'turned off' : m.configured ? 'ready' : 'needs a key' })),
+          facts: [
+            { label: 'Projects', value: String(so.projects) },
+            { label: 'Sounds', value: String(so.sounds) },
+            { label: 'Compositions', value: String(so.compositions) },
+            { label: 'Jobs running', value: String(so.openJobs) }
           ]
         }
       }

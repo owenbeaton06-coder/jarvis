@@ -1135,6 +1135,7 @@ export class WorkforceService {
   /** Make the database and the job engine agree after a restart (no lost or duplicated work). */
   reconcile(): { requeued: number; replanned: number } {
     this.store.seed()
+    this.store.ensureBuiltins()
     let requeued = 0
     let replanned = 0
     for (const m of this.store.missions({ status: ['planning', 'running', 'verifying'] })) {

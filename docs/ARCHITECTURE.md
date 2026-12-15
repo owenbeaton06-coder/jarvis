@@ -242,6 +242,27 @@ connector unverified until first sync). Leagues without an open feed show identi
 Knowledge graph: only watched/followed/scouted players, scouting reports, lead predictions and the user's own hockey
 profile are ingested (`knowledge/ingest.ts`, types `hockey_*`); the hockey tables stay the source of truth.
 
+### 3.11 Sonic Intelligence (L5) — as built
+
+One `AppModule` (`src/main/sonic/module.ts`); heavy work runs in a worker thread per job (`sonic.worker.ts`,
+cancelled by terminating the worker). Migration `0039_sonic`.
+
+| Part | File | Owns tables |
+|---|---|---|
+| DSP: FFT/IFFT, STFT/ISTFT, spectrogram, biquads, convolution, resampling, time-stretch, pitch-shift, LUFS, true peak, WAV I/O | `dsp.ts` | — |
+| Analysis: YIN pitch, partials, spectral features, envelope, onsets, tempo, key, heuristic sound type, interpretation | `analysis.ts` | — |
+| Music theory: scales, chords (any scale), voice leading, 20 instruments, 11 genres, song form | `src/shared/sonicTheory.ts` | — |
+| Composition: motif from the seed (or a transcribed melody / MIDI idea), development, progressions, parts, regeneration, coherence checks, MIDI import/export mapping, copyright guard | `compose.ts`, `midi.ts` | — |
+| Synthesis (additive, subtractive, FM, wavetable, granular, Karplus–Strong, drums, sampler) | `synth.ts` | — |
+| Mixer and mastering (EQ, compression, automation, pan, reverb, delay, glue, loudness, limiter) | `mixer.ts` | — |
+| Worker operations (analyse, render, laboratory) | `ops.ts` | — |
+| Projects, assets + licensing, analyses, compositions + revisions, jobs, export, search | `service.ts` | `sonic_projects`, `sonic_assets`, `sonic_analyses`, `sonic_compositions`, `sonic_revisions`, `sonic_jobs`, `sonic_presets`, `sonic_fts` |
+| Model registry (local engines, ElevenLabs SFX/music; unavailable entries with reasons) | `models.ts` | `sonic_models` |
+
+Files live in `<userData>/sonic/projects/<id>/` (owner-only); the window plays them through `jarvis-media://sonic/asset/<id>`.
+Chat tools: `src/main/tools/sonic.ts` (`sonic_*`). Workforce: the `sonic` department (Sonic Engineer + 7 agents).
+Knowledge graph: `sonic_sound` and `sonic_composition` nodes. Full status: `docs/SONIC.md`.
+
 ## 4. Existing versus proposed — retain, merge, refactor, create
 
 | Component | Action | Why |

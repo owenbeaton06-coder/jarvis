@@ -247,6 +247,8 @@ export function sourceLink(sourceType: string, sourceId: string | null, meta: Re
     case 'wf_mission': return { label: 'Agent Workforce mission', open: { view: 'workforce', id }, url }
     case 'hockey_player': return { label: 'Hockey Intelligence player', open: { view: 'hockey', id: `player:${id}` }, url }
     case 'hockey_scouting': case 'hockey_prediction': case 'hockey_me': return { label: 'Hockey Intelligence', open: { view: 'hockey', id: sourceType === 'hockey_me' ? 'development' : 'scouting' }, url }
+    case 'sonic_composition': return { label: 'Sonic Intelligence composition', open: { view: 'sonic', id: `composition:${id}` }, url }
+    case 'sonic_sound': return { label: 'Sonic Intelligence sound', open: { view: 'sonic', id: `sound:${id}` }, url }
     case 'entity': return { label: 'Found in your records (see its connections)', open: null, url }
     default: return { label: 'JARVIS', open: null, url }
   }

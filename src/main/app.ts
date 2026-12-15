@@ -21,6 +21,9 @@ import type { AppModule } from './modules/types'
 import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
+import createSonicWorker from './sonic/sonic.worker?nodeWorker'
+import { createSonicModule, type SonicModule } from './sonic/module'
+import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
 import { SecretVault } from './secrets'
@@ -223,6 +226,7 @@ export class JarvisApp {
   workforce!: WorkforceModule
   paper!: PaperModule
   hockey!: HockeyModule
+  sonic!: SonicModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -639,6 +643,9 @@ export class JarvisApp {
         get hockey() {
           return app.hockey
         },
+        get sonic() {
+          return app.sonic
+        },
         get video() {
           return app.video
         },
@@ -783,6 +790,7 @@ export class JarvisApp {
         const r = this.hockey.hockey.researchStatus()
         return { players: r.counts.players, profiles: r.counts.profiles, prospects: r.counts.prospects, lastCycle: r.lastCycle?.at ?? null, sources: r.sources.map((s) => ({ name: s.name, status: s.status, lastError: s.lastError })) }
       },
+      sonic: () => (this.sonic ? this.sonic.sonic.status() : undefined),
       workforce: () => {
         if (!this.workforce) return undefined
         const w = this.workforce.wf
@@ -1182,6 +1190,43 @@ export class JarvisApp {
       }
     })
     this.register(this.hockey)
+    // ---------------------------------------------------------------- Sonic Intelligence (module)
+    this.sonic = createSonicModule({
+      db: this.repos.db.$raw,
+      dir: join(paths.dataDir, 'sonic'),
+      // Exports go to ~/Music/JARVIS (isolated test profiles keep them inside the profile).
+      exportDir: process.env.JARVIS_USER_DATA ? join(paths.dataDir, 'exports') : join(electronApp.getPath('music'), 'JARVIS'),
+      // Heavy audio work runs in a worker thread per job (cancelling terminates it).
+      exec: workerExecutor(() => createSonicWorker({})),
+      locked: () => this.locked,
+      log: this.log,
+      changed: () => this.emit({ type: 'data-changed', entity: 'sonic' }),
+      key: (name) => (name === 'elevenlabs' ? this.vault.get('elevenlabs') : null),
+      decode: process.platform === 'darwin' ? coreAudio.decode : null,
+      encodeAac: process.platform === 'darwin' ? coreAudio.encodeAac : null,
+      elevenBase: process.env.JARVIS_USER_DATA ? process.env.JARVIS_ELEVENLABS_URL : undefined,
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p), label: () => `${this.provider().id} (utility model)` },
+      pickFile: async () => {
+        // Isolated test profiles only: a fixed file instead of the open dialog.
+        if (process.env.JARVIS_USER_DATA && process.env.JARVIS_TEST_PICK_AUDIO) return process.env.JARVIS_TEST_PICK_AUDIO
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title: 'Add a sound or MIDI file', properties: ['openFile'], filters: [{ name: 'Audio or MIDI', extensions: ['wav', 'mp3', 'flac', 'm4a', 'aac', 'aif', 'aiff', 'caf', 'mid', 'midi'] }] }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        return r.canceled ? null : (r.filePaths[0] ?? null)
+      },
+      pickFolder: async () => {
+        if (process.env.JARVIS_USER_DATA && process.env.JARVIS_TEST_EXPORT_DIR) return process.env.JARVIS_TEST_EXPORT_DIR
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title: 'Export to folder', properties: ['openDirectory', 'createDirectory'] }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        return r.canceled ? null : (r.filePaths[0] ?? null)
+      },
+      // Test profiles never open Finder windows.
+      reveal: (p) => {
+        if (!process.env.JARVIS_USER_DATA) shell.showItemInFolder(p)
+      }
+    })
+    this.register(this.sonic)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3328,6 +3373,7 @@ export class JarvisApp {
       ...(this.workforce.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `wf.${string}`>>),
       ...(this.paper.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `paper.${string}`>>),
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
+      ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

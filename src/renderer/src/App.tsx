@@ -108,6 +108,7 @@ export function App() {
         else if (e.target === 'overlay:finance') useStore.setState({ financeOverlay: true })
         else if (e.target === 'view:system') openSystem()
         else if (e.target === 'view:videos') useStore.setState({ centerView: 'videos', workspace: null, financeOverlay: false })
+        else if (e.target === 'view:sonic') useStore.setState({ centerView: 'sonic', workspace: null, financeOverlay: false, sonicFocus: { tab: e.tab ?? undefined, at: Date.now() } })
         else if (e.target === 'view:hockey') useStore.setState({ centerView: 'hockey', workspace: null, financeOverlay: false, hockeyFocus: { tab: e.tab ?? undefined, at: Date.now() } })
         else if (e.target === 'view:workforce') useStore.setState({ centerView: 'workforce', workspace: null, financeOverlay: false, workforceFocus: e.tab ? (e.tab.startsWith('mission:') ? { missionId: e.tab.slice(8), at: Date.now() } : { section: e.tab, at: Date.now() }) : null })
         else if (e.target === 'view:knowledge') useStore.setState({ centerView: 'knowledge', workspace: null, financeOverlay: false, knowledgeFocus: e.tab ? { id: Number(e.tab), at: Date.now() } : null })
@@ -257,8 +258,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || tickrWide} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && !tickrWide && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || tickrWide} /> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && !tickrWide && (
             <aside className="min-h-0">
               <Comms />
             </aside>

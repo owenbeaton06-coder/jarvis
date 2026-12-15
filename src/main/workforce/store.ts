@@ -95,6 +95,26 @@ export class WorkforceStore {
     return true
   }
 
+  /** Built-in departments added in later versions join existing organisations once (a department the user
+   *  archived keeps its row, so it is not re-added). */
+  ensureBuiltins(): string[] {
+    const have = new Set((this.db.prepare('SELECT id FROM wf_departments').all() as { id: string }[]).map((r) => r.id))
+    if (!have.size) return []
+    const missing = SEED_ORG.filter((d) => !have.has(d.id) && !this.db.prepare('SELECT 1 FROM wf_agents WHERE id = ?').get(d.director.id))
+    if (!missing.length) return []
+    const at = this.now()
+    this.db.transaction(() => {
+      for (const d of missing) {
+        const sort = (this.db.prepare('SELECT coalesce(max(sort), 0) + 1 AS s FROM wf_departments').get() as { s: number }).s
+        this.db.prepare('INSERT INTO wf_departments (id, name, objective, director_id, kg_branch, status, builtin, created_by, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)').run(d.id, d.name, d.objective, d.director.id, d.kgBranch, 'active', 'system', sort, at, at)
+        for (const [a, kind] of [[d.director, 'director'], ...d.agents.map((x) => [x, 'specialist'] as const)] as const)
+          if (!this.db.prepare('SELECT 1 FROM wf_agents WHERE id = ?').get(a.id)) this.insertAgent({ id: a.id, name: a.name, departmentId: d.id, role: a.role, specialization: a.specialization, kind, supervisorId: kind === 'director' ? null : d.director.id, objective: kind === 'director' ? d.objective : a.specialization, instructions: instructionsFor(a, d.name), capabilities: a.capabilities, tools: a.tools, maxLevel: a.maxLevel, modelTier: a.modelTier, createdBy: 'system' })
+      }
+    })()
+    for (const d of missing) this.history('department', d.id, 'create', null, { name: d.name, agents: d.agents.length + 1 }, 'system', 'New built-in department')
+    return missing.map((d) => d.id)
+  }
+
   departments(o: { includeArchived?: boolean } = {}): Department[] {
     return (this.db.prepare(`SELECT * FROM wf_departments ${o.includeArchived ? '' : "WHERE status = 'active'"} ORDER BY sort, name`).all() as Row[]).map((r) => fromRow<Department>(r)!)
   }

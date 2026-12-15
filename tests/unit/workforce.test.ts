@@ -145,11 +145,11 @@ const PLAN = {
 
 // ------------------------------------------------------------------ pure rules
 describe('workforce — organisation and central permissions', () => {
-  it('seeds five departments with directors, and every seeded tool exists in the real registry', () => {
+  it('seeds six departments with directors, and every seeded tool exists in the real registry', () => {
     const names = new Set(ALL_TOOLS.map((t) => t.name))
     for (const d of SEED_ORG) for (const a of [d.director, ...d.agents]) for (const t of a.tools) expect(names.has(t), `${a.id} → ${t}`).toBe(true)
     const { wf } = setup({})
-    expect(wf.store.departments().map((d) => d.id)).toEqual(['research', 'engineering', 'finance', 'business', 'operations'])
+    expect(wf.store.departments().map((d) => d.id)).toEqual(['research', 'engineering', 'finance', 'business', 'operations', 'sonic'])
     for (const d of wf.store.departments()) {
       const dir = wf.store.agent(d.directorId!)!
       expect(dir.kind).toBe('director')
@@ -158,6 +158,13 @@ describe('workforce — organisation and central permissions', () => {
     }
     expect(wf.store.agents().length).toBe(SEED_ORG.reduce((n, d) => n + 1 + d.agents.length, 0))
     expect(wf.store.seed()).toBe(false) // once
+    // An organisation seeded before Sonic Intelligence existed gains the department once, with its agents.
+    const db = (wf.store as unknown as { db: import('better-sqlite3').Database }).db
+    db.prepare("DELETE FROM wf_agents WHERE department_id = 'sonic'").run()
+    db.prepare("DELETE FROM wf_departments WHERE id = 'sonic'").run()
+    expect(wf.store.ensureBuiltins()).toEqual(['sonic'])
+    expect(wf.store.agents({ departmentId: 'sonic' }).map((a) => a.name)).toEqual(expect.arrayContaining(['Sonic Engineer', 'Audio Analyst', 'Music Theorist', 'Composer', 'Arranger', 'Sound Designer', 'Audio Engineer', 'Quality Evaluator']))
+    expect(wf.store.ensureBuiltins()).toEqual([])
   })
 
   it('classifies actions: research is independent, changes supervised, sending/deleting/money restricted, the computer unavailable', () => {

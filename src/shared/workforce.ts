@@ -641,6 +641,7 @@ export interface SeedDepartment {
 const A = (id: string, name: string, role: string, specialization: string, capabilities: string[], tools: string[], maxLevel: ActionLevel = 'independent', modelTier: ModelTier = 'standard'): SeedAgent => ({ id, name, role, specialization, capabilities, tools, maxLevel, modelTier })
 const KG = ['knowledge_search', 'knowledge_explain']
 const WEB = ['web_search', 'web_read']
+const SONIC = ['sonic_find', 'sonic_analyze', 'sonic_compose', 'sonic_explain', 'sonic_edit', 'sonic_render', 'sonic_experiment', 'sonic_export']
 
 export const SEED_ORG: SeedDepartment[] = [
   {
@@ -716,6 +717,22 @@ export const SEED_ORG: SeedDepartment[] = [
       A('file-organization', 'File Organization Agent', 'File organiser', 'Organises folders you authorised in the Document Centre', ['file organisation', 'duplicates', 'clutter'], ['documents_status', 'documents_find', 'documents_suggestions', 'documents_organize'], 'supervised', 'light'),
       A('quality-assurance', 'Quality Assurance Agent', 'QA analyst', 'Checks deliverables and work quality across departments', ['quality checks', 'acceptance criteria', 'consistency'], ['tasks_list', 'eng_status', ...KG, 'memory_search']),
       A('project-coordination', 'Project Coordination Agent', 'Project coordinator', 'Tracks project progress, goals and deadline risk', ['project tracking', 'goals', 'deadline risk', 'forecasts'], ['project_overview', 'tasks_list', 'performance_status', 'performance_forecast', 'notes_create'], 'independent', 'light')
+    ]
+  },
+  {
+    id: 'sonic',
+    name: 'Sonic Intelligence',
+    objective: 'Analyse sound mathematically, explain it, and turn sounds, melodies, MIDI and briefs into original, well-mixed compositions — with provenance and licensing tracked.',
+    kgBranch: 'sonic',
+    director: A('sonic-engineer', 'Sonic Engineer', 'Department director', 'Leads the audio team: plans analysis, composition, sound design, mixing and quality checks, and reports to JARVIS', ['audio analysis', 'composition', 'arrangement', 'mixing and mastering', 'quality review'], [...SONIC, 'sonic_generate', 'sonic_import', ...KG], 'supervised', 'deep'),
+    agents: [
+      A('audio-analyst', 'Audio Analyst', 'Audio analyst', 'Measures sounds: level and loudness, pitch, spectrum and partials, envelope, onsets, tempo and key; labels the sound type from measured features', ['signal analysis', 'pitch tracking', 'spectral analysis', 'loudness'], ['sonic_find', 'sonic_analyze', 'sonic_experiment']),
+      A('music-theorist', 'Music Theorist', 'Music theorist', 'Interprets measurements musically and explains keys, scales, progressions, voice leading, rhythm, meter and form', ['harmony', 'counterpoint', 'form', 'rhythm and meter'], ['sonic_find', 'sonic_analyze', 'sonic_explain', ...KG]),
+      A('composer', 'Composer', 'Composer', 'Writes original music from a sound, a melody, a MIDI idea or a brief, and develops motifs into themes', ['motif development', 'melody', 'harmony', 'genre writing'], ['sonic_compose', 'sonic_explain', 'sonic_edit', 'sonic_find']),
+      A('arranger', 'Arranger', 'Arranger', 'Chooses instruments and parts for each section and regenerates tracks or sections that do not work', ['orchestration', 'arrangement', 'instrumentation'], ['sonic_explain', 'sonic_edit', 'sonic_render']),
+      A('sound-designer', 'Sound Designer', 'Sound designer', 'Designs timbres with additive, subtractive, FM, wavetable and granular synthesis and runs laboratory experiments on sounds', ['synthesis', 'sound design', 'signal processing'], ['sonic_experiment', 'sonic_edit', 'sonic_analyze', 'sonic_find']),
+      A('audio-engineer', 'Audio Engineer', 'Mix and mastering engineer', 'Balances, pans, EQs, compresses, adds space, automates and masters to a loudness target; renders and exports', ['mixing', 'mastering', 'loudness', 'export'], ['sonic_edit', 'sonic_render', 'sonic_explain', 'sonic_export']),
+      A('quality-evaluator', 'Quality Evaluator', 'Quality evaluator', 'Checks notes in key and range, voice-leading errors, clipping, loudness and true peak, and reports what to fix', ['quality review', 'technical checks', 'musical coherence'], ['sonic_explain', 'sonic_analyze', 'sonic_render'], 'independent', 'light')
     ]
   }
 ]

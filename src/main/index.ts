@@ -487,7 +487,7 @@ app.whenReady().then(async () => {
   const tApp = Date.now()
   trace(`ready at ${process.uptime().toFixed(1)} s`)
   jarvis = new JarvisApp(resolvePaths())
-  protocol.handle('jarvis-media', (req) => (!jarvis ? new Response('Not ready', { status: 503 }) : new URL(req.url).host === 'hockey' ? jarvis.hockey.assets.serve(req) : jarvis.archive.serve(req)))
+  protocol.handle('jarvis-media', (req) => (!jarvis ? new Response('Not ready', { status: 503 }) : new URL(req.url).host === 'hockey' ? jarvis.hockey.assets.serve(req) : new URL(req.url).host === 'sonic' ? jarvis.sonic.serve(req) : jarvis.archive.serve(req)))
   trace(`core constructed in ${Date.now() - tApp} ms`)
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
   const allowed = new Set<string>(RPC_METHODS)

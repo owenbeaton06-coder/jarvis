@@ -32,7 +32,8 @@ outcomes and pick value; all-time leaders; hidden-gem discovery with autopilot i
 suggested watchlist; data-quality checks; news network with rumour labels and roster verification; injury
 reports (as reported); daily briefing (also feeds the JARVIS morning briefing); teammates, teammate chains,
 club alumni; world map and country explorer; game preparation and post-game analysis; AI coaching staff;
-debate room; franchise planner (hypothetical); cap sheet (user-entered contracts only); Hockey University
+debate room; franchise planner (hypothetical); cap sheet (user-entered contracts only); JARVIS xGAR/xWAR (transparent approximation); head coaches, coaching changes and official
+scratch lists from the NHL game centre; Hockey University
 (7 courses, quizzes, progress, learning path); personal progress; video upload/processing (see partial);
 knowledge-graph integration; chat tools.
 
@@ -47,8 +48,9 @@ knowledge-graph integration; chat tools.
 
 ## Unavailable (no source or model)
 
-Puck detection/tracking, shot/pass/coverage detection from video; coaching staffs; official injury lists;
-contracts and salary-cap data (without PuckPedia or user entry); GAR/WAR (proprietary); expansion-draft and
+Puck detection/tracking, shot/pass/coverage detection from video; assistant coaches; official injury lists
+(the official scratch list is shown, without reasons); contracts and salary-cap data (without PuckPedia or user
+entry); the proprietary GAR/WAR models (JARVIS shows its own labelled xGAR instead); expansion-draft and
 free-agency simulators (need contract and UFA data); full rosters and stats for leagues without a feed.
 
 ## Credentials

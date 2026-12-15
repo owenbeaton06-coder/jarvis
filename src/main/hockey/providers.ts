@@ -239,6 +239,13 @@ export class NhlProvider {
     const r = await this.web(`gamecenter/${gameId}/play-by-play`, final ? 365 * 24 * H : H / 4)
     return { body: r.body as Record<string, unknown>, retrievedAt: r.retrievedAt }
   }
+  /** The game centre's side panel: head coaches, scratches and officials (finished games are cached for a year). */
+  async rightRail(gameId: string, final: boolean) {
+    const r = await this.web(`gamecenter/${gameId}/right-rail`, final ? 365 * 24 * H : H / 4)
+    const g = ((r.body as { gameInfo?: Record<string, unknown> }).gameInfo ?? {}) as Record<string, { headCoach?: unknown; scratches?: { id: number; firstName: unknown; lastName: unknown }[] }>
+    const side = (k: 'homeTeam' | 'awayTeam') => ({ coach: name(g[k]?.headCoach) || null, scratches: (g[k]?.scratches ?? []).map((x) => ({ id: Number(x.id), name: `${name(x.firstName)} ${name(x.lastName)}`.trim() })) })
+    return { home: side('homeTeam'), away: side('awayTeam'), retrievedAt: r.retrievedAt }
+  }
   async boxscore(gameId: string, final: boolean) {
     const r = await this.web(`gamecenter/${gameId}/boxscore`, final ? 365 * 24 * H : H / 4)
     return { body: r.body as Record<string, unknown>, retrievedAt: r.retrievedAt }

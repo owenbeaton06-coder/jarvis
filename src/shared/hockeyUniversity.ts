@@ -281,7 +281,7 @@ export const COURSES: Course[] = [
         body: [
           'Per-60 rates (e.g. points per 60 minutes) compare players with different ice time; totals reward minutes as much as skill.',
           'Samples matter: a few hundred minutes or a dozen games can mislead. JARVIS shows minutes and games beside every rate.',
-          'Goals and Wins Above Replacement (GAR/WAR) combine many components; the published models are proprietary, so JARVIS does not estimate them.'
+          'Goals and Wins Above Replacement (GAR/WAR) combine many components; the best-known models are proprietary. JARVIS computes its own transparent approximation (xGAR) from MoneyPuck data and labels it as such — without the teammate and competition adjustments of the published models.'
         ],
         quiz: [
           {
@@ -291,11 +291,7 @@ export const COURSES: Course[] = [
             why: 'Rates remove the effect of minutes.'
           },
           {
-            q: 'Does JARVIS compute GAR/WAR?',
-            options: ['Yes, its own version', 'No — the models are proprietary', 'Only for goalies', 'Only historically'],
-            answer: 1,
-            why: 'It shows them as unavailable instead of guessing.'
-          },
+            q: 'What does JARVIS show for GAR/WAR?', options: ['The proprietary models’ numbers', 'Its own transparent approximation (xGAR), labelled as such', 'Nothing', 'Only goals'], answer: 1, why: 'xGAR is built from MoneyPuck data with every component shown; it is not the proprietary models.' },
           { q: 'A player with 1.5 points per 60 over 80 minutes is reliably elite.', options: ['True', 'False'], answer: 1, why: '80 minutes is a tiny sample.' }
         ]
       }

@@ -79,6 +79,7 @@ function harness(o: { complete?: (p: { system: string; prompt: string }) => Prom
           { eventId: 4, typeDescKey: 'blocked-shot', homeTeamDefendingSide: 'left', periodDescriptor: { number: 2 }, details: { xCoord: 60, yCoord: 0, eventOwnerTeamId: 8 } }
         ]
       })
+    if (u.pathname.endsWith('/right-rail')) return json({ gameInfo: { homeTeam: { headCoach: { default: 'Martin St. Louis' }, scratches: [] }, awayTeam: { headCoach: { default: 'Craig Berube' }, scratches: [{ id: 8470001, firstName: { default: 'Aleksi' }, lastName: { default: 'Korhonen' } }] } } })
     if (u.pathname.endsWith('/boxscore'))
       return json({
         gameState: 'OFF',
@@ -597,5 +598,45 @@ describe('hockey 3.0 — Hockey University', () => {
     expect(u.overview().completed).toBe(1)
     expect(u.overview().next!.id).not.toBe(first.id)
     expect(u.personalProgress().note).toMatch(/six logged games/)
+  })
+})
+
+// ---------------------------------------------------------------- value, staff and availability
+describe('hockey 3.1 — xGAR, coaches and lineup availability', () => {
+  it('measures value above replacement component by component', () => {
+    const h = harness()
+    h.db.prepare("INSERT INTO hk_team_advanced (team, season, situation, data, source, retrieved_at) VALUES ('TOR', 20262027, '5on5', ?, 'moneypuck', 'x')").run(JSON.stringify({ icetime: 30 * 3600 }))
+    // One strong forward, and 13+ depth forwards per team (one team here) defining replacement level.
+    // Totals built from per-60 rates (team 5v5 time 1800 min; 5v5 is 80% of each player's minutes).
+    const mk = (id: number, min: number, onF: number, onA: number, offF: number, offA: number, goals: number, ixg: number) => {
+      const ev = min * 0.8
+      P(h.db, id, `F${id}`, 'C', '1998-01-01', { team: 'TOR' })
+      MP(h.db, id, 'moneypuck', 'all', { icetime: min * 60, I_F_goals: goals, I_F_xGoals: ixg, penaltiesDrawn: 3, penalties: 2 })
+      MP(h.db, id, 'moneypuck', '5on5', { icetime: ev * 60, OnIce_F_xGoals: (onF * ev) / 60, OnIce_A_xGoals: (onA * ev) / 60, OffIce_F_xGoals: (offF * (1800 - ev)) / 60, OffIce_A_xGoals: (offA * (1800 - ev)) / 60 })
+    }
+    mk(1, 600, 3.6, 2.0, 2.4, 2.6, 15, 10)
+    for (let i = 0; i < 15; i++) mk(100 + i, i < 12 ? 500 : 150, 2.4, 2.6, 2.5, 2.5, i < 12 ? 4 : 1, i < 12 ? 4.5 : 1.3)
+    const v = h.intel.valueAboveReplacement()
+    const top = v.rows[0]
+    expect(top.id).toBe(1)
+    expect(top.parts.evOffence).toBeGreaterThan(0)
+    expect(top.parts.evDefence).toBeGreaterThan(0)
+    expect(top.parts.finishing).toBeGreaterThan(4)
+    expect(top.xwar).toBeCloseTo(top.xgar / 6)
+    expect(v.method).toMatch(/not the proprietary/)
+  })
+  it('reads head coaches and scratches, detects a coaching change and reports availability', async () => {
+    const h = harness()
+    h.db.prepare("INSERT INTO hk_teams (abbrev, name, source, retrieved_at) VALUES ('TOR', 'Toronto Maple Leafs', 'nhl', 'x'), ('MTL', 'Montréal Canadiens', 'nhl', 'x')").run()
+    P(h.db, 8470001, 'Aleksi Korhonen', 'C', '1999-05-04', { team: 'TOR' })
+    h.db.prepare("INSERT INTO hk_games (league, id, season, start, home, away, home_score, away_score, state, source, retrieved_at) VALUES ('NHL', '2026020001', 20262027, '2026-12-10T00:00:00Z', 'MTL', 'TOR', 2, 4, 'final', 'nhl', 'x')").run()
+    const c = new HockeyCoaching({ db: h.db, base: h.hk, intel: h.intel })
+    // An earlier game with a different Toronto coach, already stored.
+    h.db.prepare("INSERT INTO hk_staff (team, game_id, game_date, head_coach, source, retrieved_at) VALUES ('TOR', '2026010999', '2026-11-01', 'Old Coach', 'nhl game centre', 'x')").run()
+    expect(await c.syncStaff()).toMatch(/1 game/)
+    expect(c.staff('TOR')).toMatchObject({ headCoach: 'Craig Berube' })
+    expect(c.staff('TOR').scratches).toEqual([{ player_id: 8470001, name: 'Aleksi Korhonen' }])
+    expect(h.hk.findings(10).find((f) => f.kind === 'coaching')?.title).toMatch(/Craig Berube behind the bench \(previously Old Coach\)/)
+    expect(c.availability(8470001)).toMatchObject({ scratched: true, gameDate: '2026-12-10' })
   })
 })

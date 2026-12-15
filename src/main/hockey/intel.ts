@@ -603,6 +603,69 @@ export class HockeyIntel {
     }
   }
 
+  // ================================================================ value above replacement (JARVIS xGAR)
+  /**
+   * JARVIS xGAR: a transparent goals-above-replacement estimate built only from MoneyPuck data. Components:
+   * even-strength offence and defence (5v5 on-ice minus off-ice expected-goal rates, per 60, times his 5v5
+   * minutes), power-play offence (on-ice xGF per 60 at 5-on-4), finishing (goals − individual xG), and
+   * penalties (drawn − taken × 0.17 goals). Each component is measured against replacement level: the
+   * average rate of players outside the top 13 forwards / 7 defencemen per team by ice time. Goalies:
+   * goals saved above expected against replacement goalies (outside the top 2 per team). xWAR = xGAR ÷ 6.
+   * Not the proprietary GAR/WAR models (Evolving-Hockey, TopDownHockey): no regression adjustment for
+   * teammates or competition, so linemates' quality leaks into the on-ice parts.
+   */
+  valueAboveReplacement(o: { position?: 'F' | 'D' | 'G' } = {}) {
+    const season = this.mpSeason('moneypuck')
+    if (!season) return { season: null, rows: [] as XgarRow[], method: XGAR_METHOD }
+    const teams = new Map((this.db.prepare("SELECT team, data FROM hk_team_advanced WHERE season = ? AND situation = '5on5'").all(season) as Row[]).map((r) => [String(r.team), num(J<Record<string, number>>(r.data, {}).icetime)]))
+    const rows = this.db.prepare("SELECT a.player_id, a.data AS allx, e.data AS ev, pp.data AS ppx, p.full_name AS name, p.position, p.team, p.headshot FROM hk_advanced a JOIN hk_players p ON p.id = a.player_id LEFT JOIN hk_advanced e ON e.player_id = a.player_id AND e.season = a.season AND e.situation = '5on5' AND e.kind = 'moneypuck' LEFT JOIN hk_advanced pp ON pp.player_id = a.player_id AND pp.season = a.season AND pp.situation = '5on4' AND pp.kind = 'moneypuck' WHERE a.kind = 'moneypuck' AND a.situation = 'all' AND a.season = ? AND p.position != 'G'").all(season) as Row[]
+    const sk = rows.map((r) => {
+      const a = J<Record<string, number>>(r.allx, {})
+      const e = J<Record<string, number>>(r.ev, {})
+      const pp = J<Record<string, number>>(r.ppx, {})
+      const evMin = num(e.icetime) / 60
+      const teamMin = (teams.get(String(r.team)) ?? 0) / 60
+      const offMin = Math.max(1, teamMin - evMin)
+      const rate = (v: number, m: number) => (m > 0 ? (v / m) * 60 : 0)
+      return {
+        id: Number(r.player_id), name: String(r.name), team: String(r.team ?? ''), headshot: (r.headshot as string) ?? null, pos: (r.position === 'D' ? 'D' : 'F') as 'F' | 'D', minutes: num(a.icetime) / 60, evMin, ppMin: num(pp.icetime) / 60,
+        evOff: teamMin ? rate(num(e.OnIce_F_xGoals), evMin) - rate(num(e.OffIce_F_xGoals), offMin) : rate(num(e.OnIce_F_xGoals), evMin),
+        evDef: teamMin ? rate(num(e.OffIce_A_xGoals), offMin) - rate(num(e.OnIce_A_xGoals), evMin) : -rate(num(e.OnIce_A_xGoals), evMin),
+        pp: rate(num(pp.OnIce_F_xGoals), num(pp.icetime) / 60),
+        finishing: num(a.I_F_goals) - num(a.I_F_xGoals),
+        penalties: (num(a.penaltiesDrawn) - num(a.penalties)) * 0.17
+      }
+    })
+    const repl = (pos: 'F' | 'D') => {
+      const grp = sk.filter((x) => x.pos === pos).sort((a, b) => b.minutes - a.minutes)
+      const cut = (pos === 'F' ? 13 : 7) * Math.max(teams.size, 1)
+      const rest = grp.slice(cut).filter((x) => x.minutes >= 60)
+      const avg = (f: (x: (typeof sk)[number]) => number, m: (x: (typeof sk)[number]) => number) => {
+        const tm = rest.reduce((s, x) => s + m(x), 0)
+        return tm ? rest.reduce((s, x) => s + f(x) * m(x), 0) / tm : 0
+      }
+      return { evOff: avg((x) => x.evOff, (x) => x.evMin), evDef: avg((x) => x.evDef, (x) => x.evMin), pp: avg((x) => x.pp, (x) => x.ppMin), finishing60: avg((x) => (x.minutes ? (x.finishing / x.minutes) * 60 : 0), (x) => x.minutes), penalties60: avg((x) => (x.minutes ? (x.penalties / x.minutes) * 60 : 0), (x) => x.minutes), n: rest.length }
+    }
+    const R = { F: repl('F'), D: repl('D') }
+    const out: XgarRow[] = sk.filter((x) => x.minutes >= 100).map((x) => {
+      const r = R[x.pos]
+      const parts = { evOffence: ((x.evOff - r.evOff) * x.evMin) / 60, evDefence: ((x.evDef - r.evDef) * x.evMin) / 60, powerPlay: ((x.pp - r.pp) * x.ppMin) / 60, finishing: x.finishing - (r.finishing60 * x.minutes) / 60, penalties: x.penalties - (r.penalties60 * x.minutes) / 60 }
+      const gar = Object.values(parts).reduce((s, v) => s + v, 0)
+      return { id: x.id, name: x.name, team: x.team, headshot: x.headshot, position: x.pos, minutes: x.minutes, parts, xgar: gar, xwar: gar / 6 }
+    })
+    // Goalies: goals saved above expected versus replacement goalies.
+    const gl = this.goalies({ minGp: 1 }).rows
+    const gCut = 2 * Math.max(teams.size, 1)
+    const gRest = [...gl].sort((a, b) => b.minutes - a.minutes).slice(gCut)
+    const gRepl = gRest.reduce((s, g) => s + g.minutes, 0) ? gRest.reduce((s, g) => s + (g.gsax ?? 0), 0) / gRest.reduce((s, g) => s + g.minutes, 0) : 0
+    for (const g of gl.filter((x) => x.minutes >= 300)) {
+      const gar = (g.gsax ?? 0) - gRepl * g.minutes
+      out.push({ id: g.id, name: g.name, team: g.team, headshot: g.headshot, position: 'G', minutes: g.minutes, parts: { goaltending: gar }, xgar: gar, xwar: gar / 6 })
+    }
+    const list = out.filter((x) => !o.position || x.position === o.position).sort((a, b) => b.xgar - a.xgar)
+    return { season, rows: list, replacement: { F: R.F, D: R.D, goaliesGsaxPerMinute: gRepl }, method: XGAR_METHOD }
+  }
+
   // ================================================================ aging curve
   /** Average change in NHL points per game from one age to the next (delta method; 40+ games both seasons). */
   agingCurve() {
@@ -639,6 +702,18 @@ export class HockeyIntel {
   }
 }
 
+export interface XgarRow {
+  id: number
+  name: string
+  team: string
+  headshot: string | null
+  position: 'F' | 'D' | 'G'
+  minutes: number
+  parts: Record<string, number>
+  xgar: number
+  xwar: number
+}
+const XGAR_METHOD = 'JARVIS xGAR — a transparent estimate from MoneyPuck data, not the proprietary GAR/WAR models. Even-strength offence and defence: 5v5 on-ice minus off-ice expected-goal rates per 60, times his 5v5 minutes. Power play: on-ice expected goals per 60 at 5-on-4. Finishing: goals minus individual expected goals. Penalties: (drawn − taken) × 0.17 goals. Each part is measured against replacement level (players outside the top 13 forwards / 7 defencemen per team by ice time). Goalies: goals saved above expected against goalies outside the top two per team. xWAR = xGAR ÷ 6 (about six goals per win). No adjustment for teammates or opponents, so linemates’ quality leaks into the on-ice parts.'
 export type GoalieRow = ReturnType<typeof goalieMetrics> & { id: number; name: string; team: string; headshot: string | null; retrievedAt: string; workload: number | null }
 const GOALIE_METHOD =
   'MoneyPuck goalie data, all situations. Goals saved above expected (GSAx) = expected goals against − goals against (MoneyPuck’s shot model on unblocked attempts; it does not see screens or passes before the shot). High-danger save % = 1 − high-danger goals ÷ high-danger shots. Rebound control = rebounds allowed ÷ expected rebounds (below 1 is better). Workload = his share of his team’s goalie ice time.'

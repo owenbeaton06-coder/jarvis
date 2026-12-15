@@ -557,6 +557,25 @@ export const hockeyTools: Tool[] = [
     }
   }),
   defineTool({
+    name: 'hockey_value',
+    description: 'JARVIS xGAR / xWAR (value above replacement): a transparent goals-above-replacement estimate from MoneyPuck data — even-strength offence and defence (on-ice vs off-ice expected goals), power play, finishing, penalties, and goals saved above expected for goalies — for the league leaders or a named player, with each component. Not the proprietary GAR/WAR models.',
+    schema: z.object({ player: z.string().max(80).optional(), position: z.enum(['F', 'D', 'G']).optional() }),
+    risk: 'safe',
+    category: 'hockey',
+    describe: (i) => ({ title: 'Value above replacement', detail: i.player ?? i.position ?? '' }),
+    run: async (i, ctx) => {
+      const v = ctx.hockey!.intel.valueAboveReplacement({ position: i.position })
+      if (!v.rows.length) return 'No MoneyPuck data loaded yet.'
+      const line = (r: (typeof v.rows)[number], k: number) => `${k}. ${r.name} (${r.position}, ${r.team}): xGAR ${r.xgar.toFixed(1)}, xWAR ${r.xwar.toFixed(2)} — ${Object.entries(r.parts).map(([a, b]) => `${a} ${b >= 0 ? '+' : ''}${b.toFixed(1)}`).join(', ')}`
+      if (i.player) {
+        const p = resolve(ctx, i.player)
+        const k = p ? v.rows.findIndex((r) => r.id === p.id) : -1
+        return k < 0 ? `No value estimate for “${i.player}” (needs 100+ NHL minutes this season).` : [line(v.rows[k], k + 1) + ` of ${v.rows.length}`, v.method].join('\n')
+      }
+      return [...v.rows.slice(0, 15).map((r, k) => line(r, k + 1)), v.method].join('\n')
+    }
+  }),
+  defineTool({
     name: 'hockey_draft_history',
     description: 'NHL draft history and records: how often each pick slot produced 82- or 200-game NHL players (from real career totals), a draft class review (steals, early picks who did not establish themselves), and all-time NHL leaders (points, goals, assists, games, goalie wins, shutouts).',
     schema: z.object({ year: z.number().int().min(1963).max(2100).optional(), leaders: z.enum(['points', 'goals', 'assists', 'games', 'wins', 'shutouts']).optional() }),

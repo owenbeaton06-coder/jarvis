@@ -425,7 +425,7 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await expect(an).toContainText('CF ÷ (CF + CA)')
   await expect(an).toContainText('Aleksi Korhonen')
   await expect(an).not.toContainText('Erik Lindqvist') // under the minimum ice time
-  await expect(an).toContainText('Not computed: GAR/WAR')
+  await expect(an).toContainText('JARVIS xGAR')
 
   // Trade simulator: both sides, arguments and risks; unknown contracts are risks, not guesses.
   await hc.getByRole('button', { name: 'Trade Simulator' }).click()

@@ -49,6 +49,7 @@ export function ProfileHero({
               {x.status ?? '—'}
             </Pill>
             {x.draftEligibleNext && <Pill tone="warn">Draft-eligible {x.draftEligibleNext}</Pill>}
+            {v.availability?.scratched && <Pill tone="warn" testid="hockey-scratched">not in lineup {v.availability.gameDate} (official; reason not published)</Pill>}
           </div>
           <h2 className="mt-1 text-[28px] leading-tight text-ink" data-testid="hockey-player-name">
             {pl.full_name}

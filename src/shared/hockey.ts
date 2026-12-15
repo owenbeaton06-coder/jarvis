@@ -76,7 +76,7 @@ export const METRICS: MetricDef[] = [
   { id: 'shPct', label: 'Shooting %', formula: 'goals ÷ shots on goal' },
   { id: 'ppPct', label: 'Power-play %', formula: 'power-play goals ÷ power-play opportunities (NHL official)' },
   { id: 'pkPct', label: 'Penalty-kill %', formula: '1 − power-play goals against ÷ times shorthanded (NHL official)' },
-  { id: 'gar', label: 'Goals/Wins Above Replacement', formula: 'Not computed: GAR/WAR models (e.g. Evolving-Hockey) are proprietary and need a subscription', note: 'Unavailable — never estimated by JARVIS.' }
+  { id: 'gar', label: 'Goals/Wins Above Replacement', formula: 'JARVIS xGAR: even-strength on-ice minus off-ice expected-goal rates, power-play xG, finishing, penalties and (goalies) GSAx, each against replacement level; xWAR = xGAR ÷ 6', note: 'A transparent approximation from MoneyPuck data — not the proprietary Evolving-Hockey/TopDownHockey models; no teammate or competition adjustment.' }
 ]
 
 export interface OnIce {

@@ -351,11 +351,12 @@ export function ShotMapPanel({ id, against = false }: { id: number; against?: bo
 
 // ---------------------------------------------------------------- analytics lab panels
 export function AnalyticsLab({ openPlayer }: { openPlayer: (id: number) => void }) {
-  const [tab, setTab] = useState<'regression' | 'translation' | 'aging'>('regression')
+  const [tab, setTab] = useState<'xgar' | 'regression' | 'translation' | 'aging'>('xgar')
   return (
     <div className="space-y-3" data-testid="hockey-lab">
       <Tabs
         tabs={[
+          { id: 'xgar', label: 'Value above replacement' },
           { id: 'regression', label: 'Regression flags' },
           { id: 'translation', label: 'League translation' },
           { id: 'aging', label: 'Aging curve' }
@@ -363,6 +364,7 @@ export function AnalyticsLab({ openPlayer }: { openPlayer: (id: number) => void 
         value={tab}
         onChange={setTab}
       />
+      {tab === 'xgar' && <Xgar openPlayer={openPlayer} />}
       {tab === 'regression' && <Regression openPlayer={openPlayer} />}
       {tab === 'translation' && <TranslationTable />}
       {tab === 'aging' && <Aging />}
@@ -692,7 +694,94 @@ export function TeamLines({ team }: { team: string }) {
           </table>
         </div>
       ) : null}
-      <p className="mt-1.5 text-[10.5px] text-faint">{l.data.note} Coaching staffs are not published by any connected source.</p>
+      <p className="mt-1.5 text-[10.5px] text-faint">{l.data.note}</p>
+    </Panel>
+  )
+}
+
+function Xgar({ openPlayer }: { openPlayer: (id: number) => void }) {
+  const [pos, setPos] = useState<'' | 'F' | 'D' | 'G'>('')
+  const x = useHk('hockey.xgar', [pos || undefined], [pos])
+  if (!x.data) return null
+  const rows = (x.data.rows as R[]).slice(0, 60)
+  const label: Record<string, string> = { evOffence: 'EV off.', evDefence: 'EV def.', powerPlay: 'PP', finishing: 'Finish', penalties: 'Pen.', goaltending: 'Goalie' }
+  return (
+    <Panel title="JARVIS xGAR / xWAR" right={<>{(['', 'F', 'D', 'G'] as const).map((p) => <button key={p} onClick={() => setPos(p)} aria-pressed={pos === p} className={`rounded-sm border px-1.5 ${pos === p ? 'border-[#8fd3ff]/50 text-[#bfe6ff]' : 'border-white/10'}`}>{p || 'All'}</button>)}</>} testid="hockey-xgar">
+      {rows.length ? (
+        <table className="w-full text-[11.5px]">
+          <thead className="text-[10px] tracking-wider text-faint uppercase">
+            <tr>
+              <Th>#</Th>
+              <Th>Player</Th>
+              <Th right>Min</Th>
+              <Th>Components (goals)</Th>
+              <Th right>xGAR</Th>
+              <Th right>xWAR</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.id} className="border-t border-white/5 hover:bg-white/[0.03]">
+                <Td className="text-faint">{i + 1}</Td>
+                <Td>
+                  <button className="hover:text-accent" onClick={() => openPlayer(r.id)}>
+                    {r.name}
+                  </button>{' '}
+                  <span className="text-faint">
+                    {r.position} {r.team}
+                  </span>
+                </Td>
+                <Td right>{Math.round(r.minutes)}</Td>
+                <Td className="text-[10.5px] text-muted">
+                  {Object.entries(r.parts as Record<string, number>)
+                    .map(([k, v]) => `${label[k] ?? k} ${v >= 0 ? '+' : ''}${v.toFixed(1)}`)
+                    .join(' · ')}
+                </Td>
+                <Td right className={r.xgar >= 0 ? 'text-[#4dffb8]' : 'text-amber'}>
+                  {f2(r.xgar, 1)}
+                </Td>
+                <Td right className="text-ink">
+                  {f2(r.xwar, 2)}
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <Empty>Needs MoneyPuck data (loads daily).</Empty>
+      )}
+      <p className="mt-1.5 text-[10.5px] text-faint">{x.data.method}</p>
+    </Panel>
+  )
+}
+
+/** Head coach, coaching history and the latest scratches for an NHL team. */
+export function TeamStaff({ team, openPlayer }: { team: string; openPlayer: (id: number) => void }) {
+  const s = useHk('hockey.staff', [team], [team])
+  if (!s.data) return null
+  return (
+    <Panel title="Coaching and lineup" right="NHL game centre" testid="hockey-team-staff">
+      {s.data.headCoach ? (
+        <div className="text-[12px]">
+          Head coach: <span className="text-ink">{s.data.headCoach}</span> <span className="text-faint">(seen since {s.data.since})</span>
+          {(s.data.history as R[]).length > 1 && <div className="text-[11px] text-muted">Earlier: {(s.data.history as R[]).slice(1).map((h) => `${h.head_coach} (to ${h.last})`).join(', ')}</div>}
+        </div>
+      ) : (
+        <p className="text-[12px] text-faint">No game read yet.</p>
+      )}
+      {s.data.scratchDate && (
+        <div className="mt-1 text-[11.5px] text-muted">
+          Scratched on {s.data.scratchDate}:{' '}
+          {(s.data.scratches as R[]).length
+            ? (s.data.scratches as R[]).map((x) => (
+                <button key={x.player_id} className="mr-2 hover:text-accent" onClick={() => openPlayer(x.player_id)}>
+                  {x.name}
+                </button>
+              ))
+            : 'none'}
+        </div>
+      )}
+      <p className="mt-1.5 text-[10.5px] text-faint">{s.data.note}</p>
     </Panel>
   )
 }

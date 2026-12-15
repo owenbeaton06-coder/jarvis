@@ -68,6 +68,8 @@ export class HockeyCoaching {
         "SELECT p.full_name AS name, s.gp, s.g, s.pts FROM hk_player_seasons s JOIN hk_players p ON p.id = s.player_id WHERE s.team = ? AND s.league = 'NHL' AND s.seq = -1 AND s.season = ? ORDER BY s.pts DESC LIMIT 5"
       )
       .all(opp, this.d.base.season()) as Row[]
+    const st = this.staff(opp)
+    if (st.headCoach) add(`${opp} head coach: ${st.headCoach}.${st.scratchDate ? ` Scratched on ${st.scratchDate}: ${(st.scratches as Row[]).map((x) => x.name).join(', ') || 'none'}.` : ''}`, 'NHL game centre')
     if (scorers.length) add(`${opp} top scorers: ${scorers.map((s) => `${s.name} ${s.pts} P (${s.g} G) in ${s.gp} GP`).join('; ')}.`, 'NHL')
     // Edges: measures where the two teams' league ranks differ by 8 or more.
     const edges = cmp.rows
@@ -186,6 +188,56 @@ export class HockeyCoaching {
       note: 'From the NHL’s official boxscore and play-by-play. Shots by period count shots on goal including goals.'
     }
   }
+  // ---------------------------------------------------------------- staff and lineup availability
+  /** Head coaches and scratches from each team's latest finished NHL game; coaching changes are recorded. */
+  async syncStaff(): Promise<string> {
+    const teams = (this.db.prepare('SELECT abbrev FROM hk_teams').all() as { abbrev: string }[]).map((r) => r.abbrev)
+    const games = new Map<string, Row>()
+    for (const t of teams) {
+      const g = this.db.prepare("SELECT id, start, home, away FROM hk_games WHERE league = 'NHL' AND state = 'final' AND (home = ? OR away = ?) ORDER BY start DESC LIMIT 1").get(t, t) as Row | undefined
+      if (g) games.set(String(g.id), g)
+    }
+    const staff = this.db.prepare("INSERT OR IGNORE INTO hk_staff (team, game_id, game_date, head_coach, source, retrieved_at) VALUES (?, ?, ?, ?, 'nhl game centre', ?)")
+    const scr = this.db.prepare("INSERT OR IGNORE INTO hk_scratches (game_id, team, game_date, player_id, name, source) VALUES (?, ?, ?, ?, ?, 'nhl game centre')")
+    let n = 0
+    for (const g of games.values()) {
+      if (this.db.prepare('SELECT 1 FROM hk_staff WHERE game_id = ? LIMIT 1').get(g.id)) continue
+      try {
+        const r = await this.d.base.nhl.rightRail(String(g.id), true)
+        const date = String(g.start).slice(0, 10)
+        for (const [team, side] of [[String(g.home), r.home], [String(g.away), r.away]] as const) {
+          if (side.coach) {
+            const prev = this.db.prepare('SELECT head_coach FROM hk_staff WHERE team = ? ORDER BY game_date DESC LIMIT 1').get(team) as { head_coach: string } | undefined
+            staff.run(team, String(g.id), date, side.coach, r.retrievedAt)
+            if (prev && prev.head_coach !== side.coach) this.d.base.finding('coaching', `${team}: ${side.coach} behind the bench (previously ${prev.head_coach})`, `Head coach listed by the NHL game centre for the ${date} game. Detected from official game data.`, { team, importance: 3, dedupe: `coach:${team}:${side.coach}` })
+          }
+          for (const x of side.scratches) scr.run(String(g.id), team, date, x.id, x.name)
+        }
+        n++
+      } catch {
+        /* one game missing does not stop the rest */
+      }
+    }
+    return `staff and lineups (${n} game(s) read)`
+  }
+  /** A team's head coach (with how long JARVIS has seen him there), past coaches and the latest scratches. */
+  staff(team: string) {
+    const rows = this.db.prepare('SELECT head_coach, min(game_date) AS since, max(game_date) AS last, count(*) AS games FROM hk_staff WHERE team = ? GROUP BY head_coach ORDER BY last DESC').all(team) as Row[]
+    const latest = this.db.prepare('SELECT game_id, game_date FROM hk_scratches WHERE team = ? ORDER BY game_date DESC LIMIT 1').get(team) as Row | undefined
+    const scratches = latest ? (this.db.prepare('SELECT player_id, name FROM hk_scratches WHERE team = ? AND game_id = ?').all(team, latest.game_id) as Row[]) : []
+    return { headCoach: rows[0] ? String(rows[0].head_coach) : null, since: rows[0]?.since ?? null, history: rows, scratches, scratchDate: latest?.game_date ?? null, note: 'Head coach and scratches as listed by the NHL game centre for the team’s games JARVIS has read (history starts when JARVIS began reading). Assistant coaches are not published there; scratch reasons are not given.' }
+  }
+  /** Whether a player sat out his team's latest game (official scratch list) plus outlets' injury reporting. */
+  availability(playerId: number) {
+    const p = this.db.prepare('SELECT team FROM hk_players WHERE id = ?').get(playerId) as { team: string | null } | undefined
+    if (!p?.team) return null
+    const g = this.db.prepare('SELECT game_id, game_date FROM hk_staff WHERE team = ? ORDER BY game_date DESC LIMIT 1').get(p.team) as Row | undefined
+    if (!g) return null
+    const s = this.db.prepare('SELECT 1 FROM hk_scratches WHERE game_id = ? AND player_id = ?').get(g.game_id, playerId)
+    const recent = (this.db.prepare('SELECT count(*) AS n FROM hk_scratches WHERE player_id = ? AND game_date >= ?').get(playerId, new Date(Date.parse(String(g.game_date)) - 30 * 86400_000).toISOString().slice(0, 10)) as { n: number }).n
+    return { team: p.team, gameDate: String(g.game_date), scratched: !!s, scratchesLast30: recent, source: 'NHL game centre (official lineup; reason not published)' }
+  }
+
   /** Recent finished NHL games to analyse. */
   recentGames(limit = 30) {
     return this.db.prepare("SELECT id, start, home, away, home_score, away_score, ending FROM hk_games WHERE league = 'NHL' AND state = 'final' ORDER BY start DESC LIMIT ?").all(limit) as Row[]

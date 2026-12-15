@@ -46,9 +46,9 @@ describe('hockey — analytics formulas', () => {
     expect(eraAdjust(100, 4.0)).toBeCloseTo(75) // high-scoring era deflated
     expect(eraAdjust(60, 2.5)).toBeCloseTo(72)
   })
-  it('documents every metric, and marks GAR/WAR unavailable rather than estimating it', () => {
+  it('documents every metric, and labels GAR/WAR as JARVIS’s own approximation, not the proprietary models', () => {
     for (const id of ['cfPct', 'ffPct', 'xgfPct', 'pdo', 'p60', 'hdcfPct', 'ixG', 'ppPct', 'pkPct']) expect(METRICS.find((m) => m.id === id)?.formula, id).toBeTruthy()
-    expect(METRICS.find((m) => m.id === 'gar')?.note).toMatch(/Unavailable/)
+    expect(METRICS.find((m) => m.id === 'gar')?.note).toMatch(/not the proprietary/)
   })
 })
 

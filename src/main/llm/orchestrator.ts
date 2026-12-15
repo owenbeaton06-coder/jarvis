@@ -9,6 +9,8 @@ import { ProviderError, textOf, type Block, type LLMProvider, type NeutralMessag
 import { jarvisSystemPrompt, turnContext } from './prompts/jarvis'
 import { describeRequest, validateMessages, validateTools } from './validate'
 import { LOAD_TOOLS, TOOL_GROUPS, asGroup, loadToolsSpec, routeGroups, type ToolGroup } from './toolRouter'
+import { BRANCHES, BRANCH_IDS } from '@shared/branches'
+import { systemOf } from '@shared/systems'
 import { summarize } from '../memory/summarizer'
 import { extractMemories } from '../memory/extractor'
 import { MemoryService } from '../memory/service'
@@ -252,7 +254,9 @@ export class Orchestrator {
     }
     let tools = toolset()
     // Diagnostics: the route, every tool call and its outcome (names and statuses only, never content).
-    this.d.log?.(`turn c${conversationId}: groups=${[...groups].join(',')} tools=${tools.length} provider=${settings.provider}`)
+    // BRAIN's routing, recorded per turn: tool groups → the branches that own them → the ten systems.
+    const systems = [...new Set(['brain', ...BRANCH_IDS.filter((b) => BRANCHES[b].groups.some((g) => groups.has(g as ToolGroup))).map(systemOf)])]
+    this.d.log?.(`turn c${conversationId}: systems=${systems.join(',')} groups=${[...groups].join(',')} tools=${tools.length} provider=${settings.provider}`)
     const view: ChatMessageView = { id: messageId, role: 'assistant', text: '', tools: [], citations: [], createdAt: new Date().toISOString() }
     speech?.begin()
     let firstToken = true

@@ -22,6 +22,7 @@ const StrategicIntelligence = lazy(() => import('../strategy/StrategicIntelligen
 const VideoLibrary = lazy(() => import('../video/VideoLibrary').then((m) => ({ default: m.VideoLibrary })))
 const KnowledgeUniverse = lazy(() => import('../knowledge/KnowledgeUniverse').then((m) => ({ default: m.KnowledgeUniverse })))
 const AgentWorkforce = lazy(() => import('../workforce/AgentWorkforce').then((m) => ({ default: m.AgentWorkforce })))
+const SystemHub = lazy(() => import('../systems/Systems').then((m) => ({ default: m.SystemHub })))
 const SonicIntelligence = lazy(() => import('../sonic/SonicIntelligence').then((m) => ({ default: m.SonicIntelligence })))
 const HockeyCentre = lazy(() => import('../hockey/HockeyCentre').then((m) => ({ default: m.HockeyCentre })))
 const EvolutionCentre = lazy(() => import('../sii/EvolutionCentre').then((m) => ({ default: m.EvolutionCentre })))
@@ -39,7 +40,7 @@ const VIEWS = {
   science: { title: 'Scientific Intelligence', icon: <Telescope size={14} /> },
   engineering: { title: 'Software Engineering Intelligence', icon: <Code2 size={14} /> },
   strategy: { title: 'Strategic Intelligence', icon: <Compass size={14} /> },
-  tools: { title: 'Tools', icon: <Wrench size={14} /> },
+  tools: { title: 'Creative Studio', icon: <Wrench size={14} /> },
   web: { title: 'Web Intelligence', icon: <Globe size={14} /> },
   looks: { title: 'Looksmaxxing Intelligence', icon: <Sparkles size={14} /> },
   evolution: { title: 'Self-Improvement Intelligence', icon: <Dna size={14} /> },
@@ -47,10 +48,11 @@ const VIEWS = {
   knowledge: { title: 'NEXUS Knowledge Universe', icon: <Network size={14} /> },
   workforce: { title: 'Agent Workforce', icon: <Users size={14} /> },
   hockey: { title: 'Hockey Intelligence', icon: <Trophy size={14} /> },
-  sonic: { title: 'Sonic Intelligence', icon: <AudioWaveform size={14} /> }
+  sonic: { title: 'Sonic Intelligence', icon: <AudioWaveform size={14} /> },
+  hub: { title: 'Systems', icon: <Network size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -94,6 +96,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Agent Workforce…</div>}>
             <AgentWorkforce />
+          </Suspense>
+        </div>
+      ) : view === 'hub' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading…</div>}>
+            <SystemHub />
           </Suspense>
         </div>
       ) : view === 'sonic' ? (

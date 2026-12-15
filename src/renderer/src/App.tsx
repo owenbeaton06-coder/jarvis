@@ -12,7 +12,7 @@ import { BriefingPanel } from './panels/BriefingPanel'
 import { MailPanel } from './panels/MailPanel'
 import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
-import { BranchGrid } from './branches/Branches'
+import { SystemNav } from './systems/Systems'
 import { BRANCH_IDS, type BranchId } from '@shared/branches'
 import { FinanceOverlay, openFinance } from './finance/FinanceCard'
 import { openSystem } from './home/HomeTiles'
@@ -183,7 +183,7 @@ export function App() {
       <>
         <aside className="flex min-h-0 flex-col gap-3">
           <ClockWeather />
-          <BranchGrid className="min-h-0 flex-1" />
+          <SystemNav className="min-h-0 flex-1" />
         </aside>
         <section className="flex min-h-0 flex-col gap-3">
           {!deckExpanded && <CenterStage holo />}
@@ -258,8 +258,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || tickrWide} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && !tickrWide && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || tickrWide} /> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && centerView !== 'hub' && !tickrWide && (
             <aside className="min-h-0">
               <Comms />
             </aside>

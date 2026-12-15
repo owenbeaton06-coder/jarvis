@@ -153,7 +153,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
   },
   studio: {
     id: 'studio',
-    name: 'Tools',
+    name: 'Creative Studio',
     description: 'JARVIS’s creation environment: the 3D Design Studio (rooms, homes, buildings and gardens as editable 3D scenes) and the Video Creation Studio (concept, script and storyboard with the Creative Director, AI footage from your providers, a multitrack editor and native rendering), and Looksmaxxing Intelligence (personal presentation and care: camera analysis, hairstyles, skincare, grooming routines and wardrobe — never scoring appearance).',
     responsibilities: ['3D design from descriptions, templates and floor plans', 'Interactive 3D editing, walkthroughs and exports', 'Design assistant and estimates', 'Creative direction', 'Scriptwriting', 'Storyboards and continuity', 'AI video, image and audio generation', 'Multitrack editing', 'Rendering and export', 'Production approvals', 'Personal care: camera analysis, hairstyles, skincare, grooming, wardrobe'],
     groups: ['studio', 'design', 'looks'],

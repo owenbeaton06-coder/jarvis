@@ -22,6 +22,9 @@ import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
 import createSonicWorker from './sonic/sonic.worker?nodeWorker'
+import { summarizeSystems } from '@shared/systems'
+import { planRequest } from './brain/coordinator'
+import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -3392,6 +3395,8 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
+      'systems.list': async () => summarizeSystems(await this.branches.list()),
+      'brain.plan': (text) => planRequest(z.string().min(1).max(4000).parse(text), this.settings.mode, (t, m) => routeGroups(t, m), this.registry.info()),
       'jobs.approve': (id) => {
         // Approving a parked job grants the one high-risk action it is waiting on (used once).
         this.autonomy.grantForJob(id)

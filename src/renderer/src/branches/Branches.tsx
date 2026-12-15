@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AudioLines, AudioWaveform, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Code2, Compass, Dna, Trophy, Users } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS } from '@shared/branches'
+import { SYSTEMS } from '@shared/systems'
 import type { PermissionMode } from '@shared/types'
 import { Panel } from '../components/Panel'
 import { call, errText } from '../lib/rpc'
@@ -148,16 +149,24 @@ export function BranchesWorkspace() {
   }, [id, tick, list])
   return (
     <>
-      <WsHeader title="Branches" sub="JARVIS’s intelligence systems. The Brain plans each request, chooses branches and tools, enforces permissions and combines the results. States come from live checks of the services behind each branch." />
+      <WsHeader title="System health" sub="The ten systems and the branches inside them. BRAIN plans each request, chooses systems, branches and tools, enforces permissions and combines the results. States come from live checks of the services behind each branch." />
       <div className="flex min-h-0 flex-1">
         <nav className="w-52 shrink-0 overflow-y-auto border-r border-white/5 p-2 scroll-thin">
-          {(list ?? BRANCH_IDS.map((x) => ({ id: x, name: x, state: 'idle' as BranchState }))).map((b) => (
-            <button key={b.id} onClick={() => useStore.setState({ workspaceBranch: b.id })} className={`mb-0.5 flex w-full flex-col gap-0.5 rounded-sm px-2.5 py-1.5 text-left ${id === b.id ? 'bg-accent-soft' : 'hover:bg-white/5'}`}>
-              <span className={`flex items-center gap-2 text-[13px] ${id === b.id ? 'text-accent' : 'text-ink/85'}`}>
-                {BRANCH_ICON[b.id](13)} {b.name}
-              </span>
-              <StateBadge state={b.state} />
-            </button>
+          {SYSTEMS.map((sys) => (
+            <div key={sys.id} className="mb-1.5">
+              <div className="px-2.5 pt-1 pb-0.5 font-display text-[9px] tracking-[0.2em] text-faint uppercase">{sys.name}</div>
+              {sys.branches.map((bid) => {
+                const b = list?.find((x) => x.id === bid) ?? { id: bid, name: bid, state: 'idle' as BranchState }
+                return (
+                  <button key={b.id} onClick={() => useStore.setState({ workspaceBranch: b.id })} className={`mb-0.5 flex w-full flex-col gap-0.5 rounded-sm px-2.5 py-1.5 text-left ${id === b.id ? 'bg-accent-soft' : 'hover:bg-white/5'}`}>
+                    <span className={`flex items-center gap-2 text-[13px] ${id === b.id ? 'text-accent' : 'text-ink/85'}`}>
+                      {BRANCH_ICON[b.id](13)} {b.name}
+                    </span>
+                    <StateBadge state={b.state} />
+                  </button>
+                )
+              })}
+            </div>
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">

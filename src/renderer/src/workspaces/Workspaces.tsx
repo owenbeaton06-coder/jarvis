@@ -18,7 +18,7 @@ import { isWeb } from '../settings/Account'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'intelligence', label: 'Intelligence', icon: <BrainCircuit size={15} /> },
-  { id: 'branches', label: 'Branches', icon: <GitBranch size={15} /> },
+  { id: 'branches', label: 'System health', icon: <GitBranch size={15} /> },
   { id: 'finance', label: 'Finance', icon: <Wallet size={15} /> },
   { id: 'archive', label: 'Archive Centre', icon: <Images size={15} /> },
   { id: 'studio', label: 'Video Creation', icon: <Clapperboard size={15} /> },

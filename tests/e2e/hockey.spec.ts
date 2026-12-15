@@ -311,7 +311,10 @@ const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (
 test('Hockey Intelligence: research cycle, dashboard, standings, teams, players, prospects, draft, analytics, trade, tactics, development and research activity', async () => {
   test.setTimeout(120_000)
   // Opened from the Branches section like every other branch.
-  await page.getByRole('button', { name: /^Hockey Intelligence/ }).first().click()
+  // Opened from INTELLIGENCE in the Systems navigation.
+  const mods = page.getByTestId('system-modules-intelligence')
+  if (!(await mods.isVisible())) await page.getByTestId('system-toggle-intelligence').click()
+  await page.getByTestId('system-modules-intelligence').getByRole('button', { name: /^Hockey Intelligence/ }).click()
   const hc = page.getByTestId('hockey-centre')
   await expect(hc).toBeVisible()
   await expect(page.getByTestId('hockey-dashboard')).toBeVisible()
@@ -479,11 +482,10 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
 test('Hockey Intelligence 2.0: league centre with logos, global dashboard, directory, profile 2.0, watchlists, AI scouting, predictions, video and historical search', async () => {
   test.setTimeout(180_000)
   const hc = page.getByTestId('hockey-centre')
-  if (!(await hc.isVisible()))
-    await page
-      .getByRole('button', { name: /^Hockey Intelligence/ })
-      .first()
-      .click()
+  if (!(await hc.isVisible())) {
+    if (!(await page.getByTestId('system-modules-intelligence').isVisible())) await page.getByTestId('system-toggle-intelligence').click()
+    await page.getByTestId('system-modules-intelligence').getByRole('button', { name: /^Hockey Intelligence/ }).click()
+  }
   // A research cycle now also covers Liiga, the NHL schedule and league identity (Wikidata).
   await call('hockey.cycle')
   expect(hits.some((u) => u === '/liiga/standings/')).toBe(true)
@@ -644,7 +646,10 @@ test('Hockey Intelligence 2.0: league centre with logos, global dashboard, direc
 test('Hockey Intelligence 3.0: goaltending, style and comparisons, analytics lab, news and briefing, coaching, front office, discovery, debate, world map, university and data quality', async () => {
   test.setTimeout(180_000)
   const hc = page.getByTestId('hockey-centre')
-  if (!(await hc.isVisible())) await page.getByRole('button', { name: /^Hockey Intelligence/ }).first().click()
+  if (!(await hc.isVisible())) {
+    if (!(await page.getByTestId('system-modules-intelligence').isVisible())) await page.getByTestId('system-toggle-intelligence').click()
+    await page.getByTestId('system-modules-intelligence').getByRole('button', { name: /^Hockey Intelligence/ }).click()
+  }
   await call('hockey.cycle')
   expect(hits).toContain('/mp/2026/regular/goalies.csv')
   expect(hits).toContain('/rss')

@@ -166,6 +166,11 @@ const GRETZKY = {
     { season: 19811982, leagueAbbrev: 'WC', teamName: { default: 'Canada' }, gameTypeId: 2, sequence: 5, gamesPlayed: 10, goals: 6, assists: 8, points: 14 }
   ]
 }
+const GOALIES_CSV = ['playerId,season,name,team,position,situation,games_played,icetime,xGoals,goals,unblocked_shot_attempts,ongoal,xRebounds,rebounds,lowDangerShots,mediumDangerShots,highDangerShots,lowDangerGoals,mediumDangerGoals,highDangerGoals', '8470100,2026,Finn Halvorsen,TOR,G,all,22,79200,58,48,700,600,40,34,300,200,100,10,18,20'].join('\n')
+const LINES_CSV = ['lineId,season,name,team,position,situation,games_played,icetime,xGoalsPercentage,corsiPercentage,xGoalsFor,xGoalsAgainst,goalsFor,goalsAgainst', '847000184700028470009,2026,Korhonen-MacLeod-Other,TOR,line,5on5,20,18000,0.58,0.55,9,6.5,8,5', '84700028470010,2026,MacLeod-Partner,TOR,pairing,5on5,20,21000,0.52,0.51,8,7.4,6,6'].join('\n')
+const RSS = `<?xml version="1.0"?><rss version="2.0"><channel><title>Hockey</title><item><title>Maple Leafs reportedly interested in trading for Dmitri Volkov</title><link>https://example.org/news/1</link><pubDate>${new Date(Date.now() - 3600_000).toUTCString()}</pubDate><description>Sources say talks continue.</description></item><item><title>Aleksi Korhonen day-to-day with lower-body injury</title><link>https://example.org/news/2</link><pubDate>${new Date(Date.now() - 7200_000).toUTCString()}</pubDate><description>The Maple Leafs centre left Saturday's game.</description></item></channel></rss>`
+const PBP = { season: 20262027, homeTeam: { id: 10, abbrev: 'TOR' }, awayTeam: { id: 8, abbrev: 'MTL' }, plays: [{ eventId: 1, typeDescKey: 'goal', homeTeamDefendingSide: 'left', periodDescriptor: { number: 1 }, timeInPeriod: '04:12', situationCode: '1551', details: { xCoord: 80, yCoord: 4, eventOwnerTeamId: 10, scoringPlayerId: 8470001, goalieInNetId: 8470200, shotType: 'wrist' } }, { eventId: 2, typeDescKey: 'shot-on-goal', homeTeamDefendingSide: 'left', periodDescriptor: { number: 2 }, situationCode: '1551', details: { xCoord: 60, yCoord: -15, eventOwnerTeamId: 10, shootingPlayerId: 8470001, goalieInNetId: 8470200, shotType: 'slap' } }, { eventId: 3, typeDescKey: 'shot-on-goal', homeTeamDefendingSide: 'left', periodDescriptor: { number: 2 }, situationCode: '1551', details: { xCoord: -75, yCoord: 10, eventOwnerTeamId: 8, shootingPlayerId: 8470003, goalieInNetId: 8470100, shotType: 'snap' } }] }
+const BOX = { gameState: 'OFF', gameDate: '2026-12-12', homeTeam: { id: 10, abbrev: 'TOR', score: 3, sog: 30 }, awayTeam: { id: 8, abbrev: 'MTL', score: 2, sog: 25 }, gameOutcome: { lastPeriodType: 'OT' }, playerByGameStats: { homeTeam: { forwards: [{ playerId: 8470001, name: { default: 'A. Korhonen' }, goals: 1, assists: 1, points: 2, sog: 5, toi: '20:01', plusMinus: 1 }], defense: [], goalies: [{ playerId: 8470100, name: { default: 'F. Halvorsen' }, saveShotsAgainst: '23/25', savePctg: 0.92, toi: '63:10' }] }, awayTeam: { forwards: [], defense: [], goalies: [] } } }
 /** The stand-in AI provider: the scouts and the lead answer with JSON, as a model would. */
 function model(body: { messages: { role: string; content: string }[]; stream?: boolean }, res: import('node:http').ServerResponse) {
   const system = String(body.messages[0]?.content ?? '')
@@ -233,6 +238,14 @@ test.beforeAll(async () => {
       if (url === '/v1/schedule/now') return js(schedule())
       if (url.startsWith('/v1/schedule/')) return js({ gameWeek: [] })
       if (url === '/v1/player/8447400/landing') return js(GRETZKY)
+      if (url === '/rss') return void res.writeHead(200, { 'content-type': 'application/rss+xml' }).end(RSS)
+      if (url === '/mp/2026/regular/goalies.csv') return void res.writeHead(200, { 'content-type': 'text/csv' }).end(GOALIES_CSV)
+      if (url === '/mp/2026/regular/lines.csv') return void res.writeHead(200, { 'content-type': 'text/csv' }).end(LINES_CSV)
+      if (/^\/v1\/club-schedule-season\/[A-Z]{3}\/now$/.test(url)) return js({ games: [{ id: 2026020500, gameDate: day(-18).slice(0, 10), gameState: 'OFF', gameType: 2, homeTeam: { abbrev: 'TOR', score: 3 }, awayTeam: { abbrev: 'MTL', score: 2 } }] })
+      if (url === '/v1/gamecenter/2026020500/play-by-play') return js(PBP)
+      if (url === '/v1/gamecenter/2026020500/boxscore') return js(BOX)
+      if (url.startsWith('/stats/skater/bios') || url.startsWith('/stats/goalie/bios')) return js({ data: [] })
+      if ((url.startsWith('/stats/skater/summary') || url.startsWith('/stats/goalie/summary')) && full.includes('isAggregate')) return js({ data: url.includes('goalie') ? [] : [{ playerId: 8447400, skaterFullName: 'Wayne Gretzky', positionCode: 'C', points: 2857, goals: 894, assists: 1963, gamesPlayed: 1487 }] })
       if (url.startsWith('/search/')) return js([{ playerId: '8447400', name: 'Wayne Gretzky', positionCode: 'C', active: false, lastTeamAbbrev: 'NYR', lastSeasonId: '19981999', birthCountry: 'CAN' }])
       if (url === '/wd/w/api.php') {
         const q = new URL(req.url ?? '', 'http://x').searchParams.get('search') ?? ''
@@ -274,7 +287,8 @@ test.beforeAll(async () => {
       JARVIS_NHL_SEARCH_URL: `${base}/search`,
       JARVIS_WIKIDATA_URL: `${base}/wd`,
       JARVIS_ASSET_TEST_HOST: base.replace('http://', ''),
-      JARVIS_TEST_PICK_VIDEO: clip
+      JARVIS_TEST_PICK_VIDEO: clip,
+      JARVIS_HOCKEY_FEEDS: `${base}/rss`
     }
   })
   for (let i = 0; i < 120 && !page; i++) {
@@ -400,7 +414,7 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   await expect(dr).toContainText('Aleksi Korhonen')
 
   // Analytics leaders with formulas.
-  await hc.getByRole('button', { name: 'Analytics', exact: true }).click()
+  await hc.getByRole('button', { name: 'Analytics Lab', exact: true }).click()
   const an = page.getByTestId('hockey-analytics')
   const tc = page.getByTestId('hockey-team-compare')
   await tc.getByLabel('First team').selectOption('TOR')
@@ -450,7 +464,7 @@ test('Hockey Intelligence: research cycle, dashboard, standings, teams, players,
   expect(me.profile.team).toBe('Kingston Jr. Gaels')
 
   // Research activity: sources with their terms and status.
-  await hc.getByRole('button', { name: 'Research Activity' }).click()
+  await hc.getByRole('button', { name: 'Research & Data Quality' }).click()
   const rs = page.getByTestId('hockey-research')
   await expect(rs).toContainText('MoneyPuck')
   await expect(rs).toContainText('Elite Prospects')
@@ -624,5 +638,83 @@ test('Hockey Intelligence 2.0: league centre with logos, global dashboard, direc
   await page.getByTestId('hockey-profile-tabs').getByRole('tab', { name: 'Career & timeline' }).click()
   await expect(page.getByTestId('hockey-awards')).toContainText('Hart Memorial Trophy')
   await expect(page.getByTestId('hockey-international')).toContainText('IIHF World Championship')
+  expect(errors).toEqual([])
+})
+
+test('Hockey Intelligence 3.0: goaltending, style and comparisons, analytics lab, news and briefing, coaching, front office, discovery, debate, world map, university and data quality', async () => {
+  test.setTimeout(180_000)
+  const hc = page.getByTestId('hockey-centre')
+  if (!(await hc.isVisible())) await page.getByRole('button', { name: /^Hockey Intelligence/ }).first().click()
+  await call('hockey.cycle')
+  expect(hits).toContain('/mp/2026/regular/goalies.csv')
+  expect(hits).toContain('/rss')
+  // Goaltending: goals saved above expected from MoneyPuck.
+  await hc.getByRole('button', { name: 'Goaltending', exact: true }).click()
+  const gl = page.getByTestId('hockey-goalies')
+  await expect(gl).toContainText('Finn Halvorsen')
+  await expect(gl).toContainText('10.0') // 58 expected − 48 allowed
+  // A skater's style tab: DNA (box-score fallback here), comparables, translation, shot map from play-by-play, teammates.
+  await page.getByTestId('hockey-search').fill('Korhonen')
+  await page.getByTestId('hockey-search-results').getByRole('button', { name: /^Aleksi Korhonen/ }).click()
+  await page.getByTestId('hockey-profile-tabs').getByRole('tab', { name: 'Style & comparisons' }).click()
+  await expect(page.getByTestId('hockey-dna')).toBeVisible()
+  await expect(page.getByTestId('hockey-shotmap')).toContainText('2 attempts', { timeout: 20_000 })
+  await expect(page.getByTestId('hockey-chemistry')).toContainText('Korhonen-MacLeod-Other')
+  await page.screenshot({ path: 'test-results/hockey-style.png' })
+  // Team page: lines from MoneyPuck usage.
+  await hc.getByRole('button', { name: 'Teams', exact: true }).click()
+  await hc.getByRole('button', { name: 'Toronto Maple Leafs' }).click()
+  await expect(page.getByTestId('hockey-team-lines')).toContainText('MacLeod-Partner')
+  // Analytics lab.
+  await hc.getByRole('button', { name: 'Analytics Lab', exact: true }).click()
+  await expect(page.getByTestId('hockey-lab')).toBeVisible()
+  await page.getByTestId('hockey-lab').getByRole('tab', { name: 'League translation' }).click()
+  await expect(page.getByTestId('hockey-translation-table')).toBeVisible()
+  // News and the daily briefing: rumour labelled, roster check stated, injury tracked.
+  await hc.getByRole('button', { name: 'News & Briefing', exact: true }).click()
+  await expect(page.getByTestId('hockey-briefing')).toContainText('Maple Leafs reportedly interested')
+  await page.getByTestId('hockey-desk').getByRole('tab', { name: 'News' }).click()
+  const news = page.getByTestId('hockey-news-list')
+  await expect(news).toContainText('rumour')
+  await expect(news).toContainText('Not confirmed by official NHL rosters yet')
+  await page.getByTestId('hockey-desk').getByRole('tab', { name: 'Injury reports' }).click()
+  await expect(page.getByTestId('hockey-injuries')).toContainText('Aleksi Korhonen')
+  await page.screenshot({ path: 'test-results/hockey-news.png' })
+  // Coaching: game preparation and post-game.
+  await hc.getByRole('button', { name: 'Coaching', exact: true }).click()
+  await page.getByTestId('hockey-coaching').getByLabel('Your team').selectOption('TOR')
+  await page.getByTestId('hockey-coaching').getByLabel('Opponent').selectOption('MTL')
+  await page.getByTestId('hockey-gameprep-run').click()
+  await expect(page.getByTestId('hockey-gameprep')).toContainText('Power play')
+  await page.getByTestId('hockey-coaching').getByRole('tab', { name: 'Post-game analysis' }).click()
+  await page.getByTestId('hockey-coaching').getByRole('button', { name: /MTL 2–3 TOR/ }).click()
+  await expect(page.getByTestId('hockey-postgame')).toContainText('A. Korhonen')
+  // Front office: hypothetical plan, honest cap sheet.
+  await hc.getByRole('button', { name: 'Front Office', exact: true }).click()
+  await page.getByTestId('hockey-frontoffice').getByLabel('Team').selectOption('TOR')
+  await expect(page.getByTestId('hockey-franchise')).toContainText('HYPOTHETICAL')
+  await page.getByTestId('hockey-frontoffice').getByRole('tab', { name: 'Cap sheet' }).click()
+  await expect(page.getByTestId('hockey-capsheet')).toContainText('No licensed contract source')
+  // Scouting: hidden gems and the debate room (stand-in AI).
+  await hc.getByRole('button', { name: 'Scouting & Predictions', exact: true }).click()
+  await page.getByTestId('hockey-scouting').getByRole('tab', { name: 'Hidden gems' }).click()
+  await page.getByTestId('hockey-run-discovery').click()
+  await expect(page.getByTestId('hockey-discoveries')).toBeVisible()
+  // World map and University.
+  await hc.getByRole('button', { name: 'World Map', exact: true }).click()
+  await page.getByTestId('hockey-country-CA').click()
+  await expect(page.getByTestId('hockey-country')).toContainText('Canada')
+  await page.screenshot({ path: 'test-results/hockey-world.png' })
+  await hc.getByRole('button', { name: 'Hockey University', exact: true }).click()
+  await page.getByTestId('hockey-next-lesson').click()
+  await expect(page.getByTestId('hockey-lesson')).toContainText('Offside')
+  for (const [i, j] of [[0, 1], [1, 1], [2, 1]] as const) await page.getByTestId('hockey-lesson').locator(`input[name="q${i}"]`).nth(j).check()
+  await page.getByTestId('hockey-quiz-submit').click()
+  await expect(page.getByTestId('hockey-lesson')).toContainText('lesson complete')
+  // Research & data quality; history leaders.
+  await hc.getByRole('button', { name: 'Research & Data Quality', exact: true }).click()
+  await expect(page.getByTestId('hockey-quality')).toBeVisible()
+  await hc.getByRole('button', { name: 'History', exact: true }).click()
+  await expect(page.getByTestId('hockey-leaders')).toContainText('Wayne Gretzky')
   expect(errors).toEqual([])
 })

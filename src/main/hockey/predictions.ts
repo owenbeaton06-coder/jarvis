@@ -32,6 +32,7 @@ export type Role = keyof typeof ROLES
 export interface NewPrediction {
   playerId: number
   by: string
+  modelVersion?: string
   runId?: number | null
   kind: 'season_ppg' | 'role'
   statement: string
@@ -83,7 +84,7 @@ export class HockeyPredictions {
     return Number(
       this.db
         .prepare(
-          'INSERT INTO hk_predictions (player_id, player_name, made_at, by, run_id, kind, statement, metric, target_season, target_league, low, high, expected, role, evidence, confidence, horizon, league_at, player_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO hk_predictions (player_id, player_name, made_at, by, run_id, kind, statement, metric, target_season, target_league, low, high, expected, role, evidence, confidence, horizon, league_at, player_type, model_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           p.playerId,
@@ -104,7 +105,8 @@ export class HockeyPredictions {
           p.confidence,
           horizon,
           p.targetLeague ?? (pl.team ? 'NHL' : (latest?.league ?? null)),
-          type
+          type,
+          p.modelVersion ?? null
         ).lastInsertRowid
     )
   }

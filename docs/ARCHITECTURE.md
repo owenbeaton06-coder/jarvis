@@ -224,6 +224,18 @@ One `AppModule` (`src/main/hockey/module.ts`) composing:
 | Video: upload, queue, on-device detection/tracking, reports | `video.ts` + `native/jarvis-native/Hockey.swift` + `src/shared/hockeyVideo.ts` | `hk_videos`, `hk_video_results` |
 | Image cache served as `jarvis-media://hockey/…` (allowlisted hosts) | `assets.ts` | `hk_assets` |
 
+| Goaltending, Player DNA, comparables, league translation, regression, lines/chemistry, shot maps, aging | `intel.ts` | `hk_lines`, `hk_shots` (reads `hk_advanced`) |
+| Draft-class outcomes, pick value, all-time leaders | `draftintel.ts` | `hk_draft_outcomes`, `hk_history_leaders` |
+| Hidden-gem discovery, research autopilot, data quality | `discovery.ts` | `hk_discoveries`, `hk_quality_issues` |
+| News network (RSS), rumour verification, injuries, daily briefing | `newsnet.ts` | `hk_news` |
+| Teammates, teammate chains, club alumni, world map | `relations.ts` | — |
+| Game preparation, AI coaching staff, post-game | `coaching.ts` | — |
+| Debate room | `debate.ts` | `hk_debates` |
+| Franchise planner, cap sheet, team predictions | `frontoffice.ts` | `hk_team_predictions`, `hk_team_prediction_outcomes` (immutable) |
+| Hockey University, personal progress | `university.ts` + `src/shared/hockeyUniversity.ts` | `hk_learning` |
+
+Full status (complete / partial / unavailable, credentials, limitations): `docs/HOCKEY.md`.
+
 Providers (`providers.ts`): NHL (public, key-free), MoneyPuck (non-commercial, credited), Liiga (public, key-free),
 Wikidata/Commons (CC0 identity; Commons logos with licence), HockeyTech (league-issued key required; none bundled;
 connector unverified until first sync). Leagues without an open feed show identity plus NHL-database career rows.

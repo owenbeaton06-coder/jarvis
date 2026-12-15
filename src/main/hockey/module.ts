@@ -7,6 +7,15 @@ import { z } from 'zod'
 import type { JobEngine } from '../jobs/engine'
 import type { AppModule } from '../modules/types'
 import { HockeyAssets } from './assets'
+import { HockeyCoaching } from './coaching'
+import { HockeyDebate, QUESTIONS } from './debate'
+import { HockeyDiscovery } from './discovery'
+import { HockeyDraftIntel } from './draftintel'
+import { HockeyFrontOffice } from './frontoffice'
+import { HockeyIntel } from './intel'
+import { HockeyNews } from './newsnet'
+import { HockeyRelations } from './relations'
+import { HockeyUniversity } from './university'
 import { HockeyGlobal, type DirectoryFilter } from './global'
 import { HockeyPredictions } from './predictions'
 import { HockeyScouting } from './scouting'
@@ -43,12 +52,18 @@ const subject = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ranked'), year: z.number().int().min(2000).max(2100), name: z.string().min(2).max(120), birthDate: z.string().max(10) })
 ])
 const priority = z.union([z.literal(1), z.literal(2), z.literal(3)])
+const f3 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toFixed(3))
 
 export function createHockeyModule(h: HockeyHost) {
   let global: HockeyGlobal | null = null
   let watch: HockeyWatch | null = null
   let predictions: HockeyPredictions | null = null
   let scouting: HockeyScouting | null = null
+  let intel: HockeyIntel | null = null
+  let draft: HockeyDraftIntel | null = null
+  let discovery: HockeyDiscovery | null = null
+  let news: HockeyNews | null = null
+  let front: HockeyFrontOffice | null = null
   // Further research steps run inside each cycle (the service calls back with its step scheduler).
   const more: HockeyDeps['more'] = async (step) => {
     const g = global!
@@ -67,6 +82,23 @@ export function createHockeyModule(h: HockeyHost) {
       return `predictions (${r.resolved} resolved, ${r.unverifiable} unverifiable, ${r.waiting} awaiting data)`
     })
     await step('scouting', 12 * 3600_000, () => scouting!.autoScout(1))
+    // 3.0: news, draft history and records, shots for followed teams, discovery, data quality, team predictions.
+    await step('newsfeeds', 3600_000, () => news!.sync())
+    await step('draftOutcomes', 24 * 3600_000, () => draft!.syncOutcomes(3))
+    await step('draftBackfill', 24 * 3600_000, () => draft!.backfillPicks(3))
+    await step('leaders', 7 * 24 * 3600_000, () => draft!.syncLeaders())
+    await step('shots', 6 * 3600_000, async () => {
+      const teams = new Set<string>([...(h.db.prepare("SELECT ref FROM hk_follows WHERE kind = 'team'").all() as { ref: string }[]).map((r) => r.ref), ...(h.db.prepare('SELECT DISTINCT p.team FROM hk_watch_items w JOIN hk_players p ON p.id = w.player_id WHERE p.team IS NOT NULL').all() as { team: string }[]).map((r) => r.team)])
+      let n = 0
+      for (const t of [...teams].slice(0, 4)) n += await intel!.syncShots(t, 10)
+      return `shot maps (${n} shots from ${teams.size} followed/watched team(s))`
+    })
+    await step('discovery', 6 * 3600_000, async () => discovery!.autopilot())
+    await step('quality', 6 * 3600_000, async () => {
+      const q = discovery!.scanQuality()
+      return `data quality (${q.open} open issue(s), ${q.new} new, ${q.resolved} resolved)`
+    })
+    await step('teamPredictions', 24 * 3600_000, async () => `team predictions (${front!.recordTeamPredictions()} recorded, ${front!.resolveTeams()} resolved)`)
   }
   const keys = (): Record<string, string> => {
     try {
@@ -79,7 +111,24 @@ export function createHockeyModule(h: HockeyHost) {
   global = new HockeyGlobal({ db: h.db, http: hk.http, base: hk, keys, setKeys: h.setSecret ? (k) => h.setSecret!('hockeytech', Object.keys(k).length ? JSON.stringify(k) : null) : undefined })
   watch = new HockeyWatch({ db: h.db, base: hk, global })
   predictions = new HockeyPredictions({ db: h.db, base: hk, global })
-  scouting = new HockeyScouting({ db: h.db, base: hk, global, predictions, complete: h.complete, aiReady: h.aiReady, modelLabel: h.modelLabel, changed: h.changed })
+  scouting = new HockeyScouting({ db: h.db, base: hk, global, predictions, complete: h.complete, aiReady: h.aiReady, modelLabel: h.modelLabel, changed: h.changed, goalieEvidence: (pid) => goalieEvidence(pid) })
+  intel = new HockeyIntel({ db: h.db, base: hk, global })
+  const I = intel
+  draft = new HockeyDraftIntel({ db: h.db, base: hk })
+  discovery = new HockeyDiscovery({ db: h.db, base: hk, global, intel, watch })
+  news = new HockeyNews({ db: h.db, http: hk.http, base: hk })
+  front = new HockeyFrontOffice({ db: h.db, base: hk, intel, draft })
+  const relations = new HockeyRelations({ db: h.db, global })
+  const coaching = new HockeyCoaching({ db: h.db, base: hk, intel, complete: h.complete, aiReady: h.aiReady })
+  const debate = new HockeyDebate({ db: h.db, base: hk, intel, scouting, complete: h.complete, aiReady: h.aiReady, modelLabel: h.modelLabel, changed: h.changed })
+  const university = new HockeyUniversity({ db: h.db, now: () => hk.now() })
+  const D = draft
+  // Goalie metrics as scouting evidence (each season's MoneyPuck line).
+  const goalieEvidence = (pid: number) =>
+    I.goalie(pid).seasons.filter((x) => x.situation === 'all' && x.gp >= 3).slice(0, 2).map((x) => ({ text: `Goaltending ${x.season}: ${x.gp} GP, ${x.shots} shots faced, save % ${f3(x.svPct)}, goals saved above expected ${x.gsax?.toFixed(1) ?? '—'} (${x.gsax60?.toFixed(2) ?? '—'} per 60), high-danger save % ${f3(x.hdSvPct)}, rebound control ${x.reboundControl?.toFixed(2) ?? '—'} (rebounds ÷ expected; below 1 is better).`, asOf: x.retrievedAt }))
+  const X = discovery
+  const N = news
+  const F = front
   const video = new HockeyVideo({ db: h.db, dir: h.videoDir, native: () => h.videoNative?.() ?? null, changed: h.changed, log: h.log })
   const assets = new HockeyAssets({
     db: h.db,
@@ -312,6 +361,69 @@ export function createHockeyModule(h: HockeyHost) {
           .max(200)
           .parse(urls ?? [])
       ),
+    // ---- 3.0: goaltending, DNA, comparables, translation, regression, lines, shots, draft history, records,
+    //      discovery, data quality, news, briefing, relationships, world, coaching, debate, front office, university
+    'hockey.goalies': () => I.goalies(),
+    'hockey.goalie': (pid: number) => I.goalie(id.parse(pid)),
+    'hockey.dna': (pid: number) => I.dna(id.parse(pid)),
+    'hockey.comparables': (pid: number) => I.comparables(id.parse(pid)),
+    'hockey.translationTable': () => I.translationTable(),
+    'hockey.translate': (pid: number) => I.translate(id.parse(pid)),
+    'hockey.regression': () => I.regression(),
+    'hockey.lines': (t: string) => I.lines(team.parse(t)),
+    'hockey.chemistry': (pid: number) => I.chemistry(id.parse(pid)),
+    'hockey.shotMap': async (pid: number, against?: boolean) => {
+      const p = h.db.prepare('SELECT team FROM hk_players WHERE id = ?').get(id.parse(pid)) as { team: string | null } | undefined
+      if (p?.team) await I.syncShots(p.team, 10).catch(() => 0)
+      return I.shotMap(pid, { against: !!against })
+    },
+    'hockey.agingCurve': () => I.agingCurve(),
+    'hockey.draftHistory': () => D.history(),
+    'hockey.draftClassReview': (y: number) => D.classReview(z.number().int().min(1963).max(2100).parse(y)),
+    'hockey.leaders': (m?: string) => D.leaders(z.string().max(20).optional().parse(m) ?? 'points'),
+    'hockey.discoveries': (o?: unknown) => X.list(z.object({ status: z.enum(['new', 'watched', 'dismissed']).optional(), kind: z.string().max(30).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(o ?? {})),
+    'hockey.discoveryStatus': (did: number, st: string) => {
+      X.setStatus(id.parse(did), z.enum(['new', 'watched', 'dismissed']).parse(st))
+      h.changed?.()
+    },
+    'hockey.investigate': (did: number) => X.investigate(id.parse(did)),
+    'hockey.runDiscovery': () => {
+      const r = X.autopilot()
+      h.changed?.()
+      return r
+    },
+    'hockey.quality': () => X.quality(),
+    'hockey.scanQuality': () => X.scanQuality(),
+    'hockey.news': (o?: unknown) => N.list(z.object({ category: z.string().max(20).optional(), reliability: z.enum(['credible', 'rumour']).optional(), team: z.string().max(4).optional(), player: id.optional(), limit: z.number().int().min(1).max(200).optional() }).parse(o ?? {})),
+    'hockey.syncNews': async () => {
+      const r = await N.sync()
+      h.changed?.()
+      return r
+    },
+    'hockey.injuries': () => N.injuries(),
+    'hockey.briefing': () => N.briefing(),
+    'hockey.briefingPrefs': (p?: unknown) => (p === undefined ? N.prefs() : N.setPrefs(z.object({ leagues: z.array(league).max(20), teams: z.array(team).max(32), players: z.array(id).max(50) }).parse(p))),
+    'hockey.teammates': (pid: number) => relations.teammates(id.parse(pid)),
+    'hockey.connection': (a: number, b: number) => relations.path(id.parse(a), id.parse(b)),
+    'hockey.clubAlumni': (t: string, l?: string) => relations.clubAlumni(z.string().min(2).max(80).parse(t), l ? z.string().max(40).parse(l) : undefined),
+    'hockey.world': () => relations.world(),
+    'hockey.country': (c: string) => relations.country(z.string().regex(/^[A-Za-z]{2,3}$/).parse(c)),
+    'hockey.gamePrep': (a: string, b: string) => coaching.gamePrep(team.parse(a), team.parse(b)),
+    'hockey.coachingStaff': (a: string, b: string) => coaching.coachingStaff(team.parse(a), team.parse(b)),
+    'hockey.postGame': (gid: string) => coaching.postGame(z.string().regex(/^\d{10}$/).parse(gid)),
+    'hockey.recentGames': () => coaching.recentGames(),
+    'hockey.debateQuestions': () => QUESTIONS,
+    'hockey.startDebate': (pid: number, q: string) => debate.start(id.parse(pid), z.string().min(5).max(300).parse(q)),
+    'hockey.debates': (pid?: number) => debate.list(pid ? id.parse(pid) : undefined),
+    'hockey.debate': (did: number) => debate.get(id.parse(did)),
+    'hockey.franchise': (t: string) => F.franchise(team.parse(t)),
+    'hockey.capSheet': (t: string) => F.capSheet(team.parse(t)),
+    'hockey.setCap': (cap: number, source: string) => F.setCap(z.number().min(50).max(300).parse(cap), z.string().min(2).max(200).parse(source)),
+    'hockey.teamPredictions': (t?: string) => F.teamPredictions(t ? team.parse(t) : undefined),
+    'hockey.university': () => university.overview(),
+    'hockey.lesson': (lid: string) => university.lesson(z.string().max(40).parse(lid)),
+    'hockey.submitQuiz': (lid: string, answers: number[]) => university.submit(z.string().max(40).parse(lid), z.array(z.number().int().min(0).max(9)).max(10).parse(answers)),
+    'hockey.personalProgress': () => university.personalProgress(),
     'hockey.analyzeFootage': async (videoId: number, focus?: string) => {
       if (!h.askVideo) throw new Error('Footage analysis needs the Video service (JARVIS Mac app).')
       if (!h.aiReady?.()) throw new Error('Footage analysis needs an AI provider.')
@@ -332,6 +444,15 @@ export function createHockeyModule(h: HockeyHost) {
     predictions: HockeyPredictions
     video: HockeyVideo
     assets: HockeyAssets
+    intel: HockeyIntel
+    draft: HockeyDraftIntel
+    discovery: HockeyDiscovery
+    news: HockeyNews
+    front: HockeyFrontOffice
+    relations: HockeyRelations
+    coaching: HockeyCoaching
+    debate: HockeyDebate
+    university: HockeyUniversity
   } = {
     id: 'hockey',
     handlers,
@@ -342,6 +463,15 @@ export function createHockeyModule(h: HockeyHost) {
     predictions: P,
     video,
     assets,
+    intel: I,
+    draft: D,
+    discovery: X,
+    news: N,
+    front: F,
+    relations,
+    coaching,
+    debate,
+    university,
     runners: {
       hockey: async () => {
         if (h.locked()) return { result: 'Signed out; hockey research waits.', verified: true }
@@ -356,7 +486,13 @@ export function createHockeyModule(h: HockeyHost) {
           .findings(30)
           .filter((x) => Number(x.importance) >= 2 && !x.read)
           .slice(0, 3)
-        return f.map((x) => ({ level: 'info' as const, text: `Hockey: ${String(x.title)}` }))
+        const out = f.map((x) => ({ level: 'info' as const, text: `Hockey: ${String(x.title)}` }))
+        // From the daily hockey briefing: followed teams' results and the best new discovery.
+        const b = N.briefing()
+        const followed = new Set((h.db.prepare("SELECT ref FROM hk_follows WHERE kind = 'team'").all() as { ref: string }[]).map((r) => r.ref))
+        for (const g of b.results.filter((g) => g.league === 'NHL' && (followed.has(String(g.home)) || followed.has(String(g.away)))).slice(0, 2)) out.push({ level: 'info' as const, text: `Hockey: ${g.away} ${g.away_score}–${g.home_score} ${g.home}${g.ending && g.ending !== 'REG' ? ` (${g.ending})` : ''}` })
+        if (b.discoveries[0]) out.push({ level: 'info' as const, text: `Hockey discovery: ${String(b.discoveries[0].title)}` })
+        return out.slice(0, 4)
       } catch {
         return []
       }

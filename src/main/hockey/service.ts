@@ -244,8 +244,11 @@ export class HockeyService {
   async syncMoneyPuck(season = this.season()): Promise<string> {
     const start = Math.floor(season / 10000)
     const [sk, tm] = await Promise.all([this.mp.season(start, 'skaters'), this.mp.season(start, 'teams')])
+    // Goalies and line combinations: files of their own; a failure here does not lose the skater data.
+    const gl = await this.mp.season(start, 'goalies').catch(() => null)
+    const ln = await this.mp.season(start, 'lines').catch(() => null)
     const up = this.d.db.prepare('INSERT INTO hk_advanced (player_id, season, situation, kind, data, source, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(player_id, season, situation, kind) DO UPDATE SET data = excluded.data, retrieved_at = excluded.retrieved_at')
-    const keep = ['games_played', 'icetime', 'I_F_xGoals', 'I_F_shotsOnGoal', 'I_F_points', 'I_F_goals', 'I_F_highDangerShots', 'I_F_highDangerGoals', 'OnIce_F_xGoals', 'OnIce_A_xGoals', 'OnIce_F_shotAttempts', 'OnIce_A_shotAttempts', 'OnIce_F_unblockedShotAttempts', 'OnIce_A_unblockedShotAttempts', 'OnIce_F_goals', 'OnIce_A_goals', 'OnIce_F_shotsOnGoal', 'OnIce_A_shotsOnGoal', 'OnIce_F_highDangerShots', 'OnIce_A_highDangerShots', 'gameScore']
+    const keep = ['games_played', 'icetime', 'I_F_xGoals', 'I_F_shotsOnGoal', 'I_F_points', 'I_F_goals', 'I_F_highDangerShots', 'I_F_highDangerGoals', 'OnIce_F_xGoals', 'OnIce_A_xGoals', 'OnIce_F_shotAttempts', 'OnIce_A_shotAttempts', 'OnIce_F_unblockedShotAttempts', 'OnIce_A_unblockedShotAttempts', 'OnIce_F_goals', 'OnIce_A_goals', 'OnIce_F_shotsOnGoal', 'OnIce_A_shotsOnGoal', 'OnIce_F_highDangerShots', 'OnIce_A_highDangerShots', 'gameScore', 'I_F_primaryAssists', 'I_F_secondaryAssists', 'I_F_shotAttempts', 'I_F_unblockedShotAttempts', 'I_F_hits', 'I_F_takeaways', 'I_F_giveaways', 'I_F_dZoneGiveaways', 'shotsBlockedByPlayer', 'I_F_penalityMinutes', 'penaltiesDrawn', 'faceoffsWon', 'faceoffsLost', 'I_F_rebounds', 'I_F_lowDangerShots', 'I_F_mediumDangerShots', 'I_F_oZoneShiftStarts', 'I_F_dZoneShiftStarts', 'I_F_neutralZoneShiftStarts', 'onIce_xGoalsPercentage', 'OnIce_F_reboundGoals']
     const tx = this.d.db.transaction(() => {
       for (const r of sk.rows) {
         if (!['all', '5on5', '5on4'].includes(r.situation)) continue
@@ -259,8 +262,29 @@ export class HockeyService {
       }
     })
     tx()
+    const gkeep = ['games_played', 'icetime', 'xGoals', 'goals', 'unblocked_shot_attempts', 'ongoal', 'xOnGoal', 'xRebounds', 'rebounds', 'xFreeze', 'freeze', 'lowDangerShots', 'mediumDangerShots', 'highDangerShots', 'lowDangerxGoals', 'mediumDangerxGoals', 'highDangerxGoals', 'lowDangerGoals', 'mediumDangerGoals', 'highDangerGoals']
+    if (gl)
+      this.d.db.transaction(() => {
+        for (const r of gl.rows) {
+          if (!['all', '5on5', '4on5'].includes(r.situation)) continue
+          const data: Record<string, number | null> = { team: null }
+          for (const k of gkeep) data[k] = n(r[k])
+          up.run(Number(r.playerId), season, r.situation, 'moneypuck-goalie', JSON.stringify({ ...data, team: undefined, teamAbbrev: MP_TEAM[r.team] ?? r.team }), 'moneypuck', gl.retrievedAt)
+        }
+      })()
+    if (ln) {
+      const lup = this.d.db.prepare('INSERT INTO hk_lines (team, season, line_id, kind, players, names, gp, icetime, xgf_pct, cf_pct, xgf, xga, gf, ga, source, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(team, season, line_id) DO UPDATE SET gp = excluded.gp, icetime = excluded.icetime, xgf_pct = excluded.xgf_pct, cf_pct = excluded.cf_pct, xgf = excluded.xgf, xga = excluded.xga, gf = excluded.gf, ga = excluded.ga, retrieved_at = excluded.retrieved_at')
+      this.d.db.transaction(() => {
+        for (const r of ln.rows) {
+          if (r.situation !== '5on5' || !r.lineId) continue
+          // MoneyPuck's line id is the players' NHL ids concatenated (7 digits each).
+          const ids = String(r.lineId).match(/\d{7}/g) ?? []
+          lup.run(MP_TEAM[r.team] ?? r.team, season, String(r.lineId), r.position === 'pairing' ? 'pairing' : 'line', JSON.stringify(ids.map(Number)), String(r.name ?? ''), n(r.games_played), n(r.icetime), n(r.xGoalsPercentage), n(r.corsiPercentage), n(r.xGoalsFor), n(r.xGoalsAgainst), n(r.goalsFor), n(r.goalsAgainst), 'moneypuck', ln.retrievedAt)
+        }
+      })()
+    }
     this.reconcile(season)
-    return `MoneyPuck (${sk.rows.length} skater rows, ${tm.rows.length} team rows)`
+    return `MoneyPuck (${sk.rows.length} skater rows, ${tm.rows.length} team rows, ${gl?.rows.length ?? 0} goalie rows, ${ln?.rows.length ?? 0} line rows)`
   }
 
   /** Fill or refresh player profiles (bio and full career across leagues), prospects and followed players first. */

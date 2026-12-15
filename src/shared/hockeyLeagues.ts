@@ -235,3 +235,12 @@ export function assetAllowed(url: string): boolean {
 }
 /** The interface's URL for a remote hockey image: always via the local cache, where the main process enforces the allowed hosts. */
 export const assetSrc = (url: string | null | undefined): string | null => (url && /^https?:\/\//.test(url) ? `jarvis-media://hockey/img?u=${encodeURIComponent(url)}` : null)
+
+/** National capitals [latitude, longitude] for the hockey world map (markers sit at capitals, not centroids). */
+export const CAPITALS: Record<string, [number, number]> = {
+  CA: [45.42, -75.7], US: [38.9, -77.04], SE: [59.33, 18.07], FI: [60.17, 24.94], RU: [55.76, 37.62], CZ: [50.08, 14.44], SK: [48.15, 17.11], DE: [52.52, 13.4],
+  CH: [46.95, 7.45], AT: [48.21, 16.37], NO: [59.91, 10.75], DK: [55.68, 12.57], GB: [51.51, -0.13], FR: [48.86, 2.35], PL: [52.23, 21.01], LV: [56.95, 24.11],
+  BY: [53.9, 27.57], KZ: [51.17, 71.45], SI: [46.06, 14.51], UA: [50.45, 30.52], NL: [52.37, 4.9], IT: [41.9, 12.5], JP: [35.68, 139.69], CN: [39.9, 116.4],
+  AU: [-35.28, 149.13], HU: [47.5, 19.04], EE: [59.44, 24.75], LT: [54.69, 25.28], KR: [37.57, 126.98], HR: [45.81, 15.98], RS: [44.79, 20.45], RO: [44.43, 26.1],
+  BG: [42.7, 23.32], IL: [31.77, 35.21], ES: [40.42, -3.7], BE: [50.85, 4.35], IS: [64.15, -21.94], IE: [53.35, -6.26], MX: [19.43, -99.13], NZ: [-41.29, 174.78]
+}

@@ -38,6 +38,10 @@ export interface Section {
   role: string
   progression: string[]
   chords: Chord[]
+  /** A genre for this section only (e.g. a ballad opening in a rock piece); defaults to the piece's genre. */
+  style?: string
+  /** When set, only these instruments (plus the melody and the bass) play in this section. */
+  instruments?: string[]
 }
 export interface CompositionParams {
   genre: string
@@ -246,7 +250,7 @@ export function seedFromAnalysis(a: Analysis | null, p: CompositionParams, mood:
   } else {
     const contour = [2, -1, 3, -2, 1, 4, -3]
     for (let i = 0; i < 4; i++) steps.push(pick(r, contour))
-    why.push('The sound is almost a pure tone (no usable overtones), so the motif grows from its pitch by scale steps.')
+    why.push(a ? 'The sound is almost a pure tone (no usable overtones), so the motif grows from its pitch by scale steps.' : `Composed from ${p.direction ? 'a description' : 'the genre alone'}: the motif grows from the tonic by scale steps.`)
   }
   const motif = [start]
   for (const s of steps) {
@@ -357,7 +361,7 @@ function writeCounter(c: Ctx, sec: Section, melody: Note[], inst: string): Note[
   return out
 }
 
-function writeHarmony(c: Ctx, sec: Section, inst: string, style: 'sustain' | 'comp' | 'arp'): Note[] {
+function writeHarmony(c: Ctx, sec: Section, inst: string, style: 'sustain' | 'comp' | 'arp' | 'power'): Note[] {
   const ins = instrument(inst)
   const out: Note[] = []
   let prev: number[] | null = null
@@ -368,7 +372,11 @@ function writeHarmony(c: Ctx, sec: Section, inst: string, style: 'sustain' | 'co
     prev = v
     const barStart = (sec.startBar + b) * c.bpb
     const vel = Math.round(50 + 35 * sec.energy)
-    if (style === 'sustain') for (const p of v) out.push({ pitch: p, start: barStart, duration: c.bpb * 0.98, velocity: vel })
+    if (style === 'power') {
+      // Power chords (root, fifth, octave) in driving eighths, palm-muted on the off-beats.
+      const root = inRange(sec.chords[b].root + 40, Math.max(ins.lo, 40), 52)
+      for (let e = 0; e < c.bpb * 2; e++) for (const iv of [0, 7, 12]) out.push({ pitch: root + iv, start: barStart + e / 2, duration: e % 2 ? 0.3 : 0.45, velocity: vel + (e % 2 ? -12 : 10) })
+    } else if (style === 'sustain') for (const p of v) out.push({ pitch: p, start: barStart, duration: c.bpb * 0.98, velocity: vel })
     else if (style === 'comp') for (let h = 0; h < c.bpb; h += c.bpb % 2 ? 1.5 : 1) for (const p of v) out.push({ pitch: p, start: barStart + h + (h % 2 ? 0.5 : 0), duration: 0.45, velocity: vel - (h % 2 ? 10 : 0) })
     else {
       const seq = [...v, ...v.slice(1, -1).reverse()]
@@ -460,6 +468,89 @@ function writeDrums(c: Ctx, sec: Section, style: string): Note[] {
   return out.filter((n) => n.velocity > 1)
 }
 
+// ---------------------------------------------------------------- per-section direction
+const PART_WORDS: [RegExp, Section['role'][]][] = [
+  [/\b(opening|opens?|intro(?:duction)?|beginning|starts?|first)\b/, ['intro']],
+  [/\b(middle|centre|center|midsection|mid-section)\b/, ['development', 'bridge']],
+  [/\b(bridge|interlude|breakdown)\b/, ['bridge']],
+  [/\b(climax|peak|finale|build-up|crescendo|chorus)\b/, ['climax']],
+  [/\b(ending|ends?|outro|close|closing|coda|finish(?:es)?|last)\b/, ['outro']],
+  [/\b(theme|verse|main)\b/, ['theme']]
+]
+const STYLE_WORDS: [RegExp, string][] = [
+  [/\b(heavy|metal|crushing|distorted)\b/, 'metal'],
+  [/\b(rock|guitar riff|power chords?)\b/, 'rock'],
+  [/\b(operatic|opera|theatrical|choir|choral|orchestral|symphonic)\b/, 'orchestral'],
+  [/\b(ballad|tender|gentle|quiet|soft|intimate)\b/, 'classical'],
+  [/\b(jazz|swing)\b/, 'jazz'],
+  [/\b(electronic|synth|dance)\b/, 'electronic'],
+  [/\b(ambient|ethereal|dreamy)\b/, 'ambient'],
+  [/\b(cinematic|epic)\b/, 'cinematic']
+]
+const INST_WORDS: [RegExp, string[]][] = [
+  [/\bpiano\b/, ['piano']],
+  [/\b(electric piano|rhodes)\b/, ['epiano']],
+  [/\borgan\b/, ['organ']],
+  [/\bstrings?\b/, ['strings', 'violin', 'cello']],
+  [/\bviolins?\b/, ['violin']],
+  [/\bcellos?\b/, ['cello']],
+  [/\b(choir|voices|choral)\b/, ['choir']],
+  [/\bbrass|horns?|trumpets?\b/, ['brass']],
+  [/\bflutes?\b/, ['flute']],
+  [/\b(guitars?|riffs?|power chords?)\b/, ['guitar', 'cleanguitar']],
+  [/\bdrums?|percussion|beat\b/, ['drums']],
+  [/\bbells?\b/, ['bell']],
+  [/\bpads?\b/, ['pad']],
+  [/\b(synth lead|lead synth)\b/, ['lead']]
+]
+/** Read a brief like "a tender piano ballad opening, a choir middle, a heavy guitar climax, a quiet ending"
+ *  into per-section styles, featured instruments and energy. Returns explanation lines. */
+export function planSections(direction: string, sections: Section[]): string[] {
+  const out: string[] = []
+  for (const raw of direction.toLowerCase().split(/[,;]|\bthen\b|\band then\b|\bbefore\b|\bafter that\b/)) {
+    // A lead-in such as "a rock opera:" describes the whole piece, not this part.
+    const clause = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+    const roles = PART_WORDS.find(([re]) => re.test(clause))?.[1]
+    if (!roles) continue
+    const targets = sections.filter((x) => roles.includes(x.role as Section['role']))
+    if (!targets.length) continue
+    const style = STYLE_WORDS.find(([re]) => re.test(clause))?.[1]
+    const insts = [...new Set(INST_WORDS.filter(([re]) => re.test(clause)).flatMap(([, i]) => i))]
+    const quiet = /\b(quiet|soft|tender|gentle|intimate|calm)\b/.test(clause)
+    const loud = /\b(heavy|loud|huge|big|massive|explosive|full)\b/.test(clause)
+    for (const t of targets) {
+      if (style) t.style = style
+      if (insts.length) t.instruments = insts
+      if (quiet) t.energy = Math.min(t.energy, 0.35)
+      if (loud) t.energy = Math.max(t.energy, 0.95)
+    }
+    if (style || insts.length || quiet || loud) out.push(`${targets.map((t) => t.name).join(' and ')}: ${[style && `${genre(style).name.toLowerCase()} style`, insts.length && `featuring ${[...new Set(insts.map((i) => instrument(i).name.toLowerCase()))].slice(0, 3).join(', ')}`, quiet && 'quiet', loud && 'full power'].filter(Boolean).join(', ')} — from “${clause.trim().slice(0, 80)}”.`)
+  }
+  return out
+}
+/** Whether a track plays in a section (sections that feature instruments keep the melody and bass). */
+export function playsIn(t: { role: Role; instrument: string }, sec: Section): boolean {
+  if (!sec.instruments?.length || t.role === 'melody' || t.role === 'source') return true
+  if (t.role === 'bass') return !sec.instruments.every((i) => ['piano', 'choir', 'strings', 'violin', 'cello'].includes(i)) || sec.energy > 0.4 || sec.instruments.length > 1
+  return sec.instruments.includes(t.instrument)
+}
+/** The drum, bass and comping style for a section: its own style when it has one. */
+function sectionStyle(sec: Section, g: ReturnType<typeof genre>): { drums: string; comp: boolean; power: boolean } {
+  const sg = sec.style ? genre(sec.style) : g
+  const drums = sg.drums === 'none' ? (sec.instruments?.includes('drums') ? (g.drums === 'none' ? 'rock' : g.drums) : 'none') : sg.drums
+  return { drums, comp: sg.id === 'jazz' || sg.id === 'pop', power: sg.id === 'rock' || sg.id === 'metal' }
+}
+/** Which part a requested instrument plays when the core arrangement has no place for it. */
+function roleFor(inst: string): Role {
+  const f = instrument(inst).family
+  if (inst === 'drums') return 'drums'
+  if (f === 'bass') return 'bass'
+  if (inst === 'choir' || inst === 'pad' || f === 'texture') return 'pad'
+  if (inst === 'bell' || inst === 'pluck') return 'arp'
+  if (f === 'strings' || f === 'brass' || f === 'woodwind' || inst === 'lead') return 'counter'
+  return 'harmony'
+}
+
 // ---------------------------------------------------------------- the composition
 export function compose(a: Analysis | null, p: CompositionParams, title = 'Untitled', from: CompositionDoc['seedInfo']['from'] = a ? 'sound' : 'text'): CompositionDoc {
   const concern = p.direction ? copyrightConcern(p.direction) : null
@@ -481,6 +572,7 @@ export function compose(a: Analysis | null, p: CompositionParams, title = 'Untit
     bar += pl.bars
     return sec
   })
+  if (params.direction) explain.push(...planSections(params.direction, sections))
   explain.push(`Form: ${sections.map((x) => `${x.name} (${x.bars} bars)`).join(', ')} — about ${Math.round((bar * bpb * 60) / s.bpm)} s at ${s.bpm} BPM in ${s.meter[0]}/${s.meter[1]}.`)
   explain.push(`Progressions: ${[...new Set(sections.map((x) => x.progression.join('–')))].join('; ')} (${g.name.toLowerCase()} vocabulary).`)
   const doc: CompositionDoc = { title, params, seedInfo: { from, note: s.note, f0: s.f0, motif: s.motif, rhythm: s.rhythm }, bpm: s.bpm, meter: s.meter, key: s.key, sections, tracks: [], master: { targetLufs: -14, ceilingDb: -1, glue: 0.5 }, explain }
@@ -493,16 +585,17 @@ export function compose(a: Analysis | null, p: CompositionParams, title = 'Untit
   const gen = (role: Role, inst: string, seed: number, secs = sections): Note[] => {
     const cc: Ctx = { doc, bpb, r: rng(seed) }
     const melody = doc.tracks.find((t) => t.role === 'melody')?.notes ?? []
-    return secs.flatMap((sec) => {
+    return secs.filter((sec) => playsIn({ role, instrument: inst }, sec)).flatMap((sec) => {
+      const st = sectionStyle(sec, g)
       switch (role) {
         case 'melody': return sec.role === 'intro' && a ? [] : writeMelody(cc, sec, s.motif, s.rhythm, inst, 'melody')
         case 'source': return sec.role === 'intro' || sec.role === 'outro' ? writeMelody(cc, sec, s.motif, s.rhythm.map((x) => x * 2), inst, 'source') : sec.energy > 0.6 ? writeMelody(cc, sec, s.motif.slice(0, 2), [2, 2], inst, 'source') : []
         case 'counter': return sec.energy >= 0.55 ? writeCounter(cc, sec, melody, inst) : []
-        case 'harmony': return writeHarmony(cc, sec, inst, g.id === 'jazz' || g.id === 'pop' ? 'comp' : 'sustain')
+        case 'harmony': return writeHarmony(cc, sec, inst, st.power && instrument(inst).synth === 'guitar' ? 'power' : st.comp ? 'comp' : 'sustain')
         case 'pad': return writeHarmony(cc, sec, inst, 'sustain')
         case 'arp': return sec.energy >= 0.5 ? writeHarmony(cc, sec, inst, 'arp') : []
-        case 'bass': return writeBass(cc, sec, inst, g.drums)
-        case 'drums': return writeDrums(cc, sec, g.drums)
+        case 'bass': return writeBass(cc, sec, inst, st.drums)
+        case 'drums': return writeDrums(cc, sec, st.drums)
         case 'texture': return writeHarmony(cc, sec, inst, 'sustain').filter((_, i) => i % 3 === 0).map((n) => ({ ...n, pitch: n.pitch + 12, velocity: 70 }))
       }
     })
@@ -517,8 +610,20 @@ export function compose(a: Analysis | null, p: CompositionParams, title = 'Untit
   if (params.complexity >= 0.7 && (insts.includes('pluck') || g.id === 'electronic')) add('Arpeggio — Pluck', 'pluck', 'arp', gen('arp', 'pluck', base + 6), base + 6)
   const bassInst = insts.find((x) => x === 'bass' || x === 'subbass') ?? (g.id === 'electronic' ? 'subbass' : g.id === 'classical' || g.id === 'orchestral' ? 'cello' : 'bass')
   add(`Bass — ${instrument(bassInst).name}`, bassInst, 'bass', gen('bass', bassInst, base + 7), base + 7)
-  if (g.drums !== 'none' && (insts.includes('drums') || !params.instrumentation?.length)) add('Drums', 'drums', 'drums', gen('drums', 'drums', base + 8), base + 8)
+  if ((g.drums !== 'none' || insts.includes('drums')) && (insts.includes('drums') || !params.instrumentation?.length)) add('Drums', 'drums', 'drums', gen('drums', 'drums', base + 8), base + 8)
   if (a && (['ambient', 'experimental', 'cinematic'].includes(g.id) || insts.includes('texture'))) add('Your sound (granular texture)', 'texture', 'texture', gen('texture', 'texture', base + 9), base + 9)
+  // Every requested instrument gets a part.
+  if (params.instrumentation?.length) {
+    let k = 0
+    for (const inst of insts) {
+      if (doc.tracks.some((t) => t.instrument === inst)) continue
+      const role = roleFor(inst)
+      if (role === 'bass' && doc.tracks.some((t) => t.role === 'bass')) continue
+      const label = { harmony: 'Rhythm', counter: 'Counter-melody', pad: 'Pad', arp: 'Arpeggio', drums: 'Drums', bass: 'Bass' }[role as 'harmony'] ?? 'Part'
+      add(role === 'drums' ? 'Drums' : `${label} — ${instrument(inst).name}`, inst, role, gen(role, inst, base + 20 + k), base + 20 + k)
+      k++
+    }
+  }
   explain.push(`Arrangement: ${doc.tracks.map((t) => t.name).join(', ')}.`)
   if (a) explain.push('Your sound plays its own parts: as a pitched sampler on the motif and accents' + (doc.tracks.some((t) => t.role === 'texture') ? ', and as a granular texture under the harmony.' : '.'))
   return doc
@@ -536,17 +641,18 @@ export function regenerate(doc: CompositionDoc, trackId: string, sectionId?: str
   const g = genre(doc.params.genre)
   const melody = doc.tracks.find((x) => x.role === 'melody')?.notes ?? []
   const motif = sectionId ? doc.seedInfo.motif : doc.seedInfo.motif.map((m, i) => (i === 0 ? m : snapToScale(m + (cc.r() < 0.5 ? 2 : -2), doc.key)))
-  const fresh = secs.flatMap((sec) => {
+  const fresh = secs.filter((sec) => playsIn(t, sec)).flatMap((sec) => {
+    const st = sectionStyle(sec, g)
     switch (t.role) {
       case 'melody': return writeMelody(cc, sec, motif, doc.seedInfo.rhythm, t.instrument, 'melody')
       case 'source': return writeMelody(cc, sec, motif, doc.seedInfo.rhythm.map((x) => x * 2), t.instrument, 'source')
       case 'counter': return writeCounter(cc, sec, melody, t.instrument)
-      case 'harmony': return writeHarmony(cc, sec, t.instrument, cc.r() < 0.5 ? 'sustain' : 'comp')
+      case 'harmony': return writeHarmony(cc, sec, t.instrument, st.power && instrument(t.instrument).synth === 'guitar' ? 'power' : cc.r() < 0.5 ? 'sustain' : 'comp')
       case 'pad':
       case 'texture': return writeHarmony(cc, sec, t.instrument, 'sustain')
       case 'arp': return writeHarmony(cc, sec, t.instrument, 'arp')
-      case 'bass': return writeBass(cc, sec, t.instrument, cc.r() < 0.3 ? 'pop' : g.drums)
-      case 'drums': return writeDrums(cc, sec, g.drums)
+      case 'bass': return writeBass(cc, sec, t.instrument, cc.r() < 0.3 ? 'pop' : st.drums)
+      case 'drums': return writeDrums(cc, sec, st.drums)
     }
   })
   const inSecs = (n: Note) => secs.some((sec) => n.start >= sec.startBar * bpb && n.start < (sec.startBar + sec.bars) * bpb)

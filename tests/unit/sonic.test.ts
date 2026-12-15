@@ -445,3 +445,32 @@ describe('Sonic tempo and Core Audio', () => {
     expect(readFileSync(ex.files[0]).subarray(4, 8).toString()).toBe('ftyp')
   }, 60_000)
 })
+
+describe('Sonic per-section direction and instrumentation', () => {
+  it('reads a multi-part brief into section styles, honours every instrument and explains a text seed correctly', () => {
+    const direction = 'an original rock opera: a tender piano ballad opening, a theatrical choir and strings middle, a heavy guitar and drums climax, then a quiet piano ending'
+    const d = compose(null, { genre: 'rock', complexity: 1, duration: 180, direction, instrumentation: ['piano', 'strings', 'choir', 'organ', 'guitar', 'bass', 'drums'] }, 'Opera')
+    const by = (role: string) => d.sections.filter((s) => s.role === role)
+    expect(by('intro')[0]).toMatchObject({ style: 'classical', instruments: ['piano'] })
+    expect(by('development')[0].style).toBe('orchestral')
+    expect(by('climax')[0].style).toBe('metal')
+    expect(by('outro')[0]).toMatchObject({ style: 'classical', instruments: ['piano'] })
+    // Every requested instrument has a part.
+    for (const i of ['piano', 'strings', 'choir', 'organ', 'guitar', 'bass', 'drums']) expect(d.tracks.some((t) => t.instrument === i), i).toBe(true)
+    const bpb = 4
+    const inSec = (sec: { startBar: number; bars: number }) => (n: { start: number }) => n.start >= sec.startBar * bpb && n.start < (sec.startBar + sec.bars) * bpb
+    const drums = d.tracks.find((t) => t.instrument === 'drums')!
+    const guitar = d.tracks.find((t) => t.instrument === 'guitar')!
+    expect(drums.notes.filter(inSec(by('intro')[0])).length).toBe(0) // solo piano opening
+    expect(drums.notes.filter(inSec(by('climax')[0])).length).toBeGreaterThan(by('climax')[0].bars * 16) // metal kick sixteenths
+    expect(guitar.notes.filter(inSec(by('climax')[0])).length).toBeGreaterThan(0)
+    expect(guitar.notes.filter(inSec(by('outro')[0])).length).toBe(0)
+    expect(d.tracks.filter((t) => t.role !== 'melody').every((t) => t.notes.filter(inSec(by('outro')[0])).length === 0)).toBe(true)
+    expect(d.explain.join(' ')).not.toMatch(/pure tone/)
+    expect(d.explain.join(' ')).toMatch(/description/)
+    expect(coherence(d).rangeViolations).toBe(0)
+    // Regenerating keeps the section rules.
+    const r = regenerate(d, drums.id)
+    expect(r.tracks.find((t) => t.id === drums.id)!.notes.filter(inSec(by('intro')[0])).length).toBe(0)
+  })
+})

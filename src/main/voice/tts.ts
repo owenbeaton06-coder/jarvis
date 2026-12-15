@@ -13,7 +13,8 @@ export interface Clip {
 
 export interface TextToSpeech {
   readonly id: string
-  synthesize(text: string, signal?: AbortSignal): Promise<Clip>
+  /** `profile` selects a delivery profile where the engine supports it (the JARVIS Voice Engine). */
+  synthesize(text: string, signal?: AbortSignal, o?: { profile?: string }): Promise<Clip>
 }
 
 export class MacSay implements TextToSpeech {

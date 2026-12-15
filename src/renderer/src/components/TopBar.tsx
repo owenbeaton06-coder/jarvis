@@ -47,7 +47,7 @@ export function TopBar() {
   const services = useStore((s) => s.services)
   const google = useStore((s) => s.google)
   const mail = useStore((s) => s.mailOverview)
-  const tts = serviceChip(services?.tts, services?.tts.engine === 'fishaudio' ? 'Fish' : 'Voice')
+  const tts = serviceChip(services?.tts, 'Voice')
   const b = system?.battery
   const BatIcon = !b ? Plug : b.charging ? BatteryCharging : b.percent > 70 ? BatteryFull : b.percent > 30 ? BatteryMedium : BatteryLow
   const online = system?.network.online

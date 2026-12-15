@@ -28,7 +28,8 @@ const dataDir = mkdtempSync(join(tmpdir(), 'jarvis-e2e-'))
 /** Editors (VS Code, Cursor) export ELECTRON_RUN_AS_NODE to child processes, which breaks launching Electron. */
 function cleanEnv(): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v
+  // JARVIS_KOKORO_DIR is for the voice-engine spec only: these profiles must start without the voice model.
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE' && k !== 'JARVIS_KOKORO_DIR') env[k] = v
   return env
 }
 const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const)
@@ -297,16 +298,24 @@ test('settings: permissions grouped by capability; always-ask tools cannot be al
   await page.keyboard.press('Escape')
 })
 
-test('voice settings: Fish Audio panel searches the real voice library and stays honest about status', async () => {
+test('voice settings: the JARVIS voice panel is honest about installation and keeps a working fallback', async () => {
   await page.locator('button[title^="Settings"]').click()
   const nav = page.locator('nav', { hasText: 'System config' })
   await nav.getByRole('button', { name: 'Voice' }).click()
-  await expect(page.getByText('Fish Audio · unconfigured', { exact: false })).toBeVisible()
-  await expect(page.getByText(/Using macOS voice until this is fixed/).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Use', exact: true }).first()).toBeVisible({ timeout: 20000 })
-  await page.getByRole('button', { name: 'Use', exact: true }).first().click()
+  const id = page.getByTestId('voice-identity')
+  await expect(id).toContainText('JARVIS Original Voice')
+  await expect(id).toContainText('British Cinematic AI')
+  await expect(id).toContainText('Not installed')
+  await expect(page.getByTestId('voice-install')).toContainText(/Install voice \(\d+ MB\)/)
+  await expect(page.getByTestId('voice-test')).toBeDisabled()
+  await expect(page.getByText(/not installed yet/).first()).toBeVisible()
   const s = await call('settings.get')
-  expect(s.voice.fish.voiceId).toMatch(/^[0-9a-f]{32}$/)
+  expect(s.voice.tts).toBe('jarvis')
+  expect(s.voice.fish).toBeUndefined()
+  // Pronunciation intelligence works without the model.
+  await page.getByTestId('voice-probe').fill('Revenue rose 12% to $2.5bn on 2026-12-15 at 14:30.')
+  await page.getByTestId('voice-probe').press('Enter')
+  await expect(page.getByTestId('voice-probed')).toContainText('twelve per cent to two point five billion dollars on the fifteenth of December twenty twenty-six at two thirty in the afternoon')
   await page.screenshot({ path: 'test-results/voice-settings.png' })
   await nav.getByRole('button', { name: 'AI Providers' }).click()
   await expect(page.getByText('GroqCloud', { exact: true })).toBeVisible()
@@ -364,7 +373,7 @@ test('workspaces: timeline with bookmarks, project intelligence, profile, knowle
 
 test.describe('upgrade migration', () => {
   for (const withKey of [false, true]) {
-    test(`old defaults move to Groq + Fish ${withKey ? 'but a configured Anthropic provider is kept' : 'when no key was ever saved'}`, async () => {
+    test(`old defaults move to Groq and the JARVIS voice ${withKey ? 'but a configured Anthropic provider is kept' : 'when no key was ever saved'}`, async () => {
       const dir = mkdtempSync(join(tmpdir(), 'jarvis-mig-'))
       // First run: create an old-style profile (Anthropic + macOS voice + on-device STT).
       let a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
@@ -381,14 +390,21 @@ test.describe('upgrade migration', () => {
       await a.close()
       const Database = (await import('better-sqlite3')).default
       const db = new Database(join(dir, 'jarvis.db'))
-      db.prepare("DELETE FROM settings WHERE key = 'migration.groq-fish'").run()
+      db.prepare("DELETE FROM settings WHERE key IN ('migration.groq-fish', 'migration.jarvis-voice')").run()
+      // An older profile also stored Fish Audio settings: they must be moved to the JARVIS voice and removed.
+      const row = db.prepare("SELECT value FROM settings WHERE key = 'app'").get() as { value: string }
+      const st = JSON.parse(row.value)
+      st.voice.fish = { voiceId: 'x', voiceName: 'old', model: 's2.1-pro-free', latency: 'balanced', speed: 1, volume: 0 }
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'app'").run(JSON.stringify(st))
       db.close()
       a = await electron.launch({ args: [join(import.meta.dirname, '../../out/main/index.js')], env: { ...cleanEnv(), JARVIS_USER_DATA: dir, JARVIS_NO_MIC: '1', JARVIS_TEST_NO_LOGIN: '1' } })
       p = await mainWindow(a)
       await p.waitForSelector('text=J.A.R.V.I.S.')
       const s = await p.evaluate(() => (window as any).jarvis.call('settings.get'))
       expect(s.provider).toBe(withKey ? 'anthropic' : 'groq')
-      expect(s.voice.tts).toBe('fishaudio')
+      expect(s.voice.tts).toBe('jarvis')
+      expect(s.voice.fish).toBeUndefined()
+      expect(s.voice.engine).toMatchObject({ quality: 'standard', profile: 'conversation' })
       expect(s.voice.stt).toBe('groq')
       await a.close()
     })

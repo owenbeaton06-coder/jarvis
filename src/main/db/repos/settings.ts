@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: 'standby',
   location: null,
   voice: {
-    tts: 'fishaudio',
+    tts: 'jarvis',
     macVoice: 'Daniel',
     openaiVoice: 'onyx',
     elevenVoiceId: '',
@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
     whisperModel: 'small.en',
     groqSttModel: 'whisper-large-v3-turbo',
     micDeviceId: '',
-    fish: { voiceId: '65c0b8155c464a648161af8877404f11', voiceName: 'Brian British', model: 's2.1-pro-free', latency: 'balanced', speed: 1, volume: 0 }
+    engine: { speed: 1, pitch: 0, volume: 1, quality: 'standard', profile: 'conversation', character: 0.35 }
   },
   permissions: {},
   newsFeeds: [

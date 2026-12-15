@@ -4,22 +4,22 @@
 import type { MainEvent, ServiceStatus, Settings } from '@shared/types'
 import type { SecretVault } from '../secrets'
 import { ElevenLabsSpeech, MacSay, OpenAISpeech, sayPcm16k, type TextToSpeech } from './tts'
-import { FishAudioClient, FishAudioError, FishAudioSpeech } from './fish'
+import type { JarvisVoiceEngine } from './engine/engine'
 import { OpenAITranscriber, groqTranscriber, type SpeechToText } from './stt'
 
-const TTS_LABEL: Record<string, string> = { fishaudio: 'Fish Audio', macsay: 'macOS voice', openai: 'OpenAI voice', elevenlabs: 'ElevenLabs' }
+const TTS_LABEL: Record<string, string> = { jarvis: 'JARVIS Original Voice', macsay: 'macOS voice', openai: 'OpenAI voice', elevenlabs: 'ElevenLabs' }
 const STT_LABEL: Record<string, string> = { groq: 'Groq Whisper', local: 'On-device Whisper', openai: 'OpenAI transcription' }
 
 const blank = (engine: string, label: string): ServiceStatus => ({ engine, label, state: 'untested', message: null, fallback: null, checkedAt: null, latencyMs: null })
 
 /** Errors that mean "stop using this engine until the user changes something". */
 function isHard(e: unknown): boolean {
-  if (e instanceof FishAudioError) return e.kind === 'auth' || e.kind === 'credit' || e.kind === 'voice'
+  if (/voice model is not installed/i.test(errMsg(e))) return true
   const status = (e as { status?: number })?.status
   return status === 401 || status === 403 || status === 404
 }
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const isNetwork = (e: unknown) => (e instanceof FishAudioError && e.kind === 'network') || /ECONN|ENOTFOUND|network|fetch failed|Connection error/i.test(errMsg(e))
+const isNetwork = (e: unknown) => /ECONN|ENOTFOUND|network|fetch failed|Connection error/i.test(errMsg(e))
 
 export class VoiceServices {
   private tts: ServiceStatus
@@ -32,7 +32,9 @@ export class VoiceServices {
     private vault: SecretVault,
     private emit: (e: MainEvent) => void,
     private local: () => Promise<SpeechToText>,
-    private log: (m: string, e?: unknown) => void
+    private log: (m: string, e?: unknown) => void,
+    /** The JARVIS Voice Engine (the default voice; on-device). */
+    private jarvis: () => JarvisVoiceEngine | null = () => null
   ) {
     const v = settings().voice
     this.tts = blank(v.tts, TTS_LABEL[v.tts])
@@ -50,7 +52,7 @@ export class VoiceServices {
   }
 
   private missingTts(v: Settings['voice']): string | null {
-    if (v.tts === 'fishaudio' && !this.vault.get('fishaudio')) return 'No Fish Audio API key is configured (Settings → Voice).'
+    if (v.tts === 'jarvis' && !this.jarvis()?.ready()) return 'The JARVIS voice model is not installed yet (Settings → Voice → Install voice, about 88 MB). Using the macOS voice until then.'
     if (v.tts === 'openai' && !this.vault.get('openai')) return 'No OpenAI key is configured.'
     if (v.tts === 'elevenlabs' && !this.vault.get('elevenlabs')) return 'No ElevenLabs key is configured.'
     if (v.tts === 'elevenlabs' && !v.elevenVoiceId) return 'Choose an ElevenLabs voice ID.'
@@ -65,8 +67,8 @@ export class VoiceServices {
   /** Reset status whenever the relevant configuration or key changes. */
   private sync(): void {
     const v = this.settings().voice
-    const k = (n: 'fishaudio' | 'openai' | 'elevenlabs' | 'groq') => (this.vault.get(n) ?? '').slice(-6)
-    const ttsFp = [v.tts, v.fish.voiceId, v.fish.model, v.macVoice, v.openaiVoice, v.elevenVoiceId, k('fishaudio'), k('openai'), k('elevenlabs')].join('|')
+    const k = (n: 'openai' | 'elevenlabs' | 'groq') => (this.vault.get(n) ?? '').slice(-6)
+    const ttsFp = [v.tts, JSON.stringify(v.engine), this.jarvis()?.ready() ?? false, v.macVoice, v.openaiVoice, v.elevenVoiceId, k('openai'), k('elevenlabs')].join('|')
     if (ttsFp !== this.ttsFp) {
       this.ttsFp = ttsFp
       const why = this.missingTts(v)
@@ -87,7 +89,7 @@ export class VoiceServices {
   private primaryTts(): TextToSpeech | null {
     const v = this.settings().voice
     if (this.missingTts(v)) return null
-    if (v.tts === 'fishaudio') return new FishAudioSpeech(this.vault.get('fishaudio')!, v.fish)
+    if (v.tts === 'jarvis') return this.jarvis()
     if (v.tts === 'openai') return new OpenAISpeech(this.vault.get('openai')!, v.openaiVoice, Math.max(0.5, Math.min(2, v.rate / 185)))
     if (v.tts === 'elevenlabs') return new ElevenLabsSpeech(this.vault.get('elevenlabs')!, v.elevenVoiceId)
     return null
@@ -124,7 +126,7 @@ export class VoiceServices {
     this.publish()
   }
 
-  /** Real connection test: account credit (no cost), then the chosen voice exists and is allowed. */
+  /** Real check of the chosen engine: a short synthesis (on-device for the JARVIS voice). */
   async verifyTts(): Promise<ServiceStatus> {
     this.sync()
     const v = this.settings().voice
@@ -133,16 +135,11 @@ export class VoiceServices {
     this.publish()
     const t0 = Date.now()
     try {
-      if (v.tts === 'fishaudio') {
-        const client = new FishAudioClient(this.vault.get('fishaudio'))
-        const credit = await client.credit()
-        if (v.fish.model !== 's2.1-pro-free' && Number(credit) <= 0) {
-          this.tts = { ...this.tts, state: 'online', message: null, fallback: null, detail: `API credit: ${credit} — the paid model “${v.fish.model}” needs credit, so JARVIS will use the free s2.1-pro-free model`, checkedAt: new Date().toISOString(), latencyMs: Date.now() - t0 }
-          this.publish()
-          return this.tts
-        }
-        if (v.fish.voiceId && !(await client.voice(v.fish.voiceId))) throw new FishAudioError('The selected Fish Audio voice could not be found.', 'voice')
-        this.tts = { ...this.tts, state: 'online', message: null, fallback: null, detail: `API credit: ${credit}`, checkedAt: new Date().toISOString(), latencyMs: Date.now() - t0 }
+      if (v.tts === 'jarvis') {
+        // A real synthesis on this Mac, through the production engine.
+        await this.jarvis()!.synthesize('Ready.', undefined, { profile: 'conversation' })
+        const st = this.jarvis()!.stats()
+        this.tts = { ...this.tts, state: 'online', message: null, fallback: null, detail: `On-device · ${st.quality === 'high' ? 'high quality' : 'standard quality'} · model ${st.loadMs ?? '—'} ms to load`, checkedAt: new Date().toISOString(), latencyMs: Date.now() - t0 }
       } else {
         // Other engines have no free status endpoint: synthesize a word.
         const engine = this.primaryTts() ?? this.fallbackTts()

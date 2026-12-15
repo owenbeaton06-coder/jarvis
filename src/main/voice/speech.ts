@@ -4,7 +4,6 @@ import type { MainEvent } from '@shared/types'
 import type { SpeechSink } from '../llm/orchestrator'
 import { SentenceSplitter, speakable, type Clip, type TextToSpeech } from './tts'
 import type { VoiceServices } from './services'
-import { FishAudioSpeech } from './fish'
 
 export class SpeechService {
   private gen = 0
@@ -32,12 +31,12 @@ export class SpeechService {
     if (was !== this.generating > 0) this.emit({ type: 'tts-generating', active: this.generating > 0 })
   }
 
-  private async synth(engine: TextToSpeech, fallback: TextToSpeech | null, text: string, signal: AbortSignal): Promise<Clip | null> {
+  private async synth(engine: TextToSpeech, fallback: TextToSpeech | null, text: string, signal: AbortSignal, profile?: string): Promise<Clip | null> {
     this.setGenerating(1)
     try {
       const t0 = Date.now()
-      const clip = await engine.synthesize(text, signal)
-      this.services.reportTts(true, engine.id, { latencyMs: engine instanceof FishAudioSpeech ? engine.lastTtfbMs : Date.now() - t0 })
+      const clip = await engine.synthesize(text, signal, { profile })
+      this.services.reportTts(true, engine.id, { latencyMs: Date.now() - t0 })
       return clip
     } catch (e) {
       if (signal.aborted) return null
@@ -50,7 +49,8 @@ export class SpeechService {
     }
   }
 
-  sink(): SpeechSink {
+  /** A speech stream; `profile` is the delivery profile (conversation, briefing, critical, casual, research). */
+  sink(profile?: string): SpeechSink {
     const gen = ++this.gen
     const splitter = new SentenceSplitter()
     const controller = new AbortController()
@@ -63,7 +63,7 @@ export class SpeechService {
       const n = seq++
       // Start synthesizing immediately (pipelined), but deliver clips strictly in order.
       chosen ??= this.services.ttsEngine()
-      const pending = this.synth(chosen.engine, chosen.fallback, text, controller.signal)
+      const pending = this.synth(chosen.engine, chosen.fallback, text, controller.signal, profile)
       chain = chain.then(async () => {
         const clip = await pending
         if (gen !== this.gen) return
@@ -86,13 +86,13 @@ export class SpeechService {
     }
   }
 
-  say(text: string): void {
-    const s = this.sink()
+  say(text: string, profile?: string): void {
+    const s = this.sink(profile)
     s.feed(text)
     s.end()
   }
 
-  /** Play an already-encoded clip (e.g. a Fish Audio voice sample) through the normal pipeline. */
+  /** Play an already-encoded clip (e.g. a voice test) through the normal pipeline. */
   playClip(audio: Buffer, mime: string, text: string): void {
     const gen = ++this.gen
     this.emit({ type: 'tts-audio', gen, seq: 0, audio: new Uint8Array(audio), mime, text })

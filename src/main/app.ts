@@ -47,7 +47,7 @@ import type { OutgoingAttachment } from '@shared/types'
 import { IntelService } from './intel'
 import { Notifier } from './notifier'
 import { buildBriefing, spokenBriefing } from './briefing'
-import { diagnoseFish, diagnoseGroq, type ExtraCheck } from './diagnostics'
+import { diagnoseGroq, diagnoseVoice, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
 import { GmailClient, type MailApi } from './integrations/google/gmail'
@@ -59,7 +59,19 @@ import { VoiceController, parseYesNo } from './voice/controller'
 import { WakeWordDetector } from './voice/wakeWord'
 import { LocalWhisper, Vad, type SpeechToText } from './voice/stt'
 import { VoiceServices } from './voice/services'
-import { FishAudioClient, FishAudioSpeech, isFishSampleUrl } from './voice/fish'
+import { DEFAULT_ENGINE_SETTINGS, JarvisVoiceEngine } from './voice/engine/engine'
+/** Original sample lines for the voice test, one per delivery profile. */
+const VOICE_SAMPLES = {
+  conversation: 'Good evening. I have gone through the afternoon’s messages, and nothing needs you before dinner. Shall I keep an eye on things?',
+  briefing: 'Your morning briefing. Three meetings today, the first at nine thirty. Markets opened flat. Two packages arrive this afternoon.',
+  critical: 'Attention. The backup drive is nearly full. I have paused the overnight archive until there is space.',
+  casual: 'All quiet on my end. The coffee machine, however, appears to have strong opinions about its descaling schedule.',
+  research: 'Here is the short version. The study followed four hundred patients for two years. The effect was real, but smaller than the headlines suggest.'
+} as const
+import { ModelStore } from './voice/engine/models'
+import { JARVIS_VOICE, PROFILES } from './voice/engine/identity'
+import { phonemizeBritish } from './voice/engine/kokoro'
+import { pronounce, type PronunciationEntry } from './voice/engine/pronunciation'
 import { listMacVoices } from './voice/tts'
 import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
@@ -233,6 +245,8 @@ export class JarvisApp {
   paper!: PaperModule
   hockey!: HockeyModule
   sonic!: SonicModule
+  voiceModels!: ModelStore
+  voiceEngine!: JarvisVoiceEngine
   comms!: CommsModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
@@ -699,7 +713,11 @@ export class JarvisApp {
       changed: (entity) => this.emit({ type: 'data-changed', entity }),
       requestCalendar: () => this.requestMacAccess('calendar')
     })
-    this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log)
+    // JARVIS Voice Engine: the one speech-generation service (on-device). Test profiles may point at an
+    // already-installed model (JARVIS_KOKORO_DIR); otherwise models live in the app's data folder.
+    this.voiceModels = new ModelStore(process.env.JARVIS_USER_DATA && process.env.JARVIS_KOKORO_DIR ? process.env.JARVIS_KOKORO_DIR : join(paths.dataDir, 'models', 'kokoro-82m-v1.0'))
+    this.voiceEngine = new JarvisVoiceEngine({ store: this.voiceModels, settings: () => ({ ...DEFAULT_ENGINE_SETTINGS, ...this.settings.voice.engine }), custom: () => this.pronunciations(), cacheDir: join(paths.dataDir, 'voice-cache'), log: this.log })
+    this.voiceServices = new VoiceServices(() => this.settings, this.vault, emit, () => this.ensureStt(), this.log, () => this.voiceEngine)
     this.speech = new SpeechService(this.voiceServices, emit, this.log)
     this.providers = new ProviderManager(() => this.settings, this.vault, emit)
     this.personality = new PersonalityService({
@@ -1272,6 +1290,7 @@ export class JarvisApp {
       requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1'
     })
     this.migrateToGroqFish()
+    this.migrateToJarvisVoice()
     this.repos.reports.failStale()
     const pruned = this.repos.conversations.prune(this.settings.memory.retentionDays)
     if (pruned) this.log(`retention: removed ${pruned} old conversation(s)`)
@@ -2113,7 +2132,7 @@ export class JarvisApp {
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
-    if (s.briefing.voice) this.speech.say(spoken)
+    if (s.briefing.voice) this.speech.say(spoken, 'briefing')
     return true
   }
 
@@ -2166,7 +2185,7 @@ export class JarvisApp {
   }
 
   /**
-   * One-time move to the GroqCloud + Fish Audio defaults. Only defaults the user never acted on
+   * One-time move to the GroqCloud defaults (and the JARVIS voice). Only defaults the user never acted on
    * are changed: a provider whose key was never saved, the old macOS-voice and on-device STT defaults.
    */
   private migrateToGroqFish(): void {
@@ -2177,11 +2196,36 @@ export class JarvisApp {
     const hasKey = (n: 'anthropic' | 'openai' | 'custom') => !!this.vault.status().find((x) => x.name === n)?.configured
     if ((s.provider === 'anthropic' && !hasKey('anthropic')) || (s.provider === 'openai' && !hasKey('openai'))) patch.provider = 'groq'
     const voice = { ...s.voice }
-    if (voice.tts === 'macsay') voice.tts = 'fishaudio'
+    if (voice.tts === 'macsay') voice.tts = 'jarvis'
     if (voice.stt === 'local') voice.stt = 'groq'
     if (voice.tts !== s.voice.tts || voice.stt !== s.voice.stt) patch.voice = voice
     if (Object.keys(patch).length) this.repos.settings.update(patch)
     db.prepare("INSERT INTO settings (key, value) VALUES ('migration.groq-fish', ?)").run(new Date().toISOString())
+  }
+
+  /** One-time move from Fish Audio (removed) to the JARVIS Original Voice. */
+  private migrateToJarvisVoice(): void {
+    const db = this.repos.db.$raw
+    if (db.prepare("SELECT 1 FROM settings WHERE key = 'migration.jarvis-voice'").get()) return
+    // Settings are one JSON document that updates deep-merge into, so the old Fish Audio block is removed
+    // by rewriting the stored document (nothing else in it changes).
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'app'").get() as { value: string } | undefined
+    if (row) {
+      const stored = JSON.parse(row.value) as { voice?: Record<string, unknown> }
+      if (stored.voice) {
+        if (stored.voice.tts === 'fishaudio') stored.voice.tts = 'jarvis'
+        delete stored.voice.fish
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'app'").run(JSON.stringify(stored))
+      }
+    }
+    // The Fish Audio key is no longer used by anything: remove it from JARVIS's store (it is not read).
+    this.vault.clear('fishaudio' as never)
+    db.prepare("INSERT INTO settings (key, value) VALUES ('migration.jarvis-voice', ?)").run(new Date().toISOString())
+  }
+
+  /** Custom pronunciations (names, companies, players, terms) used by the JARVIS voice everywhere. */
+  pronunciations(): PronunciationEntry[] {
+    return (this.repos.db.$raw.prepare('SELECT term, say, ipa, category FROM voice_pronunciations ORDER BY term').all() as PronunciationEntry[]).map((r) => ({ ...r }))
   }
 
   /** Run the provider audit; results (without keys or audio) are persisted for the diagnostics screen. */
@@ -2210,36 +2254,23 @@ export class JarvisApp {
             ]
           ]
         : []
-    const fishExtra: ExtraCheck[] =
-      s.voice.tts === 'fishaudio' && this.vault.get('fishaudio')
-        ? [
-            [
-              'JARVIS speech engine (FishAudioSpeech.synthesize)',
-              async () => {
-                const engine = new FishAudioSpeech(this.vault.get('fishaudio')!, s.voice.fish)
-                const clip = await engine.synthesize('Diagnostics complete.')
-                return { ok: clip.audio.length > 1000, ms: engine.lastTtfbMs ?? undefined, detail: `${(clip.audio.length / 1024).toFixed(1)} KB ${clip.mime} · first audio after ${engine.lastTtfbMs} ms` }
-              }
-            ]
-          ]
-        : []
-    const [groq, fish] = await Promise.all([diagnoseGroq(this.vault, s, groqExtra), diagnoseFish(this.vault, s, fishExtra)])
+    const [groq, voice] = await Promise.all([diagnoseGroq(this.vault, s, groqExtra), diagnoseVoice(this.voiceEngine, s)])
     const prev = this.lastDiagnostics()
     const result: DiagnosticsResult = {
       groq,
-      fish: fish.diag,
-      lastSuccess: { groq: groq.ok ? groq.ranAt : (prev?.lastSuccess.groq ?? null), fish: fish.diag.ok ? fish.diag.ranAt : (prev?.lastSuccess.fish ?? null) }
+      voice: voice.diag,
+      lastSuccess: { groq: groq.ok ? groq.ranAt : (prev?.lastSuccess.groq ?? null), voice: voice.diag.ok ? voice.diag.ranAt : (prev?.lastSuccess.voice ?? null) }
     }
     this.saveDiagnostics(result)
     // A passing audit is also a real, successful request: let the live statuses reflect it.
     if (groq.ok && s.provider === 'groq') void this.providers.verify(false)
-    if (fish.diag.ok && s.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
+    if (voice.diag.ok && s.voice.tts === 'jarvis') void this.voiceServices.verifyTts()
     if (groq.ok && s.voice.stt === 'groq') void this.voiceServices.verifyStt()
-    return { ...result, fishClip: fish.clip }
+    return { ...result, voiceClip: voice.clip }
   }
 
   private saveDiagnostics(r: DiagnosticsResult): void {
-    const { fishClip: _drop, ...clean } = r
+    const { voiceClip: _drop, ...clean } = r
     this.repos.db.$raw.prepare("INSERT INTO settings (key, value) VALUES ('diagnostics.last', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(clean))
   }
 
@@ -2382,7 +2413,7 @@ export class JarvisApp {
   /** CLI: `JARVIS --diagnose` writes a key-free report to the data folder. */
   async diagnoseToFile(): Promise<string> {
     const r = await this.runDiagnostics()
-    const { fishClip: _c, ...clean } = r
+    const { voiceClip: _c, ...clean } = r
     const file = join(this.paths.dataDir, 'diagnostics.json')
     // Include the live statuses the interface shows (non-sensitive), so the report proves they agree.
     await new Promise((res) => setTimeout(res, 1500))
@@ -3092,7 +3123,6 @@ export class JarvisApp {
               .then(() => this.market.refreshPortfolio())
               .catch((e) => this.log(`${name} connect/refresh failed`, e))
         }
-        if (name === 'fishaudio' && this.settings.voice.tts === 'fishaudio') void this.voiceServices.verifyTts()
         if (name === 'groq' && this.settings.voice.stt === 'groq') void this.voiceServices.verifyStt()
         return st
       },
@@ -3255,12 +3285,40 @@ export class JarvisApp {
         return st
       },
       'voice.testStt': () => this.voiceServices.verifyStt(),
-      'voice.fishVoices': (q) => new FishAudioClient(this.vault.get('fishaudio')).voices(q),
-      'voice.previewSample': async (url, title) => {
-        if (!isFishSampleUrl(url)) throw new Error('Only Fish Audio sample URLs can be previewed.')
-        const res = await fetch(url, { signal: AbortSignal.timeout(20000) })
-        if (!res.ok) throw new Error(`Could not load the sample (${res.status}).`)
-        this.speech.playClip(Buffer.from(await res.arrayBuffer()), 'audio/mpeg', title)
+      // ---------------- JARVIS Voice Engine ----------------
+      'voice.engine': () => ({ identity: { name: JARVIS_VOICE.name, direction: JARVIS_VOICE.direction, description: JARVIS_VOICE.description, version: JARVIS_VOICE.version }, profiles: Object.values(PROFILES), installed: { standard: this.voiceModels.installed('standard'), high: this.voiceModels.installed('high') }, missingBytes: { standard: this.voiceModels.missingBytes('standard'), high: this.voiceModels.missingBytes('high') }, downloading: this.voiceModels.downloading, progress: this.voiceModels.progress, stats: this.voiceEngine.stats(), settings: { ...DEFAULT_ENGINE_SETTINGS, ...this.settings.voice.engine }, active: this.settings.voice.tts === 'jarvis' }),
+      'voice.installEngine': async (quality) => {
+        const q = z.enum(['standard', 'high']).parse(quality ?? 'standard')
+        let last = 0
+        await this.voiceModels.install(q, () => {
+          if (Date.now() - last > 300) (last = Date.now()), this.emit({ type: 'data-changed', entity: 'settings' })
+        })
+        this.emit({ type: 'data-changed', entity: 'settings' })
+        return this.voiceServices.verifyTts()
+      },
+      'voice.testEngine': async (profile, text) => {
+        const p = z.enum(['conversation', 'briefing', 'critical', 'casual', 'research']).parse(profile ?? this.settings.voice.engine.profile)
+        const t = z.string().min(1).max(600).optional().parse(text) ?? VOICE_SAMPLES[p]
+        if (!this.voiceEngine.ready()) throw new Error('Install the JARVIS voice first (Settings → Voice).')
+        const t0 = Date.now()
+        const clip = await this.voiceEngine.synthesize(t, undefined, { profile: p })
+        this.speech.playClip(clip.audio, clip.mime, t)
+        return { ms: Date.now() - t0, stats: this.voiceEngine.stats() }
+      },
+      'voice.pronunciations': () => this.pronunciations(),
+      'voice.addPronunciation': (o) => {
+        const v = z.object({ term: z.string().min(1).max(80), say: z.string().max(200).nullable().optional(), ipa: z.string().max(200).nullable().optional(), category: z.enum(['name', 'company', 'technical', 'science', 'ticker', 'hockey', 'acronym', 'other']).optional() }).parse(o)
+        if (!v.say?.trim() && !v.ipa?.trim()) throw new Error('Give a respelling or IPA.')
+        this.repos.db.$raw.prepare('INSERT INTO voice_pronunciations (term, say, ipa, category, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(term) DO UPDATE SET say = excluded.say, ipa = excluded.ipa, category = excluded.category').run(v.term.trim(), v.say?.trim() || null, v.ipa?.trim().replace(/^\/|\/$/g, '') || null, v.category ?? 'other', new Date().toISOString())
+        return this.pronunciations()
+      },
+      'voice.removePronunciation': (term) => {
+        this.repos.db.$raw.prepare('DELETE FROM voice_pronunciations WHERE term = ?').run(z.string().max(80).parse(term))
+        return this.pronunciations()
+      },
+      'voice.previewPronunciation': async (text) => {
+        const spoken = pronounce(z.string().min(1).max(600).parse(text), this.pronunciations())
+        return { spoken, phonemes: await phonemizeBritish(spoken) }
       },
       'voice.voices': async () => {
         const all = await listMacVoices()

@@ -24,7 +24,7 @@ The central-intelligence requirement is met by design: every surface (chat, rese
 - **Memory:** semantic long-term memory with categories, importance, temporary items, a review queue for sensitive details, editing and deletion, and past-conversation summaries.
 - **Productivity:** tasks, notes and projects. A notification list with sync.
 - **Information:** web search, research reports with citations, news, weather and the daily briefing (on demand).
-- **Voice:** the "Hey JARVIS" wake word on the Mac, barge-in on the wake word, Fish Audio and macOS voices, and Groq or on-device transcription.
+- **Voice:** the "Hey JARVIS" wake word on the Mac, barge-in on the wake word, the JARVIS Original Voice (on-device) and macOS voices, and Groq or on-device transcription.
 - **Mac control:** open apps and URLs, a dev-environment launcher, approved shell and scripts, file read, create, move and trash, Spotlight search, media and volume.
 - **macOS Calendar and Reminders** (EventKit): list, create and edit.
 - **System monitor:** CPU, memory, disk, battery, network and apps, with sparklines.

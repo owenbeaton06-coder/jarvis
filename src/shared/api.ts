@@ -20,7 +20,6 @@ import type {
   ReportKind,
   ProviderStatus,
   ServiceStatus,
-  FishVoice,
   GoogleStatus,
   GoogleService,
   MailDraft,
@@ -79,7 +78,7 @@ export interface DiagStepView {
   detail: string
 }
 export interface ProviderDiagView {
-  provider: 'groq' | 'fishaudio'
+  provider: 'groq' | 'voice'
   ok: boolean
   summary: string
   config: Record<string, string | number | boolean | null>
@@ -88,11 +87,30 @@ export interface ProviderDiagView {
 }
 export interface DiagnosticsResult {
   groq: ProviderDiagView
-  fish: ProviderDiagView
-  /** Fish clip for the in-app playback check (only on the run that produced it). */
-  fishClip?: Uint8Array
+  voice: ProviderDiagView
+  /** Voice clip for the in-app playback check (only on the run that produced it). */
+  voiceClip?: Uint8Array
   playback?: { ok: boolean; seconds: number | null; error: string | null; at: string }
-  lastSuccess: { groq: string | null; fish: string | null }
+  lastSuccess: { groq: string | null; voice: string | null }
+}
+
+export type VoiceProfileId = 'conversation' | 'briefing' | 'critical' | 'casual' | 'research'
+export interface PronunciationView {
+  term: string
+  say: string | null
+  ipa: string | null
+  category: 'name' | 'company' | 'technical' | 'science' | 'ticker' | 'hockey' | 'acronym' | 'other'
+}
+export interface VoiceEngineView {
+  identity: { name: string; direction: string; description: string[]; version: number }
+  profiles: { id: VoiceProfileId; name: string; describe: string }[]
+  installed: { standard: boolean; high: boolean }
+  missingBytes: { standard: number; high: number }
+  downloading: boolean
+  progress: { done: number; total: number; file: string } | null
+  stats: { loaded: boolean; quality: 'standard' | 'high'; syntheses: number; cacheHits: number; lastLatencyMs: number | null; lastAudioS: number | null; lastRtf: number | null; loadMs: number | null; rssMB: number; lastError: string | null }
+  settings: { speed: number; pitch: number; volume: number; quality: 'standard' | 'high'; profile: VoiceProfileId; character: number }
+  active: boolean
 }
 
 export interface ToolInfo {
@@ -1048,8 +1066,15 @@ export interface Rpc {
   'voice.services': () => { tts: ServiceStatus; stt: ServiceStatus }
   'voice.testTts': () => ServiceStatus
   'voice.testStt': () => ServiceStatus
-  'voice.fishVoices': (q: { query?: string; mine?: boolean; language?: string; page?: number }) => { voices: FishVoice[]; hidden: number; total: number }
-  'voice.previewSample': (url: string, title: string) => void
+  /** JARVIS Voice Engine: identity, profiles, install state, measurements and settings. */
+  'voice.engine': () => VoiceEngineView
+  'voice.installEngine': (quality?: 'standard' | 'high') => ServiceStatus
+  /** Synthesize with the production engine and play it (TEST VOICE). */
+  'voice.testEngine': (profile?: VoiceProfileId, text?: string) => { ms: number; stats: VoiceEngineView['stats'] }
+  'voice.pronunciations': () => PronunciationView[]
+  'voice.addPronunciation': (o: { term: string; say?: string | null; ipa?: string | null; category?: PronunciationView['category'] }) => PronunciationView[]
+  'voice.removePronunciation': (term: string) => PronunciationView[]
+  'voice.previewPronunciation': (text: string) => { spoken: string; phonemes: string }
   /** Website: transcribe a short browser recording (base64) with the account's Groq key. */
   'voice.transcribe': (audioBase64: string, mime: string) => { text: string }
   'voice.micPermission': () => 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
@@ -1102,8 +1127,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'system.detail', 'system.history', 'system.refresh', 'system.monitorFocus', 'finance.overview', 'finance.portfolio', 'finance.report', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'tickr.status', 'tickr.connect', 'tickr.connectAlphaVantage', 'tickr.checkListings', 'tickr.listingIssues', 'tickr.confirmListing', 'tickr.refresh', 'tickr.search', 'tickr.quote', 'tickr.history', 'tickr.company', 'tickr.recommendation', 'tickr.recommendations', 'tickr.evaluateAll', 'tickr.intel', 'tickr.trades', 'tickr.recordTrade', 'tickr.undoTrade', 'tickr.previewHoldings', 'tickr.commitHoldings', 'tickr.watchlist', 'tickr.watch', 'tickr.unwatch', 'tickr.news', 'tickr.alerts', 'tickr.setAlerts', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'branches.list', 'branches.detail', 'systems.list', 'brain.plan', 'sii.overview', 'sii.updateSettings', 'sii.capabilities', 'sii.capabilityHistory', 'sii.assess', 'sii.analyze', 'sii.monitor', 'sii.proposals', 'sii.trace', 'sii.propose', 'sii.submit', 'sii.reject', 'sii.archive', 'sii.reopen', 'sii.approvals', 'sii.decide', 'sii.experiments', 'sii.startExperiment', 'sii.models', 'sii.deploy', 'sii.verify', 'sii.requestRollback', 'sii.devTasks', 'sii.metrics', 'sii.metricKeys', 'sii.llm', 'sii.research', 'sii.discoveries', 'sii.discoveryStatus', 'sii.proposeFromDiscovery', 'sii.history', 'sii.audit', 'sii.repoProjects', 'sii.export', 'kg.status', 'kg.slice', 'kg.node', 'kg.expand', 'kg.search', 'kg.ask', 'kg.timeline', 'kg.discoveries', 'kg.resolve', 'kg.confirm', 'kg.reject', 'kg.rejectEdge', 'kg.unmerge', 'kg.link', 'kg.maintain', 'kg.setNotion', 'kg.syncNotion', 'hockey.dashboard', 'hockey.search', 'hockey.player', 'hockey.team', 'hockey.standings', 'hockey.prospects', 'hockey.draft', 'hockey.draftClass', 'hockey.compare', 'hockey.trade', 'hockey.analytics', 'hockey.history', 'hockey.tactics', 'hockey.research', 'hockey.cycle', 'hockey.follow', 'hockey.addNote', 'hockey.addContract', 'hockey.scoutingSummary', 'hockey.me', 'hockey.saveMe', 'hockey.addGame', 'hockey.deleteGame', 'hockey.addGoal', 'hockey.setGoal', 'hockey.addLog', 'hockey.analyzeFootage', 'hockey.staff', 'hockey.availability', 'hockey.xgar', 'comms.status', 'comms.setSettings', 'comms.calls', 'comms.call', 'comms.refreshCall', 'comms.placeCall', 'comms.stopCall', 'comms.iphoneCall', 'comms.voices', 'comms.conversations', 'comms.enableMessages', 'comms.checkMessages', 'comms.messages', 'comms.sendMessage', 'comms.sent', 'comms.openPrivacy', 'sonic.overview', 'sonic.projects', 'sonic.project', 'sonic.createProject', 'sonic.updateProject', 'sonic.deleteProject', 'sonic.import', 'sonic.importFile', 'sonic.asset', 'sonic.analyze', 'sonic.setLicence', 'sonic.deleteAsset', 'sonic.compose', 'sonic.composition', 'sonic.compositions', 'sonic.edit', 'sonic.undo', 'sonic.redo', 'sonic.revisions', 'sonic.restore', 'sonic.saveVersion', 'sonic.render', 'sonic.compare', 'sonic.saveMidi', 'sonic.export', 'sonic.reveal', 'sonic.jobs', 'sonic.job', 'sonic.cancel', 'sonic.experiment', 'sonic.models', 'sonic.testModel', 'sonic.setModelEnabled', 'sonic.generate', 'sonic.find', 'sonic.theory', 'hockey.goalies', 'hockey.goalie', 'hockey.dna', 'hockey.comparables', 'hockey.translationTable', 'hockey.translate', 'hockey.regression', 'hockey.lines', 'hockey.chemistry', 'hockey.shotMap', 'hockey.agingCurve', 'hockey.draftHistory', 'hockey.draftClassReview', 'hockey.leaders', 'hockey.discoveries', 'hockey.discoveryStatus', 'hockey.investigate', 'hockey.runDiscovery', 'hockey.quality', 'hockey.scanQuality', 'hockey.news', 'hockey.syncNews', 'hockey.injuries', 'hockey.briefing', 'hockey.briefingPrefs', 'hockey.teammates', 'hockey.connection', 'hockey.clubAlumni', 'hockey.world', 'hockey.country', 'hockey.gamePrep', 'hockey.coachingStaff', 'hockey.postGame', 'hockey.recentGames', 'hockey.debateQuestions', 'hockey.startDebate', 'hockey.debates', 'hockey.debate', 'hockey.franchise', 'hockey.capSheet', 'hockey.setCap', 'hockey.teamPredictions', 'hockey.university', 'hockey.lesson', 'hockey.submitQuiz', 'hockey.personalProgress', 'hockey.teamCompare', 'hockey.leagues', 'hockey.league', 'hockey.leagueTeam', 'hockey.leaguePlayer', 'hockey.addLeague', 'hockey.updateLeague', 'hockey.setLeagueKey', 'hockey.syncLeague', 'hockey.directory', 'hockey.nationalities', 'hockey.profile', 'hockey.searchAll', 'hockey.games', 'hockey.watchlists', 'hockey.createWatchlist', 'hockey.renameWatchlist', 'hockey.deleteWatchlist', 'hockey.watch', 'hockey.updateWatch', 'hockey.unwatch', 'hockey.watchHistory', 'hockey.alerts', 'hockey.monitor', 'hockey.scout', 'hockey.scoutRuns', 'hockey.scoutRun', 'hockey.predictions', 'hockey.predictionPerformance', 'hockey.resolvePredictions', 'hockey.videos', 'hockey.video', 'hockey.uploadVideo', 'hockey.updateVideo', 'hockey.reprocessVideo', 'hockey.deleteVideo', 'hockey.claimTrack', 'hockey.assetCredits', 'paper.overview', 'paper.performance', 'paper.journal', 'paper.detail', 'paper.replay', 'paper.strategies', 'paper.promote', 'paper.reject', 'paper.settings', 'paper.setSettings', 'paper.reset', 'paper.cycle', 'paper.export', 'paper.accounts', 'tickr.logos', 'wf.overview', 'wf.department', 'wf.agents', 'wf.agent', 'wf.updateAgent', 'wf.createAgent', 'wf.agentLifecycle', 'wf.saveDepartment', 'wf.missions', 'wf.mission', 'wf.createMission', 'wf.missionControl', 'wf.updateMission', 'wf.updateTask', 'wf.addTask', 'wf.approvals', 'wf.decide', 'wf.cancelApproval', 'wf.collaboration', 'wf.performance', 'wf.analyze', 'wf.settings', 'wf.updateSettings', 'wf.schedules', 'wf.saveSchedule', 'wf.deleteSchedule', 'wf.memory', 'wf.correctMemory', 'wf.history', 'wf.rollback', 'wf.tools', 'wf.events', 'wf.models', 'hd.profile', 'hd.saveProfile', 'hd.domains', 'hd.addDomain', 'hd.setDomainActive', 'hd.deleteDomain', 'hd.skills', 'hd.addSkill', 'hd.updateSkill', 'hd.deleteSkill', 'hd.assessments', 'hd.assess', 'hd.exercises', 'hd.addExercise', 'hd.suggestExercise', 'hd.submitExercise', 'hd.evaluateExercise', 'hd.goals', 'hd.createGoal', 'hd.linkGoal', 'hd.suggestMilestones', 'hd.plans', 'hd.createPlan', 'hd.setStep', 'hd.adaptPlan', 'hd.archivePlan', 'hd.insights', 'hd.generateInsights', 'hd.setInsight', 'hd.reviews', 'hd.weeklyReview', 'hd.export', 'hd.deleteAll', 'video.list', 'video.detail', 'video.apply', 'video.ask', 'video.watch', 'video.delete', 'video.downloader', 'plugins.list', 'plugins.get', 'plugins.configure', 'plugins.connect', 'plugins.cancel', 'plugins.disconnect', 'plugins.test', 'plugins.sync', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.history', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'voice.fishVoices', 'voice.previewSample',
-  'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.openPrivacy'
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.engine', 'voice.installEngine', 'voice.testEngine', 'voice.pronunciations', 'voice.addPronunciation', 'voice.removePronunciation', 'voice.previewPronunciation', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.openPrivacy'
 ]
 
 export interface JarvisBridge {

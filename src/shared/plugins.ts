@@ -1,7 +1,7 @@
 // Plugins & Integrations: the shape every integration reports to Settings → Plugins. States come from
 // real checks (stored credentials, token validity, the last real API call), never assumed.
 
-export const PLUGIN_IDS = ['google-calendar', 'tasks', 'gmail', 'notion', 'canva', 'runway', 'gemini', 'openai-images', 'elevenlabs'] as const
+export const PLUGIN_IDS = ['google-calendar', 'tasks', 'gmail', 'notion', 'canva', 'runway', 'gemini', 'openai-images', 'elevenlabs', 'bland'] as const
 export type PluginId = (typeof PLUGIN_IDS)[number]
 
 export type PluginState = 'connected' | 'disconnected' | 'unconfigured' | 'connecting' | 'error'

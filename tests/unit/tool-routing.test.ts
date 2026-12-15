@@ -11,6 +11,11 @@ describe('tool routing', () => {
     expect(routeGroups('Summarize the PDF in my downloads', 'standby').has('files')).toBe(true)
     expect(routeGroups('How is my battery doing?', 'standby').has('system')).toBe(true)
   })
+  it('routes messages and phone calls to Communications, and not unrelated sentences', () => {
+    for (const q of ['Text Sam that I am running late', 'Send a message to mom', 'Any unread messages?', 'Who texted me today?', 'Read my iMessages', 'Call the dentist and book a cleaning for next week', 'Phone the restaurant and ask if they have a table', 'Give the pharmacy a call', 'Make a call to +1 416 555 0100', 'Did the AI call finish?']) expect(routeGroups(q, 'standby').has('comms'), q).toBe(true)
+    for (const q of ['What is on my calendar today?', 'How is McDavid doing this season?', 'Compose a cinematic piece from my beep', 'What is the weather tomorrow?', 'Play some music']) expect(routeGroups(q, 'standby').has('comms'), q).toBe(false)
+  })
+
   it('routes sound and music requests to Sonic Intelligence, and not everyday sentences', () => {
     for (const q of ['Analyse this sound', 'Compose a cinematic piece from my beep', 'Find the cinematic composition we created last week', 'Write a melody in D minor', 'Turn my recording into a jazz track', 'What frequency is beep.wav?', 'Show me the spectrogram', 'Make the strings louder in the mix and re-render', 'Export the stems', 'Explain the chord progression', 'Generate a sound effect of rain with ElevenLabs', 'Run an FFT on it', 'Create music for my video intro']) expect(routeGroups(q, 'standby').has('sonic'), q).toBe(true)
     for (const q of ['What is on my calendar today?', 'Email Sam about the meeting', 'How is McDavid doing this season?', 'Add milk to my list', 'What is the weather tomorrow?', 'Turn up the volume']) expect(routeGroups(q, 'standby').has('sonic'), q).toBe(false)

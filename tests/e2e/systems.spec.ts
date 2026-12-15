@@ -72,10 +72,10 @@ test('ten systems: navigation, dedicated screens, BRAIN coordination, TOOLS regi
   await expect(reg).toContainText('sonic_compose')
   await expect(reg).toContainText('always-confirm')
 
-  // VOICE lists what is not built, honestly.
+  // VOICE holds communications: iMessage and calling.
   await page.getByTestId('system-voice').click()
-  await expect(page.getByTestId('module-voice-imessage')).toContainText('not built')
-  await expect(page.getByTestId('module-voice-calling')).toContainText('not built')
+  await expect(page.getByTestId('module-voice-imessage')).toContainText('iMessage')
+  await expect(page.getByTestId('module-voice-calling')).toContainText('Bland')
 
   // Modules open their existing workspaces.
   await page.getByTestId('system-intelligence').click()

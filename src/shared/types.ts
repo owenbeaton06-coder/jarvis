@@ -4,7 +4,7 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth' | 'runway' | 'gemini' | 'nasa_ads' | 'twelvedata' | 'alphavantage' | 'hockeytech'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth' | 'runway' | 'gemini' | 'nasa_ads' | 'twelvedata' | 'alphavantage' | 'hockeytech' | 'bland'
 export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
@@ -595,7 +595,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' | 'evolution' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' | 'evolution' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'comms' }
   | { type: 'tools-design-ops'; projectId: number; ops: unknown[] }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'google-status'; status: GoogleStatus }

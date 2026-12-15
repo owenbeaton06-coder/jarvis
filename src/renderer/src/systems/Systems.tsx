@@ -50,6 +50,7 @@ export function openModule(mod: SystemModule, system: SystemId) {
       const extra: Record<string, unknown> = {}
       if (t.view === 'web') extra.webFocus = t.focus ?? 'operator'
       if (t.view === 'tools' && t.focus) extra.toolsFocus = t.focus
+      if (t.view === 'comms') extra.commsFocus = { tab: t.focus ?? 'messages', at: Date.now() }
       useStore.setState({ centerView: t.view as never, workspace: null, financeOverlay: false, ...extra })
       return
     }

@@ -26,6 +26,7 @@ import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
+import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
@@ -230,6 +231,7 @@ export class JarvisApp {
   paper!: PaperModule
   hockey!: HockeyModule
   sonic!: SonicModule
+  comms!: CommsModule
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -648,6 +650,9 @@ export class JarvisApp {
         },
         get sonic() {
           return app.sonic
+        },
+        get comms() {
+          return app.comms
         },
         get video() {
           return app.video
@@ -1230,6 +1235,24 @@ export class JarvisApp {
       }
     })
     this.register(this.sonic)
+    // ---------------------------------------------------------------- Communications (VOICE)
+    this.comms = createCommsModule({
+      db: this.repos.db.$raw,
+      locked: () => this.locked,
+      log: this.log,
+      key: () => this.vault.get('bland'),
+      blandBase: process.env.JARVIS_USER_DATA ? process.env.JARVIS_BLAND_URL : undefined,
+      messagesDb: process.env.JARVIS_USER_DATA ? (process.env.JARVIS_MESSAGES_DB ?? join(paths.dataDir, 'no-messages', 'chat.db')) : undefined,
+      // Test profiles never hand calls to the real iPhone.
+      openUrl: (url) => (process.env.JARVIS_USER_DATA ? this.log(`test profile: would open ${url}`) : shell.openExternal(url)),
+      notify: (title, body) => this.notifier.notify(title, body, 'comms'),
+      changed: () => this.emit({ type: 'data-changed', entity: 'comms' }),
+      openPrivacy: (pane) => {
+        if (process.env.JARVIS_USER_DATA) return
+        void shell.openExternal(pane === 'fulldisk' ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation')
+      }
+    })
+    this.register(this.comms)
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3377,6 +3400,7 @@ export class JarvisApp {
       ...(this.paper.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `paper.${string}`>>),
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
+      ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

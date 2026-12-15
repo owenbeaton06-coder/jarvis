@@ -100,8 +100,8 @@ test('modes switch layouts', async () => {
   await modes.getByRole('button', { name: 'Nexus' }).click()
   const nexus = page.getByTestId('nexus')
   await expect(nexus).toBeVisible()
-  await expect(nexus.locator('[data-node]')).toHaveCount(19)
-  await expect(nexus.locator('[data-link]')).toHaveCount(18)
+  await expect(nexus.locator('[data-node]')).toHaveCount(20)
+  await expect(nexus.locator('[data-link]')).toHaveCount(19)
   await expect(nexus.locator('[data-node="workforce"]')).toBeVisible()
   await page.screenshot({ path: 'test-results/nexus-with-workforce.png' })
   await expect(nexus.locator('canvas').first()).toBeVisible() // the existing holographic core

@@ -1,7 +1,7 @@
 // Branches: JARVIS's intelligence systems. Home-screen grid (live state from real health checks) and
 // the detail workspace (overview, capabilities, activity, connections, settings, logs, performance).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AudioLines, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Code2, Compass, Dna, Trophy, Users } from 'lucide-react'
+import { AudioLines, AudioWaveform, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Code2, Compass, Dna, Trophy, Users } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import type { PermissionMode } from '@shared/types'
@@ -30,7 +30,8 @@ export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {
   strategy: (s) => <Compass size={s} />,
   evolution: (s) => <Dna size={s} />,
   workforce: (s) => <Users size={s} />,
-  hockey: (s) => <Trophy size={s} />
+  hockey: (s) => <Trophy size={s} />,
+  sonic: (s) => <AudioWaveform size={s} />
 }
 
 /** State colour + text label (never colour alone). */
@@ -89,7 +90,7 @@ export function useBranches(): BranchSummary[] | null {
 }
 
 export const openBranch = (id: BranchId) =>
-  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : id === 'engineering' ? useStore.setState({ centerView: 'engineering', workspace: null }) : id === 'strategy' ? useStore.setState({ centerView: 'strategy', workspace: null }) : id === 'evolution' ? useStore.setState({ centerView: 'evolution', workspace: null }) : id === 'workforce' ? useStore.setState({ centerView: 'workforce', workspace: null }) : id === 'hockey' ? useStore.setState({ centerView: 'hockey', workspace: null }) : id === 'intelligence' ? useStore.setState({ centerView: 'web', workspace: null, webFocus: 'operator' }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
+  id === 'memory' ? openMemoryUniverse() : id === 'learn' ? useStore.setState({ centerView: 'learn', workspace: null }) : id === 'archive' ? useStore.setState({ centerView: 'archive', workspace: null }) : id === 'studio' ? useStore.setState({ centerView: 'tools', workspace: null }) : id === 'documents' ? useStore.setState({ centerView: 'documents', workspace: null }) : id === 'performance' ? useStore.setState({ centerView: 'performance', workspace: null }) : id === 'science' ? useStore.setState({ centerView: 'science', workspace: null }) : id === 'engineering' ? useStore.setState({ centerView: 'engineering', workspace: null }) : id === 'strategy' ? useStore.setState({ centerView: 'strategy', workspace: null }) : id === 'evolution' ? useStore.setState({ centerView: 'evolution', workspace: null }) : id === 'workforce' ? useStore.setState({ centerView: 'workforce', workspace: null }) : id === 'hockey' ? useStore.setState({ centerView: 'hockey', workspace: null }) : id === 'sonic' ? useStore.setState({ centerView: 'sonic', workspace: null }) : id === 'intelligence' ? useStore.setState({ centerView: 'web', workspace: null, webFocus: 'operator' }) : useStore.setState({ workspace: 'branches', workspaceBranch: id })
 
 /** Home screen: the eight branches with their real state. */
 export function BranchGrid({ className = '' }: { className?: string }) {

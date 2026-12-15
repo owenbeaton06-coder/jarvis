@@ -11,6 +11,11 @@ describe('tool routing', () => {
     expect(routeGroups('Summarize the PDF in my downloads', 'standby').has('files')).toBe(true)
     expect(routeGroups('How is my battery doing?', 'standby').has('system')).toBe(true)
   })
+  it('routes sound and music requests to Sonic Intelligence, and not everyday sentences', () => {
+    for (const q of ['Analyse this sound', 'Compose a cinematic piece from my beep', 'Find the cinematic composition we created last week', 'Write a melody in D minor', 'Turn my recording into a jazz track', 'What frequency is beep.wav?', 'Show me the spectrogram', 'Make the strings louder in the mix and re-render', 'Export the stems', 'Explain the chord progression', 'Generate a sound effect of rain with ElevenLabs', 'Run an FFT on it', 'Create music for my video intro']) expect(routeGroups(q, 'standby').has('sonic'), q).toBe(true)
+    for (const q of ['What is on my calendar today?', 'Email Sam about the meeting', 'How is McDavid doing this season?', 'Add milk to my list', 'What is the weather tomorrow?', 'Turn up the volume']) expect(routeGroups(q, 'standby').has('sonic'), q).toBe(false)
+  })
+
   it('routes hockey questions to the hockey tools, and only those', () => {
     for (const q of ['How is McDavid doing this season?', 'Who are the top prospects in the OHL?', 'Show me the 2027 mock draft', 'Explain the 1-3-1 trap system', 'What is a good Corsi?', 'Compare the Leafs and the Habs power play', 'Log my hockey game: 1 goal 2 assists', 'Who leads Liiga in scoring?', 'How is Frölunda doing in the SHL?', 'Write a scouting report on Gavin McKenna', 'Add him to my prospect watchlist', 'Who starred at the World Juniors?', 'Analyse my hockey footage', 'Find hidden gems in the KHL', 'Compare goaltenders by GSAx', 'Build a five-year franchise rebuild for the Sabres', 'Find players with similar playing styles to Makar', 'Who are the all-time leaders in goals?', 'Give me game prep for the Leafs against Montreal']) expect(routeGroups(q, 'standby').has('hockey'), q).toBe(true)
     for (const q of ['Center this div in my React app', 'When are the stars visible tonight?', 'What are the capitals of Europe?', 'Email the senators office', 'Any breakout stocks today?', 'What are our business prospects?', 'Add NVDA to my watchlist', 'Show my stock watchlist']) expect(routeGroups(q, 'standby').has('hockey'), q).toBe(false)

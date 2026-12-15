@@ -6,7 +6,7 @@
 // This file is pure and shared (main process, renderer, server) so a future Owen Corp app can read
 // the same registry without depending on JARVIS's UI.
 
-export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution', 'workforce', 'hockey'] as const
+export const BRANCH_IDS = ['brain', 'finance', 'voice', 'intelligence', 'memory', 'spatial', 'automation', 'integrations', 'learn', 'science', 'engineering', 'strategy', 'archive', 'studio', 'documents', 'performance', 'evolution', 'workforce', 'hockey', 'sonic'] as const
 export type BranchId = (typeof BRANCH_IDS)[number]
 
 /** ONLINE: verified working · IDLE: available but unverified/unused recently · PROCESSING: working now ·
@@ -207,6 +207,15 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     groups: ['hockey'],
     dependencies: ['NHL public data endpoints (no key)', 'MoneyPuck data files (credited)', 'Tavily web research (history, news)', 'Elite Prospects API (optional, your key)', 'Contract data (PuckPedia licence, or entered by you)', 'AI provider (summaries, footage reviews)', 'Video service (footage)'],
     settings: [{ label: 'AI Providers (web research key)', section: 'providers' }]
+  },
+  sonic: {
+    id: 'sonic',
+    name: 'Sonic Intelligence',
+    description: 'An audio scientist, music theorist, composer and mix engineer: analyses any sound mathematically, explains it, and turns a single sound, a melody, a MIDI idea or a description into an original multi-instrument composition you can edit, mix, master and export.',
+    responsibilities: ['Audio analysis (pitch, spectrum, envelope, onsets, tempo, key, loudness)', 'Signal processing laboratory (FFT, STFT, filters, convolution, resampling, time-stretch, pitch-shift, synthesis)', 'Music theory and composition in 11 genres', 'Single sound → full composition', 'Multitrack studio: piano roll, mixing, automation, mastering', 'Export (WAV, AAC, MIDI, stems)', 'Cloud sound and music generation (ElevenLabs, your key)', 'Licensing and provenance of every sound'],
+    groups: ['sonic'],
+    dependencies: ['On-device DSP, composition and synthesis engines (no key)', 'macOS Core Audio (decoding, AAC export)', 'ElevenLabs sound effects and music (optional, your key)', 'AI provider (optional producer’s notes)'],
+    settings: [{ label: 'ElevenLabs key (Plugins & Integrations)', section: 'plugins' }]
   },
   workforce: {
     id: 'workforce',

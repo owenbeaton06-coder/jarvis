@@ -121,7 +121,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */
@@ -130,6 +130,8 @@ interface State {
   workforceFocus: { section?: string; missionId?: string; at: number } | null
   /** Hockey Intelligence Centre: a section, "player:<id>" or "tactics:<id>" to open. */
   hockeyFocus: { tab?: string; at: number } | null
+  /** Sonic Intelligence: a section, "composition:<id>" or "sound:<id>" to open. */
+  sonicFocus: { tab?: string; at: number } | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -246,6 +248,7 @@ export const useStore = create<State>(() => ({
   knowledgeFocus: null,
   workforceFocus: null,
   hockeyFocus: null,
+  sonicFocus: null,
   archiveFocus: null,
   studioFocus: null,
   studioChat: false,

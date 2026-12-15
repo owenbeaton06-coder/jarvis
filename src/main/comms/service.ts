@@ -5,7 +5,7 @@
 // at a time and a daily limit.
 import type Database from 'better-sqlite3'
 import { BlandClient, BlandError, type BlandCallDetails } from './bland'
-import { MessagesStore, normalizeRecipient, sendIMessage, type Exec } from './imessage'
+import { inlineMessages, MessagesTimeout, normalizeRecipient, sendIMessage, type Access, type Conversation, type Exec, type Message, type MessagesRunner } from './imessage'
 
 export interface CallRow {
   id: number
@@ -36,6 +36,8 @@ export interface CommsSettings {
   maxMinutes: number
   dailyCallLimit: number
   notifyIncoming: boolean
+  /** iMessage reading is off until the user turns it on (JARVIS never touches Messages before that). */
+  messagesEnabled: boolean
 }
 export interface CommsDeps {
   db: Database.Database
@@ -43,6 +45,8 @@ export interface CommsDeps {
   blandBase?: string
   fetch?: typeof fetch
   messagesDb?: string
+  /** Where Messages reads run (a worker thread in the app, so a macOS prompt can never freeze JARVIS). */
+  messagesRunner?: MessagesRunner
   exec?: Exec
   openUrl: (url: string) => Promise<void> | void
   notify?: (title: string, body: string) => void
@@ -51,7 +55,7 @@ export interface CommsDeps {
   log?: (m: string, e?: unknown) => void
 }
 
-const DEFAULTS: CommsSettings = { ownerName: '', defaultVoice: '', maxMinutes: 10, dailyCallLimit: 10, notifyIncoming: false }
+const DEFAULTS: CommsSettings = { ownerName: '', defaultVoice: '', maxMinutes: 10, dailyCallLimit: 10, notifyIncoming: false, messagesEnabled: false }
 const OPEN = ['queued', 'in-progress']
 const AI_WORDS = /\b(AI|A\.I\.|artificial intelligence|automated assistant|virtual assistant|AI assistant)\b/i
 
@@ -86,10 +90,13 @@ export function callTask(task: string, owner: string): string {
 
 export class CommsService {
   readonly bland: BlandClient
-  readonly messages: MessagesStore
+  private run: MessagesRunner
+  /** The last real access check (status never touches Messages itself). */
+  private access: Access | null = null
+  private checking = false
   constructor(private d: CommsDeps) {
     this.bland = new BlandClient(d.key, d.blandBase, d.fetch)
-    this.messages = new MessagesStore(d.messagesDb)
+    this.run = d.messagesRunner ?? inlineMessages(d.messagesDb)
   }
   private iso() {
     return (this.d.now?.() ?? new Date()).toISOString()
@@ -246,8 +253,38 @@ export class CommsService {
   }
 
   // ---------------------------------------------------------------- iMessage
-  messagesAccess() {
-    return this.messages.access()
+  /** Turn iMessage reading on (checks access once, off the main thread) or off (stops all reads). */
+  async enableMessages(on: boolean): Promise<Access | null> {
+    this.setSettings({ messagesEnabled: on })
+    if (!on) {
+      this.access = null
+      return null
+    }
+    return this.checkAccess()
+  }
+  /** A real access check, run through the safe runner. */
+  async checkAccess(): Promise<Access> {
+    if (!this.settings().messagesEnabled) throw new Error('iMessage reading is off. Turn it on in Communications first.')
+    try {
+      this.access = await this.run<Access>('access', [])
+    } catch (e) {
+      this.access = { ok: false, reason: e instanceof MessagesTimeout ? 'waiting' : 'error', detail: e instanceof Error ? e.message : String(e) } as Access
+    }
+    this.d.changed?.()
+    return this.access
+  }
+  private async ready(): Promise<void> {
+    if (!this.settings().messagesEnabled) throw new Error('iMessage reading is off. Turn it on in Communications → Setup.')
+    const a = this.access?.ok ? this.access : await this.checkAccess()
+    if (!a.ok) throw new Error(a.detail)
+  }
+  async conversations(limit = 30): Promise<Conversation[]> {
+    await this.ready()
+    return this.run<Conversation[]>('conversations', [limit])
+  }
+  async thread(o: { chatId?: number; handle?: string; limit?: number }): Promise<Message[]> {
+    await this.ready()
+    return this.run<Message[]>('messages', [o])
   }
   async sendMessage(o: { to?: string | null; chatGuid?: string | null; text: string }): Promise<{ id: number; recipient: string }> {
     const text = o.text.trim()
@@ -272,24 +309,34 @@ export class CommsService {
   sent(limit = 30): { id: number; recipient: string; body: string; status: string; error: string | null; createdAt: string }[] {
     return (this.d.db.prepare('SELECT * FROM comm_sent ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[]).map((r) => ({ id: Number(r.id), recipient: String(r.recipient), body: String(r.body), status: String(r.status), error: (r.error as string) ?? null, createdAt: String(r.created_at) }))
   }
-  /** New incoming iMessages since the last check (notifies when the user turned it on). */
-  checkIncoming(): number {
-    if (!this.messages.access().ok) return 0
-    const last = Number(this.state('lastRowid') ?? '0')
-    if (!last) {
-      this.setState('lastRowid', String(this.messages.maxRowid()))
-      return 0
+  /** New incoming iMessages since the last check (only when reading is on and access works; one at a time). */
+  async checkIncoming(): Promise<number> {
+    if (this.checking || !this.settings().messagesEnabled || !this.access?.ok) return 0
+    this.checking = true
+    try {
+      const last = Number(this.state('lastRowid') ?? '0')
+      if (!last) {
+        this.setState('lastRowid', String(await this.run<number>('maxRowid', [])))
+        return 0
+      }
+      const fresh = await this.run<(Message & { chatName: string | null })[]>('incomingAfter', [last])
+      if (!fresh.length) return 0
+      this.setState('lastRowid', String(fresh[fresh.length - 1].id))
+      if (this.settings().notifyIncoming) for (const m of fresh.slice(0, 5)) this.d.notify?.(`iMessage from ${m.chatName ?? m.sender ?? 'unknown'}`, m.text.slice(0, 160))
+      this.d.changed?.()
+      return fresh.length
+    } catch (e) {
+      if (e instanceof MessagesTimeout) this.access = { ok: false, reason: 'waiting', detail: e.message } as Access
+      throw e
+    } finally {
+      this.checking = false
     }
-    const fresh = this.messages.incomingAfter(last)
-    if (!fresh.length) return 0
-    this.setState('lastRowid', String(fresh[fresh.length - 1].id))
-    if (this.settings().notifyIncoming) for (const m of fresh.slice(0, 5)) this.d.notify?.(`iMessage from ${m.chatName ?? m.sender ?? 'unknown'}`, m.text.slice(0, 160))
-    this.d.changed?.()
-    return fresh.length
   }
 
+  /** Cheap and synchronous: reports the last known Messages state; never reads Messages. */
   status() {
-    const a = this.messages.access()
-    return { bland: !!this.d.key(), messages: a.ok ? 'ready' : a.reason, messagesDetail: a.ok ? null : a.detail, activeCalls: (this.d.db.prepare(`SELECT count(*) AS n FROM comm_calls WHERE status IN ('queued', 'in-progress')`).get() as { n: number }).n, callsToday: (this.d.db.prepare(`SELECT count(*) AS n FROM comm_calls WHERE provider = 'bland' AND substr(created_at, 1, 10) = ?`).get(this.iso().slice(0, 10)) as { n: number }).n }
+    const on = this.settings().messagesEnabled
+    const a = this.access
+    return { bland: !!this.d.key(), messages: !on ? 'off' : !a ? 'unchecked' : a.ok ? 'ready' : a.reason, messagesDetail: !on ? 'iMessage reading is off. Turn it on to see your conversations here.' : a && !a.ok ? a.detail : null, activeCalls: (this.d.db.prepare(`SELECT count(*) AS n FROM comm_calls WHERE status IN ('queued', 'in-progress')`).get() as { n: number }).n, callsToday: (this.d.db.prepare(`SELECT count(*) AS n FROM comm_calls WHERE provider = 'bland' AND substr(created_at, 1, 10) = ?`).get(this.iso().slice(0, 10)) as { n: number }).n }
   }
 }

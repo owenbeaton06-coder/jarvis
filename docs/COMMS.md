@@ -10,6 +10,8 @@
   - The recipient and text are passed as arguments and never become part of the script.
   - The first time, macOS asks to let JARVIS control Messages (Automation).
   - Every send is confirmed: in the window with a preview, and through the chat tool `imessage_send`, which is always-confirm.
+- **Off until you turn it on:** JARVIS never touches the Messages database until you turn on "Let JARVIS read my Messages" in Communications. Status checks are answered from the last check and never read Messages.
+- **Never on the main thread:** every read runs in a worker thread with a 15-second limit. If macOS holds the file access while it shows a permission prompt, only the worker waits; JARVIS stays responsive and shows "waiting for macOS" with a Try again button.
 - **New messages:** JARVIS checks for incoming messages every 30 seconds. It only notifies you if you turn that on in Setup; it's off by default.
 - **Untrusted text:** message text from other people is labelled as untrusted wherever JARVIS reads it.
 - **Limitation:** contacts appear as phone numbers and emails. Contact names are not looked up yet.

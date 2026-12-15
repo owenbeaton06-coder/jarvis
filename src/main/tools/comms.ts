@@ -21,7 +21,7 @@ export const commsTools: Tool[] = [
     category: 'comms',
     describe: () => ({ title: 'Read Messages conversations', detail: '' }),
     run: async (i, ctx) => {
-      const c = svc(ctx).messages.conversations(i.limit ?? 15)
+      const c = await svc(ctx).conversations(i.limit ?? 15)
       if (!c.length) return 'No conversations in Messages.'
       return [UNTRUSTED, ...c.map((x) => `#${x.chatId} ${x.name}${x.unread ? ` (${x.unread} unread)` : ''} — ${when(x.lastAt)}: ${x.lastFromMe ? 'You: ' : ''}${(x.lastText ?? '').slice(0, 140)}`)].join('\n')
     }
@@ -35,7 +35,7 @@ export const commsTools: Tool[] = [
     describe: (i) => ({ title: 'Read messages', detail: String(i.conversation ?? i.with ?? '') }),
     run: async (i, ctx) => {
       if (!i.conversation && !i.with) return 'Which conversation? Give its #id or the phone number / email.'
-      const m = svc(ctx).messages.messages({ chatId: i.conversation, handle: i.with, limit: i.limit ?? 30 })
+      const m = await svc(ctx).thread({ chatId: i.conversation, handle: i.with, limit: i.limit ?? 30 })
       if (!m.length) return 'No messages found.'
       return [UNTRUSTED, ...m.map((x) => `${when(x.at)} ${x.fromMe ? 'You' : (x.sender ?? 'them')}: ${x.text}`)].join('\n')
     }
@@ -51,7 +51,7 @@ export const commsTools: Tool[] = [
       const s = svc(ctx)
       let chatGuid: string | null = null
       if (i.conversation) {
-        const c = s.messages.conversations(40).find((x) => x.chatId === i.conversation)
+        const c = (await s.conversations(40)).find((x) => x.chatId === i.conversation)
         if (!c) return `No conversation #${i.conversation}.`
         chatGuid = c.guid
       }

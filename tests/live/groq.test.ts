@@ -1,5 +1,5 @@
-// Live tests against GroqCloud and Fish Audio. Skipped unless keys are provided:
-//   GROQ_API_KEY=gsk_... FISH_API_KEY=... [FISH_VOICE_ID=...] npm run test:live
+// Live tests against GroqCloud. Skipped unless a key is provided:
+//   GROQ_API_KEY=gsk_... npm run test:live
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,6 @@ import { harness } from '../unit/helpers'
 import { concat, sayPcm, silence } from '../unit/wav'
 
 const GROQ = process.env.GROQ_API_KEY
-const FISH = process.env.FISH_API_KEY
 const MODELS = join(__dirname, '../../resources/models')
 
 /** Duration (s) of an encoded clip, decoded by macOS's own audio stack. */
@@ -52,36 +51,20 @@ describe.skipIf(!GROQ)('live GroqCloud', () => {
   }, 60000)
 })
 
-describe.skipIf(!FISH)('live Fish Audio', () => {
-  it('verifies credit and generates real, decodable speech', async () => {
-    const h = harness()
-    h.vault.set('fishaudio', FISH!)
-    if (process.env.FISH_VOICE_ID) h.repos.settings.update({ voice: { ...h.repos.settings.get().voice, fish: { ...h.repos.settings.get().voice.fish, voiceId: process.env.FISH_VOICE_ID } } })
-    const events: MainEvent[] = []
-    const vs = new VoiceServices(() => h.repos.settings.get(), h.vault, (e) => events.push(e), async () => LocalWhisper.create(MODELS, 'small.en'), () => undefined)
-    const st = await vs.verifyTts()
-    console.log('Fish status:', st)
-    expect(st.state).toBe('online')
-    const speech = new SpeechService(vs, (e) => events.push(e), () => undefined)
-    speech.say('Good evening. All systems are operating within normal parameters.')
-    for (let i = 0; i < 300 && !events.some((e) => e.type === 'tts-final'); i++) await new Promise((r) => setTimeout(r, 100))
-    const clips = events.filter((e) => e.type === 'tts-audio') as Extract<MainEvent, { type: 'tts-audio' }>[]
-    expect(clips.every((c) => c.mime === 'audio/mpeg')).toBe(true)
-    const secs = clips.reduce((n, c) => n + decodedSeconds(c.audio, 'mp3'), 0)
-    console.log(`Fish produced ${clips.length} clip(s), ${secs.toFixed(1)} s of audio, TTFB ${vs.status().tts.latencyMs} ms`)
-    expect(secs).toBeGreaterThan(2)
-  }, 120000)
-})
-
-describe.skipIf(!GROQ || !FISH)('live full voice pipeline', () => {
-  it('"Hey JARVIS, …" → wake → Groq STT → Groq reply → Fish speech; barge-in interrupts', async () => {
+describe.skipIf(!GROQ)('live full voice pipeline', () => {
+  it('"Hey JARVIS, …" → wake → Groq STT → Groq reply → JARVIS voice; barge-in interrupts', async () => {
     const h = harness()
     h.vault.set('groq', GROQ!)
-    h.vault.set('fishaudio', FISH!)
     const events: MainEvent[] = []
     const emit = (e: MainEvent) => (events.push(e), h.emit(e))
     const local = await LocalWhisper.create(MODELS, 'small.en')
-    const vs = new VoiceServices(() => h.repos.settings.get(), h.vault, emit, async () => local, () => undefined)
+    // The JARVIS voice when a model folder is given (JARVIS_KOKORO_DIR); the macOS voice otherwise.
+    const { JarvisVoiceEngine, DEFAULT_ENGINE_SETTINGS } = await import('../../src/main/voice/engine/engine')
+    const { ModelStore } = await import('../../src/main/voice/engine/models')
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const engine = process.env.JARVIS_KOKORO_DIR ? new JarvisVoiceEngine({ store: new ModelStore(process.env.JARVIS_KOKORO_DIR), settings: () => DEFAULT_ENGINE_SETTINGS, custom: () => [], cacheDir: mkdtempSync(join(tmpdir(), 'vc-')) }) : null
+    const vs = new VoiceServices(() => h.repos.settings.get(), h.vault, emit, async () => local, () => undefined, () => engine)
     const speech = new SpeechService(vs, emit, () => undefined)
     const pm = new ProviderManager(() => h.repos.settings.get(), h.vault, () => undefined)
     const o = new Orchestrator({ repos: h.repos, registry: h.registry, provider: () => pm.build(), settings: () => h.repos.settings.get(), emit, speech: () => speech.sink(), gate: () => pm.canSend() })
@@ -111,7 +94,8 @@ describe.skipIf(!GROQ || !FISH)('live full voice pipeline', () => {
     const reply = events.find((e) => e.type === 'chat-done') as Extract<MainEvent, { type: 'chat-done' }>
     console.log('heard:', (events.find((e) => e.type === 'voice-transcript') as { text: string })?.text, '| reply:', reply?.message.text)
     expect(reply.message.text).toMatch(/Paris/i)
-    expect(events.some((e) => e.type === 'tts-audio' && e.mime === 'audio/mpeg')).toBe(true)
+    expect(events.some((e) => e.type === 'tts-audio' && e.mime === 'audio/wav')).toBe(true)
+    if (engine) expect(vs.status().tts).toMatchObject({ engine: 'jarvis', state: 'online' })
     expect(vs.status().stt.engine).toBe('groq')
     // Barge-in while "speaking"
     vc.playbackStarted()

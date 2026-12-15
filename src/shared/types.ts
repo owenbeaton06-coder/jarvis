@@ -4,8 +4,8 @@ export type ProviderId = 'groq' | 'anthropic' | 'openai' | 'custom'
 export type Effort = 'low' | 'medium' | 'high'
 export type PermissionMode = 'auto' | 'ask' | 'deny'
 export type RiskTier = 'safe' | 'confirm' | 'always-confirm'
-export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'fishaudio' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth' | 'runway' | 'gemini' | 'nasa_ads' | 'twelvedata' | 'alphavantage' | 'hockeytech' | 'bland'
-export type TtsEngine = 'fishaudio' | 'macsay' | 'openai' | 'elevenlabs'
+export type SecretName = 'groq' | 'anthropic' | 'openai' | 'custom' | 'tavily' | 'elevenlabs' | 'google_client_secret' | 'google_oauth' | 'google_oauth_calendar' | 'account_session' | 'account_device' | 'notion' | 'notion_client_secret' | 'notion_oauth' | 'canva_client_secret' | 'canva_oauth' | 'runway' | 'gemini' | 'nasa_ads' | 'twelvedata' | 'alphavantage' | 'hockeytech' | 'bland'
+export type TtsEngine = 'jarvis' | 'macsay' | 'openai' | 'elevenlabs'
 export type SttEngine = 'groq' | 'local' | 'openai'
 export type WhisperModel = 'base.en' | 'small.en' | 'large-v3-turbo-q5_0'
 export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking' | 'executing' | 'error'
@@ -47,7 +47,8 @@ export interface Settings {
     whisperModel: WhisperModel
     groqSttModel: string
     micDeviceId: string // '' = system default
-    fish: { voiceId: string; voiceName: string; model: string; latency: 'low' | 'normal' | 'balanced'; speed: number; volume: number }
+    /** JARVIS Voice Engine (the JARVIS Original Voice). */
+    engine: { speed: number; pitch: number; volume: number; quality: 'standard' | 'high'; profile: 'conversation' | 'briefing' | 'critical' | 'casual' | 'research'; character: number }
   }
   permissions: Record<string, PermissionMode>
   newsFeeds: string[]
@@ -118,17 +119,6 @@ export interface ServiceStatus {
   detail?: string // e.g. remaining API credit
 }
 
-export interface FishVoice {
-  id: string
-  title: string
-  description: string
-  languages: string[]
-  author: string | null
-  likes: number
-  uses: number
-  mine: boolean
-  sampleUrl: string | null
-}
 
 export type GoogleService = 'gmail' | 'calendar'
 export interface GoogleStatus {

@@ -62,7 +62,7 @@ const PAGES: { slug: string; title: string; body: ReactNode }[] = [
         <p>JARVIS works with Groq (default), Anthropic Claude and OpenAI. With no key of your own, JARVIS uses its hosted AI within your plan’s daily allowance. With your own key, messages are not counted.</p>
         <ul>
           <li>Groq: create a key at console.groq.com/keys.</li>
-          <li>Research uses Tavily (app.tavily.com); voice on the Mac can use Fish Audio.</li>
+          <li>Research uses Tavily (app.tavily.com); the Mac generates JARVIS’s own voice on-device.</li>
         </ul>
         <p>Plans and billing are in Settings → Account → Subscription. See <Link to="/pricing">pricing</Link>.</p>
       </>

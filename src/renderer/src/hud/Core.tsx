@@ -12,7 +12,7 @@ interface Props {
   mem: number | null
   battery: number | null
   micOn: boolean
-  /** Speech is being generated (e.g. Fish Audio) but not yet playing. */
+  /** Speech is being generated (the JARVIS voice engine) but not yet playing. */
   generating?: boolean
   wakeFlash: number
   intensity: AnimationIntensity

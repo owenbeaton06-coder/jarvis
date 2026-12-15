@@ -3,7 +3,7 @@ import { Section } from './ui'
 const AVAILABLE: [string, string[]][] = [
   ['Conversation', ['Streaming conversation with tools and approvals', 'Rolling summaries keep long conversations coherent', 'Image understanding on the Mac and the web', 'Document analysis (PDF, Word, text) in the Mac app']],
   ['Memory', ['Semantic recall of preferences, decisions, goals, people and workflows', 'Summaries of past conversations, so “what did we decide?” works', 'Importance, temporary (“today only”) memories, and a review queue for sensitive details', 'Search, edit and delete everything JARVIS remembers']],
-  ['Voice (Mac)', ['On-device “Hey JARVIS” wake word', 'Natural British voice (Fish Audio) or macOS voices', 'Fast cloud or fully on-device transcription', 'Interrupt JARVIS mid-sentence with the wake word']],
+  ['Voice (Mac)', ['On-device “Hey JARVIS” wake word', 'Its own British voice, generated on the Mac (JARVIS Original Voice)', 'Fast cloud or fully on-device transcription', 'Interrupt JARVIS mid-sentence with the wake word']],
   ['Research', ['Web, news, company and comparison reports', 'Every claim cited with its source', 'Reports saved to your account and turned into notes']],
   ['Productivity', ['Tasks with priorities, lists and due dates', 'Notes with categories and full-text search', 'Projects that group tasks and notes', 'A daily briefing: weather, schedule, tasks, reminders and news', 'A notification list shared across devices']],
   ['Mail & calendar (Mac)', ['Gmail: inbox overview, search, threads, priority ranking, drafts; sending only after you confirm', 'Google Calendar and macOS Calendar: view, create, edit, conflict warnings, 7-day view', 'macOS Reminders']],

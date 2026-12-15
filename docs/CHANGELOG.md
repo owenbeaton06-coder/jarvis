@@ -1,5 +1,10 @@
 # JARVIS release notes
 
+## Unreleased — JARVIS Voice Engine
+
+- **JARVIS has its own voice.** The JARVIS Original Voice (British Cinematic AI) is generated on the Mac by the new JARVIS Voice Engine: Kokoro-82M on the existing ONNX runtime, an original blend of British voices, delivery profiles, pronunciation intelligence, caching and a macOS fallback.
+- **Fish Audio removed.** Saved settings move to the JARVIS voice automatically, and the stored Fish Audio key is deleted from JARVIS.
+
 ## 0.2.0 (2026-11-29)
 
 - **Account and sync.** Your JARVIS account connects the Mac app and the website. Memories, conversations, tasks, notes, projects, research, notifications and preferences sync, and the Mac keeps working offline.

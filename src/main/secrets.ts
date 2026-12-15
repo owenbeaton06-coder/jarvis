@@ -19,7 +19,6 @@ export const SECRET_ENV: Record<SecretName, string> = {
   openai: 'OPENAI_API_KEY',
   custom: 'JARVIS_CUSTOM_API_KEY',
   tavily: 'TAVILY_API_KEY',
-  fishaudio: 'FISH_API_KEY',
   elevenlabs: 'ELEVENLABS_API_KEY',
   google_client_secret: 'GOOGLE_CLIENT_SECRET',
   google_oauth: 'JARVIS_GOOGLE_OAUTH', // tokens: never expected in the environment
@@ -40,7 +39,7 @@ export const SECRET_ENV: Record<SecretName, string> = {
   bland: 'BLAND_API_KEY'
 }
 
-export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar', 'notion', 'notion_client_secret', 'notion_oauth', 'canva_client_secret', 'canva_oauth', 'runway', 'gemini', 'nasa_ads', 'twelvedata', 'alphavantage']
+export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar', 'notion', 'notion_client_secret', 'notion_oauth', 'canva_client_secret', 'canva_oauth', 'runway', 'gemini', 'nasa_ads', 'twelvedata', 'alphavantage']
 
 export class SecretVault {
   private cache = new Map<SecretName, string>()

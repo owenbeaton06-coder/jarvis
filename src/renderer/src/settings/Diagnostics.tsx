@@ -19,7 +19,6 @@ const CONFIG_LABEL: Record<string, string> = {
   activeVoiceEngine: 'Active voice engine',
   keySource: 'Key source',
   envVarGROQ_API_KEY: 'GROQ_API_KEY env var set',
-  envVarFISH_API_KEY: 'FISH_API_KEY env var set',
   keyPresent: 'Key present',
   keyLength: 'Key length',
   keyExpectedPrefix: 'Key has expected prefix (gsk_)',
@@ -106,8 +105,8 @@ export function DiagnosticsSection() {
     try {
       const res = await call('diagnostics.run')
       setR(res)
-      if (res.fishClip?.length) {
-        const pb = await playClip(res.fishClip)
+      if (res.voiceClip?.length) {
+        const pb = await playClip(res.voiceClip)
         const saved = await call('diagnostics.recordPlayback', pb)
         if (saved) setR({ ...saved })
       }
@@ -123,7 +122,7 @@ export function DiagnosticsSection() {
         <div>
           <h3 className="font-display text-[14px] tracking-[0.22em] text-accent uppercase">Diagnostics</h3>
           <p className="mt-1 text-[13.5px] text-muted">
-            Sends real requests to GroqCloud and Fish Audio with your saved keys and shows exactly what each one returned. Keys are never displayed or logged — only whether they look well-formed. Generating the test audio uses a little Fish Audio credit (the free s2.1-pro-free model is tested first).
+            Sends real requests to GroqCloud with your saved key and generates a test sentence with the JARVIS voice on this Mac, then shows exactly what each step returned. Keys are never displayed or logged — only whether they look well-formed. The voice test uses no network or credit.
           </p>
         </div>
         <button className="hud-btn primary shrink-0" onClick={run} disabled={running}>
@@ -136,9 +135,9 @@ export function DiagnosticsSection() {
         <>
           <ProviderCard d={r.groq} title="GroqCloud" lastSuccess={r.lastSuccess.groq} />
           <ProviderCard
-            d={r.fish}
-            title="Fish Audio"
-            lastSuccess={r.lastSuccess.fish}
+            d={r.voice}
+            title="JARVIS voice"
+            lastSuccess={r.lastSuccess.voice}
             extra={
               r.playback && (
                 <div className={`mt-2 flex items-center gap-2 text-[12.5px] ${r.playback.ok ? 'text-ok' : 'text-crimson'}`}>

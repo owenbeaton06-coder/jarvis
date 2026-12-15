@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OpenAICompatProvider, GROQ_BASE_URL } from '../../src/main/llm/openaiCompat'
 import { ProviderManager } from '../../src/main/llm/manager'
-import { FishAudioClient, FishAudioSpeech, isImpersonation } from '../../src/main/voice/fish'
 import { VoiceServices } from '../../src/main/voice/services'
 import { SpeechService } from '../../src/main/voice/speech'
 import { LocalWhisper } from '../../src/main/voice/stt'
@@ -73,23 +72,6 @@ describe('GroqCloud provider', () => {
   })
 })
 
-describe('Fish Audio', () => {
-  it('rejects an invalid key on a real credit check and TTS request', async () => {
-    await expect(new FishAudioClient('invalid-test-key').credit()).rejects.toMatchObject({ kind: 'auth' })
-    await expect(new FishAudioSpeech('invalid-test-key', { voiceId: '', model: 's2.1-pro', latency: 'balanced', speed: 1, volume: 0 }).synthesize('Hello.')).rejects.toMatchObject({ kind: 'auth' })
-  })
-
-  it('searches the real public voice library and never offers character/actor impersonations', async () => {
-    const r = await new FishAudioClient(null).voices({ query: 'british narrator' })
-    expect(r.voices.length).toBeGreaterThan(0)
-    expect(r.voices[0]).toMatchObject({ id: expect.any(String), title: expect.any(String) })
-    const j = await new FishAudioClient(null).voices({ query: 'jarvis' })
-    expect(j.voices.every((v) => !isImpersonation(v))).toBe(true)
-    expect(isImpersonation({ title: 'Paul Bettany AI butler' })).toBe(true)
-    expect(isImpersonation({ title: 'Calm British narrator' })).toBe(false)
-  })
-})
-
 describe('voice services: honest status + fallback', () => {
   let local: LocalWhisper
   beforeAll(async () => {
@@ -104,20 +86,19 @@ describe('voice services: honest status + fallback', () => {
     return { h, vs, events }
   }
 
-  it('defaults to Fish Audio + Groq; without keys both are unconfigured and fall back on-device', () => {
+  it('defaults to the JARVIS voice + Groq; without the voice model or keys both fall back on-device and say so', () => {
     const { vs } = make()
     const st = vs.status()
-    expect(st.tts).toMatchObject({ engine: 'fishaudio', state: 'unconfigured', fallback: 'macOS voice' })
+    expect(st.tts).toMatchObject({ engine: 'jarvis', label: 'JARVIS Original Voice', state: 'unconfigured', fallback: 'macOS voice' })
+    expect(st.tts.message).toMatch(/not installed yet/)
     expect(st.stt).toMatchObject({ engine: 'groq', state: 'unconfigured', fallback: 'On-device Whisper' })
     expect(vs.ttsEngine().engine.id).toBe('macsay')
   })
 
-  it('a rejected Fish key: status error, speech falls back to the macOS voice (real audio)', async () => {
-    const { h, vs, events } = make()
-    h.vault.set('fishaudio', 'invalid-test-key-0000000000')
-    expect((await vs.verifyTts()).state).toBe('error')
+  it('without the JARVIS voice model, speech still works through the macOS voice (real audio)', async () => {
+    const { vs, events } = make()
     const speech = new SpeechService(vs, (e) => events.push(e), () => undefined)
-    const sink = speech.sink()
+    const sink = speech.sink('conversation')
     sink.feed('Good evening. Systems nominal.')
     sink.end()
     for (let i = 0; i < 100 && !events.some((e) => e.type === 'tts-final'); i++) await new Promise((r) => setTimeout(r, 50))
@@ -133,22 +114,5 @@ describe('voice services: honest status + fallback', () => {
     const text = await vs.transcriber().transcribe(await sayPcm16k('What is on my schedule today?'))
     expect(text.toLowerCase()).toMatch(/schedule today/)
     expect(vs.status().stt).toMatchObject({ state: 'error', fallback: 'On-device Whisper' })
-  })
-})
-
-
-describe('Fish sample previews', () => {
-  it('allows Fish sample hosts only', async () => {
-    const { isFishSampleUrl } = await import('../../src/main/voice/fish')
-    expect(isFishSampleUrl('https://platform.r2.fish.audio/task/abc.mp3')).toBe(true)
-    expect(isFishSampleUrl('https://c97f3361a1c971323738e24f451a0225.r2.cloudflarestorage.com/fish-platform-data/task/1f3b.mp3?X-Amz-Signature=x')).toBe(true)
-    expect(isFishSampleUrl('https://evil.r2.cloudflarestorage.com/other-bucket/x.mp3')).toBe(false)
-    expect(isFishSampleUrl('http://platform.r2.fish.audio/x.mp3')).toBe(false)
-  })
-
-  it('the default voice is an original British male voice from the public library', async () => {
-    const r = await new FishAudioClient(null).voice('65c0b8155c464a648161af8877404f11')
-    expect(r).toMatchObject({ title: 'Brian British', languages: ['en'] })
-    expect(isImpersonation({ title: r!.title, description: r!.description })).toBe(false)
   })
 })

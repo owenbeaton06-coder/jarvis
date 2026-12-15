@@ -1,4 +1,4 @@
-// Provider diagnostics: step-by-step, raw HTTP checks of GroqCloud and Fish Audio with the
+// Provider diagnostics: step-by-step checks of GroqCloud (raw HTTP) and the JARVIS Voice Engine, with the
 // stored credentials. Records status codes, provider error messages and timings — never keys.
 import type { Settings } from '@shared/types'
 import type { SecretVault } from './secrets'
@@ -18,7 +18,7 @@ export interface DiagStep {
 }
 
 export interface ProviderDiag {
-  provider: 'groq' | 'fishaudio'
+  provider: 'groq' | 'voice'
   ok: boolean
   summary: string
   config: Record<string, string | number | boolean | null>
@@ -28,12 +28,11 @@ export interface ProviderDiag {
 
 export interface DiagReport {
   groq: ProviderDiag
-  fish: ProviderDiag
-  /** The last Fish clip produced, for the renderer's playback check (not persisted). */
-  fishClip?: Uint8Array
+  voice: ProviderDiag
+  /** The last voice clip produced, for the renderer's playback check (not persisted). */
+  voiceClip?: Uint8Array
 }
 
-const FISH_API = 'https://api.fish.audio'
 
 /** Describe a key without revealing it. */
 export function keyShape(key: string | null, prefix?: string): Record<string, string | number | boolean | null> {
@@ -83,7 +82,7 @@ async function step(steps: DiagStep[], name: string, f: () => Promise<Omit<DiagS
   return s
 }
 
-export function keySource(vault: SecretVault, name: 'groq' | 'fishaudio', _env: string): { key: string | null; source: 'keychain' | 'environment' | 'none' } {
+export function keySource(vault: SecretVault, name: 'groq', _env: string): { key: string | null; source: 'keychain' | 'environment' | 'none' } {
   return { key: vault.get(name), source: vault.source(name) }
 }
 
@@ -242,49 +241,25 @@ export async function diagnoseGroq(vault: SecretVault, s: Settings, extra?: Extr
   return done(failed ? `Failed at “${failed.name}”${failed.status ? ` (HTTP ${failed.status})` : ''}: ${failed.detail}` : 'All GroqCloud checks passed with real requests.')
 }
 
-/** MP3 starts with an ID3 tag or an MPEG frame sync (0xFFE). */
-export const looksLikeMp3 = (b: Uint8Array) => b.length > 4 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0))
 
-export async function diagnoseFish(vault: SecretVault, s: Settings, extra?: ExtraCheck[]): Promise<{ diag: ProviderDiag; clip?: Uint8Array }> {
-  const { key, source } = keySource(vault, 'fishaudio', 'FISH_API_KEY')
+/** The JARVIS Voice Engine, checked on this Mac with the production code path (no network). */
+export async function diagnoseVoice(engine: import('./voice/engine/engine').JarvisVoiceEngine | null, s: Settings): Promise<{ diag: ProviderDiag; clip?: Uint8Array }> {
   const steps: DiagStep[] = []
-  const f = s.voice.fish
-  const config = { endpoint: `${FISH_API}/v1/tts`, configuredModel: f.model, testModel: 's2.1-pro-free', voiceId: f.voiceId || '(Fish default voice)', voiceName: f.voiceName || null, format: 'mp3', activeVoiceEngine: s.voice.tts, keySource: source, envVarFISH_API_KEY: !!process.env.FISH_API_KEY, ...keyShape(key) }
+  const e = s.voice.engine
+  const config = { engine: 'JARVIS Voice Engine (Kokoro-82M, on-device)', identity: 'JARVIS Original Voice · British Cinematic AI', quality: e.quality, profile: e.profile, speed: e.speed, pitch: e.pitch, activeVoiceEngine: s.voice.tts }
   let clip: Uint8Array | undefined
-  const done = (summary: string): { diag: ProviderDiag; clip?: Uint8Array } => ({ diag: { provider: 'fishaudio', ok: steps.length > 0 && steps.every((x) => x.ok || x.info), summary, config, steps, ranAt: new Date().toISOString() }, clip })
-  if (!key) return done('No Fish Audio API key is stored (Settings → Voice) and FISH_API_KEY is not set.')
-  const auth = { Authorization: `Bearer ${key}` }
-
-  const credit = await step(steps, 'GET /wallet/self/api-credit (authentication)', async () => {
-    const r = await http(`${FISH_API}/wallet/self/api-credit`, { headers: auth })
-    if (r.status !== 200) return { ok: false, status: r.status, ms: r.ms, detail: providerMessage(r.text) }
-    return { ok: true, status: 200, ms: r.ms, detail: `Key accepted. API credit: ${(JSON.parse(r.text) as { credit?: string }).credit ?? 'unknown'}` }
+  const done = (summary: string): { diag: ProviderDiag; clip?: Uint8Array } => ({ diag: { provider: 'voice', ok: steps.length > 0 && steps.every((x) => x.ok || x.info), summary, config, steps, ranAt: new Date().toISOString() }, clip })
+  if (!engine) return done('The JARVIS Voice Engine runs in the JARVIS Mac app.')
+  const installed = await step(steps, 'Model files on this Mac (sizes verified)', async () => ({ ok: engine.ready(), detail: engine.ready() ? `Installed (${e.quality === 'high' ? 'full precision' : 'compact'} model)` : 'Not installed: Settings → Voice → Install voice' }))
+  if (!installed.ok) return done('The JARVIS voice model is not installed yet; JARVIS speaks with the macOS voice until it is.')
+  await step(steps, 'Synthesize with the JARVIS identity (production path)', async () => {
+    const t0 = Date.now()
+    const c = await engine.synthesize('JARVIS voice systems online.', undefined, { profile: 'conversation' })
+    clip = new Uint8Array(c.audio)
+    const st = engine.stats()
+    return { ok: c.audio.length > 10_000, ms: Date.now() - t0, detail: `${(c.audio.length / 1024).toFixed(1)} KB WAV · ${st.lastAudioS ?? '—'} s of speech · real-time factor ${st.lastRtf ?? '—'}${st.loadMs ? ` · model load ${st.loadMs} ms` : ''}` }
   })
-  if (credit.status === 401 || credit.status === 403) return done('Fish Audio rejected the API key.')
-
-  if (f.voiceId)
-    await step(steps, 'GET /model/{voiceId} (selected voice)', async () => {
-      const r = await http(`${FISH_API}/model/${encodeURIComponent(f.voiceId)}`, { headers: auth })
-      return { ok: r.status === 200, status: r.status, ms: r.ms, detail: r.status === 200 ? `Voice found: “${(JSON.parse(r.text) as { title: string }).title.trim()}”` : providerMessage(r.text) }
-    })
-
-  const tts = async (model: string) => {
-    const r = await http(`${FISH_API}/v1/tts`, {
-      method: 'POST',
-      headers: { ...auth, 'Content-Type': 'application/json', model },
-      body: JSON.stringify({ text: 'JARVIS voice systems online.', reference_id: f.voiceId || null, format: 'mp3', mp3_bitrate: 128, latency: f.latency, normalize: true, prosody: { speed: f.speed, volume: f.volume } }),
-      timeoutMs: 60000
-    })
-    if (r.status !== 200) return { ok: false, status: r.status, ms: r.ms, detail: providerMessage(r.text) }
-    const b = r.body ?? new Uint8Array()
-    const mp3 = looksLikeMp3(b)
-    if (mp3) clip = b
-    return { ok: mp3 && b.length > 1000, status: 200, ms: r.ms, detail: `${r.headers.get('content-type') ?? '?'} · ${(b.length / 1024).toFixed(1)} KB · ${mp3 ? 'valid MP3' : 'NOT a valid MP3'}` }
-  }
-  await step(steps, 'POST /v1/tts model=s2.1-pro-free (short audio)', () => tts('s2.1-pro-free'))
-  if (f.model !== 's2.1-pro-free') await step(steps, `POST /v1/tts model=${f.model} (configured model)`, () => tts(f.model))
-  if (extra) for (const [name, fn] of extra) await step(steps, name, fn)
-
+  await step(steps, 'Memory', async () => ({ ok: true, info: true, detail: `JARVIS process ${engine.stats().rssMB} MB resident (model loaded: ${engine.stats().loaded ? 'yes' : 'no'})` }))
   const failed = steps.find((x) => !x.ok && !x.info)
-  return done(failed ? `Failed at “${failed.name}”${failed.status ? ` (HTTP ${failed.status})` : ''}: ${failed.detail}` : 'All Fish Audio checks passed with real requests.')
+  return done(failed ? `Failed at “${failed.name}”: ${failed.detail}` : 'The JARVIS voice was generated on this Mac with the production engine.')
 }

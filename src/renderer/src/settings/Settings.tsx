@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
-import type { FishVoice, GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
+import type { PronunciationView, VoiceEngineView, VoiceProfileId } from '@shared/api'
+import type { GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { listMicrophones } from '../audio/capture'
@@ -338,8 +339,8 @@ function Providers({ s }: { s: S }) {
         <>
       <Sub>Voice (speech synthesis)</Sub>
       <ServiceCard title="Voice" st={services?.tts} onTest={() => call('voice.testTts')} testLabel="Test & speak" />
-      <Row label="Voice provider" hint="Configure voices, speed and Fish Audio in Settings → Voice.">
-        <Seg value={s.voice.tts} options={[{ id: 'fishaudio', label: 'Fish Audio' }, { id: 'macsay', label: 'macOS (on-device)' }, { id: 'openai', label: 'OpenAI' }, { id: 'elevenlabs', label: 'ElevenLabs' }]} onChange={(v) => updateSettings({ voice: { ...s.voice, tts: v } })} />
+      <Row label="Voice provider" hint="The JARVIS Original Voice is generated on this Mac. Configure it in Settings → Voice.">
+        <Seg value={s.voice.tts} options={[{ id: 'jarvis', label: 'JARVIS voice' }, { id: 'macsay', label: 'macOS (on-device)' }, { id: 'openai', label: 'OpenAI' }, { id: 'elevenlabs', label: 'ElevenLabs' }]} onChange={(v) => updateSettings({ voice: { ...s.voice, tts: v } })} />
       </Row>
 
       <Sub>Transcription (speech recognition)</Sub>
@@ -361,111 +362,177 @@ function Providers({ s }: { s: S }) {
   )
 }
 
-// ---------- Fish Audio ----------
+// ---------- JARVIS Voice Engine ----------
 
-function FishSettings({ s }: { s: S }) {
-  const fish = s.voice.fish
+const PROFILE_SAMPLES: { id: VoiceProfileId; label: string }[] = [
+  { id: 'conversation', label: 'Conversation' },
+  { id: 'briefing', label: 'System briefing' },
+  { id: 'critical', label: 'Notification' },
+  { id: 'casual', label: 'Casual' },
+  { id: 'research', label: 'Research' }
+]
+
+function JarvisVoiceSettings({ s }: { s: S }) {
   const services = useStore((st) => st.services)
-  const hasKey = useStore((st) => st.secrets.find((x) => x.name === 'fishaudio')?.configured)
-  const [q, setQ] = useState('british narrator')
-  const [mine, setMine] = useState(false)
-  const [res, setRes] = useState<{ voices: FishVoice[]; hidden: number; total: number } | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [manual, setManual] = useState(fish.voiceId)
-  const setFish = (patch: Partial<S['voice']['fish']>) => updateSettings({ voice: { ...s.voice, fish: { ...fish, ...patch } } })
-  const search = async () => {
-    setLoading(true)
+  const [e, setE] = useState<VoiceEngineView | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [prons, setProns] = useState<PronunciationView[]>([])
+  const [term, setTerm] = useState('')
+  const [say, setSay] = useState('')
+  const [ipa, setIpa] = useState('')
+  const [cat, setCat] = useState<PronunciationView['category']>('name')
+  const [probe, setProbe] = useState('')
+  const [probed, setProbed] = useState<{ spoken: string; phonemes: string } | null>(null)
+  const load = () => void call('voice.engine').then(setE, () => undefined)
+  useEffect(() => {
+    load()
+    void call('voice.pronunciations').then(setProns, () => undefined)
+    const off = window.jarvis.on((ev) => ev.type === 'data-changed' && ev.entity === 'settings' && load())
+    const t = setInterval(() => e?.downloading && load(), 700)
+    return () => (off(), clearInterval(t))
+  }, [e?.downloading])
+  if (!e) return null
+  const cfg = { ...e.settings, ...s.voice.engine }
+  const setCfg = (patch: Partial<S['voice']['engine']>) => updateSettings({ voice: { ...s.voice, engine: { ...cfg, ...patch } } })
+  const installed = e.installed[cfg.quality]
+  const mb = (b: number) => `${Math.round(b / 1e6)} MB`
+  const test = async (profile: VoiceProfileId) => {
+    setBusy(profile)
     try {
-      setRes(await call('voice.fishVoices', { query: q.trim() || undefined, mine }))
-    } catch (e) {
-      toast(errText(e), 'error')
+      const r = await call('voice.testEngine', profile)
+      toast(`Generated in ${(r.ms / 1000).toFixed(2)} s on this Mac`, 'info')
+      load()
+    } catch (err) {
+      toast(errText(err), 'error')
     } finally {
-      setLoading(false)
+      setBusy(null)
     }
   }
-  useEffect(() => void search(), [mine])
   return (
     <>
-      <Sub>Fish Audio</Sub>
-      <ServiceCard title="Voice" st={s.voice.tts === 'fishaudio' ? services?.tts : undefined} onTest={() => call('voice.testTts')} testLabel="Test & speak" />
-      {s.voice.tts !== 'fishaudio' && (
+      <Sub>JARVIS voice</Sub>
+      <div className="mb-3 rounded-sm border border-[rgba(var(--accent-rgb),0.25)] bg-[rgba(var(--accent-rgb),0.04)] px-4 py-3" data-testid="voice-identity">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <span className="font-display text-[13px] tracking-[0.2em] text-ink uppercase">{e.identity.name}</span>
+          <span className="text-[12px] text-accent">{e.identity.direction}</span>
+          <span className={`ml-auto font-display text-[10px] tracking-[0.16em] uppercase ${installed ? 'text-ok' : 'text-amber'}`}>{installed ? (e.active ? 'Active · on this Mac' : 'Installed') : 'Not installed'}</span>
+        </div>
+        <ul className="mt-1.5 grid gap-x-6 text-[12.5px] text-muted sm:grid-cols-2">
+          {e.identity.description.map((d) => (
+            <li key={d}>· {d}</li>
+          ))}
+        </ul>
+        <div className="mt-1.5 text-[11px] text-faint">An original voice blended from Kokoro-82M’s British voices (Apache-2.0), generated entirely on this Mac. It imitates no actor or existing character.</div>
+      </div>
+      <ServiceCard title="Voice" st={s.voice.tts === 'jarvis' ? services?.tts : undefined} onTest={() => call('voice.testTts')} testLabel="Check engine" />
+      {!installed && (
+        <Row label="Install" hint={`One-time download from Hugging Face, checked against published checksums. ${cfg.quality === 'high' ? 'High quality uses the full-precision model.' : 'Standard quality uses the compact model.'}`}>
+          <div className="flex items-center gap-3" data-testid="voice-install">
+            <button className="hud-btn primary" disabled={e.downloading} onClick={() => (setBusy('install'), void call('voice.installEngine', cfg.quality).then(() => (toast('JARVIS voice installed', 'info'), load()), (err) => toast(errText(err), 'error')).finally(() => setBusy(null)))}>
+              {e.downloading ? <Loader2 size={13} className="animate-spin" /> : null} Install voice ({mb(e.missingBytes[cfg.quality])})
+            </button>
+            {e.progress && <span className="data text-[12px] text-muted">{Math.round((e.progress.done / Math.max(1, e.progress.total)) * 100)}% · {e.progress.file}</span>}
+          </div>
+        </Row>
+      )}
+      {s.voice.tts !== 'jarvis' && (
         <div className="mb-4 flex items-center gap-3 text-[13px] text-muted">
-          Fish Audio is not the active voice.
-          <button className="hud-btn primary" onClick={() => updateSettings({ voice: { ...s.voice, tts: 'fishaudio' } })}>
-            Use Fish Audio
+          The JARVIS voice is not the active voice.
+          <button className="hud-btn primary" onClick={() => updateSettings({ voice: { ...s.voice, tts: 'jarvis' } })}>
+            Use the JARVIS voice
           </button>
         </div>
       )}
-      <Row label="API key">
-        <SecretField name="fishaudio" placeholder="Fish Audio API key" help={<>Create one at {ext('https://fish.audio/app/api-keys/', 'fish.audio → API keys')}. Paid models need API credit; <b>s2.1-pro-free</b> works without it.</>} />
-      </Row>
-      <Row label="Model" hint="Fish Audio speech model.">
-        <select className="hud-input w-80" value={fish.model} onChange={(e) => setFish({ model: e.target.value })}>
-          <option value="s2.1-pro">s2.1-pro — best quality (default, needs credit)</option>
-          <option value="s2.1-pro-free">s2.1-pro-free — free developer tier</option>
-          <option value="s2-pro">s2-pro</option>
-          <option value="s1">s1</option>
-        </select>
-      </Row>
-      <Row label="Voice" hint="Pick an original voice with a composed, articulate delivery — e.g. search “british narrator”, “calm butler”, “documentary”. Voices imitating the film character or its actor are hidden and refused.">
-        <div className="mb-2 text-[13.5px] text-ink">
-          Selected: <b>{fish.voiceName || (fish.voiceId ? fish.voiceId : 'Fish Audio default voice')}</b>
-          {fish.voiceId && <code className="data ml-2 text-[11.5px] text-faint">{fish.voiceId}</code>}
-        </div>
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search size={13} className="absolute top-2.5 left-2.5 text-faint" />
-            <input className="hud-input w-full !pl-8" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="Search the voice library…" />
-          </div>
-          <button className="hud-btn" onClick={search} disabled={loading}>
-            {loading ? <Loader2 size={13} className="animate-spin" /> : 'Search'}
+      <Row label="Test voice" hint="Generated now by the production engine with your settings (not a recording).">
+        <div className="flex flex-wrap gap-2" data-testid="voice-tests">
+          <button className="hud-btn primary" disabled={!installed || !!busy} onClick={() => void test(cfg.profile)} data-testid="voice-test">
+            {busy === cfg.profile ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} />} TEST VOICE
           </button>
-          <button className={`hud-btn ${mine ? 'primary' : ''}`} onClick={() => setMine(!mine)} disabled={!hasKey} title={hasKey ? 'Voices in your Fish Audio account' : 'Add your key to list your own voices'}>
-            My voices
+          {PROFILE_SAMPLES.map((p) => (
+            <button key={p.id} className="hud-btn" disabled={!installed || !!busy} onClick={() => void test(p.id)} data-testid={`voice-sample-${p.id}`}>
+              {busy === p.id ? <Loader2 size={12} className="animate-spin" /> : null} {p.label}
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row label="Speaking speed">
+        <div className="flex items-center gap-3 pt-1.5">
+          <input type="range" min={0.8} max={1.25} step={0.01} value={cfg.speed} onChange={(ev) => setCfg({ speed: Number(ev.target.value) })} className="w-64 accent-[var(--accent)]" />
+          <span className="data text-[13px]">{cfg.speed.toFixed(2)}×</span>
+        </div>
+      </Row>
+      <Row label="Pitch" hint="Small adjustments keep the voice natural; larger shifts sound processed.">
+        <div className="flex items-center gap-3 pt-1.5">
+          <input type="range" min={-2} max={2} step={0.25} value={cfg.pitch} onChange={(ev) => setCfg({ pitch: Number(ev.target.value) })} className="w-64 accent-[var(--accent)]" />
+          <span className="data text-[13px]">{cfg.pitch > 0 ? '+' : ''}{cfg.pitch} semitones</span>
+        </div>
+      </Row>
+      <Row label="Character" hint="How much of the subtle synthetic precision to add on top of the natural voice.">
+        <div className="flex items-center gap-3 pt-1.5">
+          <input type="range" min={0} max={1} step={0.05} value={cfg.character} onChange={(ev) => setCfg({ character: Number(ev.target.value) })} className="w-64 accent-[var(--accent)]" />
+          <span className="data text-[13px]">{Math.round(cfg.character * 100)}%</span>
+        </div>
+      </Row>
+      <Row label="Volume">
+        <div className="flex items-center gap-3 pt-1.5">
+          <input type="range" min={0.3} max={1.3} step={0.05} value={cfg.volume} onChange={(ev) => setCfg({ volume: Number(ev.target.value) })} className="w-64 accent-[var(--accent)]" />
+          <span className="data text-[13px]">{Math.round(cfg.volume * 100)}%</span>
+        </div>
+      </Row>
+      <Row label="Default delivery" hint="Briefings and notifications use their own delivery automatically.">
+        <Seg value={cfg.profile} options={PROFILE_SAMPLES.map((p) => ({ id: p.id, label: p.label }))} onChange={(v) => setCfg({ profile: v as VoiceProfileId })} />
+      </Row>
+      <Row label="Quality" hint={`Standard: compact model, about 7× faster than real time on this Mac. High: full-precision model (≈${mb(325532232)}), about half the speed.`}>
+        <Seg value={cfg.quality} options={[{ id: 'standard', label: 'Standard' }, { id: 'high', label: 'High' }]} onChange={(v) => setCfg({ quality: v as 'standard' | 'high' })} />
+      </Row>
+      <Row label="Measurements" hint="From the most recent real generation on this Mac.">
+        <div className="data text-[12.5px] text-muted" data-testid="voice-stats">
+          {e.stats.lastLatencyMs !== null ? `${e.stats.lastLatencyMs} ms for ${e.stats.lastAudioS} s of speech (real-time factor ${e.stats.lastRtf})` : 'No generation yet'} · model {e.stats.loaded ? 'loaded' : 'not loaded'}
+          {e.stats.loadMs ? ` (${e.stats.loadMs} ms to load)` : ''} · {e.stats.cacheHits} cached · JARVIS {e.stats.rssMB} MB
+          {e.stats.lastError && <div className="text-crimson">{e.stats.lastError}</div>}
+        </div>
+      </Row>
+      <Sub>Pronunciation</Sub>
+      <Row label="Custom pronunciations" hint="Names, companies, players and terms. Give a respelling (shiv-awn) or IPA (mˈɪtʃkɒf). Used everywhere JARVIS speaks.">
+        <div className="flex flex-wrap gap-2" data-testid="voice-pron-form">
+          <input className="hud-input w-40" placeholder="Term" value={term} onChange={(ev) => setTerm(ev.target.value)} />
+          <input className="hud-input w-40" placeholder="Say it like…" value={say} onChange={(ev) => setSay(ev.target.value)} />
+          <input className="hud-input data w-40" placeholder="…or IPA" value={ipa} onChange={(ev) => setIpa(ev.target.value)} />
+          <select className="hud-input w-32" value={cat} onChange={(ev) => setCat(ev.target.value as PronunciationView['category'])}>
+            {['name', 'company', 'hockey', 'ticker', 'technical', 'science', 'acronym', 'other'].map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <button className="hud-btn primary" disabled={!term.trim() || (!say.trim() && !ipa.trim())} onClick={() => void call('voice.addPronunciation', { term, say: say || null, ipa: ipa || null, category: cat }).then((l) => (setProns(l), setTerm(''), setSay(''), setIpa('')), (err) => toast(errText(err), 'error'))}>
+            Add
           </button>
         </div>
-        {res && (
-          <div className="mt-2 max-h-72 overflow-y-auto rounded-sm border border-white/10 scroll-thin">
-            {res.voices.length === 0 && <div className="p-3 text-[13px] text-muted">No voices found.</div>}
-            {res.voices.map((v) => (
-              <div key={v.id} className={`flex items-center gap-2 border-b border-white/5 px-3 py-2 ${v.id === fish.voiceId ? 'bg-accent-soft' : ''}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] text-ink">
-                    {v.title} <span className="text-[11px] text-faint">{v.languages.join(', ')}</span>
-                  </div>
-                  <div className="truncate text-[11.5px] text-muted">{v.description || (v.author ? `by ${v.author}` : '')} · {v.uses.toLocaleString()} uses</div>
-                </div>
-                {v.sampleUrl && (
-                  <button className="hud-btn !px-2 !py-1" title="Play the voice's sample (free)" onClick={() => call('voice.previewSample', v.sampleUrl!, v.title).catch((e) => toast(errText(e), 'error'))}>
-                    <Play size={12} />
-                  </button>
-                )}
-                <button className={`hud-btn !py-1 ${v.id === fish.voiceId ? 'primary' : ''}`} onClick={() => (setFish({ voiceId: v.id, voiceName: v.title }), setManual(v.id))}>
-                  {v.id === fish.voiceId ? 'Selected' : 'Use'}
+        {prons.length > 0 && (
+          <div className="mt-2 max-h-48 overflow-y-auto rounded-sm border border-white/10 scroll-thin">
+            {prons.map((p) => (
+              <div key={p.term} className="flex items-center gap-3 border-b border-white/5 px-3 py-1.5 text-[12.5px]">
+                <span className="w-40 truncate text-ink">{p.term}</span>
+                <span className="data flex-1 truncate text-muted">{p.ipa ? `/${p.ipa}/` : p.say}</span>
+                <span className="text-[11px] text-faint">{p.category}</span>
+                <button className="text-faint hover:text-crimson" onClick={() => void call('voice.removePronunciation', p.term).then(setProns)} aria-label={`Remove ${p.term}`}>
+                  ×
                 </button>
               </div>
             ))}
-            {res.hidden > 0 && <div className="px-3 py-2 text-[11.5px] text-amber">{res.hidden} voice(s) hidden: they imitate a real actor or the film character.</div>}
           </div>
         )}
         <div className="mt-2 flex gap-2">
-          <input className="hud-input data flex-1 text-[12.5px]" placeholder="…or paste a voice ID (reference_id)" value={manual} onChange={(e) => setManual(e.target.value)} />
-          <button className="hud-btn" disabled={manual.trim() === fish.voiceId} onClick={() => setFish({ voiceId: manual.trim(), voiceName: '' })}>
-            Set ID
-          </button>
-          <button className="hud-btn primary" disabled={!hasKey} onClick={() => call('voice.speak', 'Good evening. I trust the day has been productive, or at the very least, survivable.')} title="Synthesize a preview with the selected voice (uses credit)">
-            Preview with Fish
+          <input className="hud-input flex-1" placeholder="Check how JARVIS will read something (dates, money, tickers, names)…" value={probe} onChange={(ev) => setProbe(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && probe.trim() && void call('voice.previewPronunciation', probe).then(setProbed)} data-testid="voice-probe" />
+          <button className="hud-btn" disabled={!probe.trim()} onClick={() => void call('voice.previewPronunciation', probe).then(setProbed)}>
+            Check
           </button>
         </div>
-      </Row>
-      <Row label="Speaking speed" hint="Fish Audio prosody speed (0.5–2.0).">
-        <div className="flex items-center gap-3 pt-1.5">
-          <input type="range" min={0.7} max={1.4} step={0.05} value={fish.speed} onChange={(e) => setFish({ speed: Number(e.target.value) })} className="w-64 accent-[var(--accent)]" />
-          <span className="data text-[13px]">{fish.speed.toFixed(2)}×</span>
-        </div>
-      </Row>
-      <Row label="Latency mode" hint="“Low” starts speaking sooner; “Balanced” sounds slightly better.">
-        <Seg value={fish.latency} options={[{ id: 'low', label: 'Low' }, { id: 'balanced', label: 'Balanced' }, { id: 'normal', label: 'Normal' }]} onChange={(v) => setFish({ latency: v })} />
+        {probed && (
+          <div className="mt-1.5 text-[12.5px]" data-testid="voice-probed">
+            <div className="text-ink">“{probed.spoken}”</div>
+            <div className="data text-[11.5px] text-faint">/{probed.phonemes}/</div>
+          </div>
+        )}
       </Row>
     </>
   )
@@ -537,7 +604,7 @@ function Voice({ s }: { s: S }) {
       <Row label="Speak typed replies">
         <Toggle value={v.speakResponses} onChange={(x) => setV({ speakResponses: x })} label="Also speak replies to typed messages (spoken requests are always answered aloud)" />
       </Row>
-      <FishSettings s={s} />
+      <JarvisVoiceSettings s={s} />
       <Sub>Speech recognition</Sub>
       <Row label="Engine">
         <select className="hud-input w-80" value={v.stt} onChange={(e) => setV({ stt: e.target.value as S['voice']['stt'] })}>
@@ -559,14 +626,14 @@ function Voice({ s }: { s: S }) {
       <Sub>Speech synthesis</Sub>
       <Row label="Engine">
         <select className="hud-input w-80" value={v.tts} onChange={(e) => setV({ tts: e.target.value as S['voice']['tts'] })}>
-          <option value="fishaudio">Fish Audio (natural, cloud)</option>
+          <option value="jarvis">JARVIS Original Voice (on-device)</option>
           <option value="macsay">macOS voices (on-device)</option>
           <option value="openai" disabled={!has('openai')}>OpenAI voices {has('openai') ? '' : '(needs OpenAI key)'}</option>
           <option value="elevenlabs" disabled={!has('elevenlabs')}>ElevenLabs {has('elevenlabs') ? '' : '(needs ElevenLabs key)'}</option>
         </select>
       </Row>
-      {(v.tts === 'macsay' || v.tts === 'fishaudio') && (
-        <Row label={v.tts === 'macsay' ? 'Voice' : 'Fallback voice'} hint={<>{v.tts === 'fishaudio' ? 'Used when Fish Audio is unavailable. ' : ''}For a far more natural voice, download an <b>Enhanced</b> or <b>Premium</b> English voice in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, then pick it here.</>}>
+      {(v.tts === 'macsay' || v.tts === 'jarvis') && (
+        <Row label={v.tts === 'macsay' ? 'Voice' : 'Fallback voice'} hint={<>{v.tts === 'jarvis' ? 'Used until the JARVIS voice is installed, or if it fails. ' : ''}For a far more natural voice, download an <b>Enhanced</b> or <b>Premium</b> English voice in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices, then pick it here.</>}>
           <div className="flex gap-2">
             <select className="hud-input w-80" value={v.macVoice} onChange={(e) => setV({ macVoice: e.target.value })}>
               {voices.map((x) => (

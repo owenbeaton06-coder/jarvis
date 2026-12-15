@@ -2,7 +2,9 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OpenAICompatProvider } from '../../src/main/llm/openaiCompat'
-import { diagnoseFish, diagnoseGroq, keyShape, looksLikeMp3 } from '../../src/main/diagnostics'
+import { diagnoseGroq, diagnoseVoice, keyShape } from '../../src/main/diagnostics'
+import { DEFAULT_ENGINE_SETTINGS, JarvisVoiceEngine } from '../../src/main/voice/engine/engine'
+import { ModelStore } from '../../src/main/voice/engine/models'
 import { harness } from './helpers'
 
 describe('connection check with slash-containing model IDs (the Groq "model not found" bug)', () => {
@@ -55,26 +57,30 @@ describe('provider diagnostics (real HTTP, keys never exposed)', () => {
     expect(d.config).toMatchObject({ baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', keySource: 'keychain', keyExpectedPrefix: true })
   })
 
-  it('captures Fish Audio’s real HTTP 401 for a bad key', async () => {
+  it('checks the JARVIS voice on this Mac and says plainly when it is not installed', async () => {
     const h = harness()
-    h.vault.set('fishaudio', 'FISHSECRET_should_never_appear_0000')
-    const { diag } = await diagnoseFish(h.vault, h.repos.settings.get())
-    expect(diag.steps[0]).toMatchObject({ ok: false, status: 401 })
-    expect(diag.steps[0].detail).toMatch(/Invalid token/i)
-    expect(JSON.stringify(diag)).not.toContain('FISHSECRET')
-    expect(diag.config).toMatchObject({ endpoint: 'https://api.fish.audio/v1/tts', testModel: 's2.1-pro-free' })
+    const none = await diagnoseVoice(null, h.repos.settings.get())
+    expect(none.diag).toMatchObject({ provider: 'voice', ok: false })
+    expect(none.diag.summary).toMatch(/Mac app/)
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const engine = new JarvisVoiceEngine({ store: new ModelStore(mkdtempSync(join(tmpdir(), 'no-model-'))), settings: () => DEFAULT_ENGINE_SETTINGS, custom: () => [], cacheDir: mkdtempSync(join(tmpdir(), 'vc-')) })
+    const r = await diagnoseVoice(engine, h.repos.settings.get())
+    expect(r.diag.ok).toBe(false)
+    expect(r.diag.steps[0]).toMatchObject({ ok: false, detail: expect.stringMatching(/Not installed/) })
+    expect(r.diag.summary).toMatch(/not installed yet/)
+    expect(r.clip).toBeUndefined()
   })
 
   it('reports missing keys (and the env var state) instead of pretending', async () => {
     const h = harness()
     const g = await diagnoseGroq(h.vault, h.repos.settings.get())
-    const f = await diagnoseFish(h.vault, h.repos.settings.get())
     expect(g.ok).toBe(false)
     expect(g.summary).toMatch(/No GroqCloud API key.*GROQ_API_KEY/)
-    expect(f.diag.summary).toMatch(/No Fish Audio API key.*FISH_API_KEY/)
   })
 
-  it('falls back to GROQ_API_KEY / FISH_API_KEY environment variables', async () => {
+  it('falls back to the GROQ_API_KEY environment variable', async () => {
     const h = harness()
     process.env.GROQ_API_KEY = 'gsk_env_value_0000000000000000000000'
     try {
@@ -85,9 +91,4 @@ describe('provider diagnostics (real HTTP, keys never exposed)', () => {
     }
   })
 
-  it('recognises MP3 audio', () => {
-    expect(looksLikeMp3(new Uint8Array([0x49, 0x44, 0x33, 4, 0]))).toBe(true)
-    expect(looksLikeMp3(new Uint8Array([0xff, 0xfb, 0x90, 0, 0]))).toBe(true)
-    expect(looksLikeMp3(new TextEncoder().encode('{"status":401}'))).toBe(false)
-  })
 })

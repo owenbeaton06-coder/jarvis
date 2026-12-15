@@ -28,10 +28,10 @@ export const APPLY_ORDER: SyncEntity[] = ['setting', 'project', 'conversation', 
  * never be able to loosen what the Mac may run without asking), and local endpoints.
  */
 export const SHARED_SETTINGS = ['userName', 'provider', 'anthropicModel', 'utilityModel', 'effort', 'groqModel', 'groqUtilityModel', 'openaiModel', 'location', 'newsFeeds', 'appearance', 'notifications', 'memory', 'profile', 'briefing'] as const
-export const SHARED_VOICE = ['tts', 'macVoice', 'openaiVoice', 'elevenVoiceId', 'rate', 'autoSpeak', 'speakResponses', 'continuous', 'stt', 'groqSttModel', 'fish'] as const
+export const SHARED_VOICE = ['tts', 'macVoice', 'openaiVoice', 'elevenVoiceId', 'rate', 'autoSpeak', 'speakResponses', 'continuous', 'stt', 'groqSttModel', 'engine'] as const
 
 /** Keys that follow the account. OAuth tokens and the Google client secret stay on the device that created them. */
-export const SHARED_SECRETS = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'fishaudio', 'elevenlabs'] as const
+export const SHARED_SECRETS = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'elevenlabs'] as const
 export type SharedSecret = (typeof SHARED_SECRETS)[number]
 
 const str = (max: number) => z.string().max(max)

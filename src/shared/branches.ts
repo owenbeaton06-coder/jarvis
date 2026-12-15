@@ -65,7 +65,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     description: 'Wake word, speech recognition and spoken replies.',
     responsibilities: ['Speech recognition', 'Voice input', 'Spoken responses', 'Audio processing', 'Voice interaction settings'],
     groups: ['comms'],
-    dependencies: ['Microphone permission', 'On-device wake word and Whisper models', 'Speech engine (Fish Audio or macOS voice)'],
+    dependencies: ['Microphone permission', 'On-device wake word and Whisper models', 'JARVIS Voice Engine (Kokoro-82M on this Mac; macOS voice as fallback)'],
     settings: [{ label: 'Voice', section: 'voice' }]
   },
   intelligence: {

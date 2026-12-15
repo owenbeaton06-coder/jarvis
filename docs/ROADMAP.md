@@ -13,7 +13,7 @@
 - **Data:** repositories (SQLite through Drizzle, migrations, FTS5) and the vault (Keychain-encrypted through `safeStorage`).
 - **Providers and tools:** ProviderManager (Groq, Anthropic, OpenAI, custom) and the ToolRegistry, which has 50 tools, risk tiers, approvals and the activity log.
 - **Conversation:** the Orchestrator (streaming tool loop) and IntelService (background research).
-- **Voice:** VoiceServices (Fish Audio or macOS speech, Groq or local transcription), SpeechService and VoiceController (wake word, voice detection, barge-in).
+- **Voice:** VoiceServices (the JARVIS Voice Engine or macOS speech, Groq or local transcription), SpeechService and VoiceController (wake word, voice detection, barge-in).
 - **Integrations:** GoogleAuth ×2 (Gmail and Calendar), GmailClient, GoogleCalendarClient, the calendar source, NativeBridge (Swift: EventKit, PDFKit, NSWorkspace) and the Notifier.
 
 | Area | Already working | Gaps against this brief |
@@ -27,7 +27,7 @@
 | Screen | None | All of it |
 | Automation | Apps, URLs, dev environment, files, scripts, shell (approved), media, volume | No multi-step workflow runner with visible progress and cancel |
 | Agent | Multi-step tool loop inside one turn | No objective → plan → task-list execution with pause, resume and history |
-| Voice | Wake word (two-stage), barge-in on the wake word, continuous follow-ups, Fish Audio, playback controls | No barge-in by simply speaking; no whisper mode; no proactive spoken notifications |
+| Voice | Wake word (two-stage), barge-in on the wake word, continuous follow-ups, the JARVIS voice, playback controls | No barge-in by simply speaking; no whisper mode; no proactive spoken notifications |
 | Monitor | CPU, memory, disk, battery (`pmset`), network, apps, history sparklines | No battery health; no hardware info; no detection of runaway processes |
 | Proactive | Notifier: due tasks, low battery, replies while hidden, failed actions | No notification centre; no calendar conflicts or important emails; no frequency or importance settings |
 | UI | Modes (Standby, Voice, Intelligence, Command) and panels | No section navigation for the new areas (Agent, Research, Memory, Files, Monitor, Notifications) |

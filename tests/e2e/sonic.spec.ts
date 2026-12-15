@@ -80,7 +80,10 @@ const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (
 
 test('Sonic Intelligence: beep → analysis → composition → multitrack edits → export → laboratory → retrieval → cancel → models', async () => {
   test.setTimeout(240_000)
-  await page.getByRole('button', { name: /^Sonic Intelligence/ }).first().click()
+  // Sonic has its own workspace inside INTELLIGENCE.
+  const mods = page.getByTestId('system-modules-intelligence')
+  if (!(await mods.isVisible())) await page.getByTestId('system-toggle-intelligence').click()
+  await page.getByTestId('system-modules-intelligence').getByRole('button', { name: /^Sonic Intelligence/ }).click()
   await expect(page.getByTestId('sonic-centre')).toBeVisible()
   await expect(page.getByTestId('sonic-agents')).toContainText('Quality Evaluator')
 

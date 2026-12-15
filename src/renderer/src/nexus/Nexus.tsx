@@ -13,31 +13,14 @@ import { Comms } from '../panels/Comms'
 import { NexusMemory } from './NexusMemory'
 import { BRANCH_ICON, STATE, StateBadge, openBranch, useBranches } from '../branches/Branches'
 import { openMemoryUniverse } from '../memory/MemoryUniverse'
+import { SYSTEM, SYSTEM_IDS, systemOf, type SystemId } from '@shared/systems'
+import { openModule, openSystem, useSystems } from '../systems/Systems'
 import { openSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
 
 /** Ring order: related systems sit next to each other. The Brain is the core itself. */
-const RING: BranchId[] = [
-  'intelligence',
-  'finance',
-  'strategy',
-  'science',
-  'engineering',
-  'evolution',
-  'workforce',
-  'hockey',
-  'sonic',
-  'studio',
-  'documents',
-  'archive',
-  'performance',
-  'learn',
-  'spatial',
-  'voice',
-  'automation',
-  'integrations',
-  'memory'
-]
+/** Ring order: the nine systems around BRAIN (the core itself). Each node aggregates its branches. */
+const RING: SystemId[] = ['memory', 'voice', 'intelligence', 'spatial', 'automation', 'evolution', 'science', 'integrations', 'workforce']
 
 /** Short node captions (the full branch name is in the tooltip and panel). */
 const SHORT: Record<BranchId, string> = {
@@ -48,17 +31,17 @@ const SHORT: Record<BranchId, string> = {
   memory: 'Memory',
   spatial: 'Spatial',
   automation: 'Automation',
-  integrations: 'Integrations',
+  integrations: 'Tools',
   learn: 'Learning',
-  science: 'Science',
+  science: 'Scientific',
   engineering: 'Engineering',
   strategy: 'Strategy',
   archive: 'Archive',
-  studio: 'Tools',
+  studio: 'Creative',
   documents: 'Documents',
   performance: 'Performance',
-  evolution: 'Evolution',
-  workforce: 'Workforce',
+  evolution: 'Self Improvement',
+  workforce: 'Agent',
   hockey: 'Hockey',
   sonic: 'Sonic'
 }
@@ -276,15 +259,37 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
   }, [open])
 
   const geo = useMemo(() => (size.w && size.h ? geometry(size.w, size.h) : null), [size.w, size.h])
-  const byId = useMemo(() => new Map((branches ?? []).map((b) => [b.id, b])), [branches])
-  const states = useMemo(() => {
-    const out = {} as Record<BranchId, LinkState>
-    for (const id of BRANCH_IDS) out[id] = linkState(id, flow, byId.get(id)?.state, jobs[id]?.length ?? 0)
+  const systems = useSystems()
+  const branchById = useMemo(() => new Map((branches ?? []).map((b) => [b.id, b])), [branches])
+  // A node is a system: its summary, link state, label and jobs aggregate its branches.
+  const byId = useMemo(() => {
+    const out = new Map<BranchId, BranchSummary>()
+    for (const sys of systems ?? []) {
+      const own = branchById.get(sys.id)
+      out.set(sys.id, { id: sys.id, name: SYSTEM[sys.id].name, description: sys.description, state: sys.state, activity: sys.activity, lastActivity: sys.lastActivity, connections: own?.connections ?? { ok: 0, total: 0 } })
+    }
     return out
-  }, [flow, byId, jobs])
+  }, [systems, branchById])
+  const sysJobs = useMemo(() => {
+    const out: Partial<Record<BranchId, string[]>> = {}
+    for (const id of SYSTEM_IDS) out[id] = SYSTEM[id].branches.flatMap((b) => jobs[b] ?? [])
+    return out
+  }, [jobs])
+  const sysLabel = (id: SystemId) => SYSTEM[id].branches.map((b) => flow.links[b]?.label).find(Boolean) ?? null
+  const states = useMemo(() => {
+    const rank: Record<LinkState, number> = { active: 5, processing: 4, error: 3, completed: 2, idle: 1, offline: 0 }
+    const out = {} as Record<BranchId, LinkState>
+    for (const id of BRANCH_IDS) out[id] = linkState(id, flow, branchById.get(id)?.state, jobs[id]?.length ?? 0)
+    for (const id of SYSTEM_IDS) {
+      const own = out[id]
+      const best = SYSTEM[id].branches.map((b) => out[b]).sort((a, z) => rank[z] - rank[a])[0]
+      out[id] = own === 'offline' && rank[best] <= rank.idle ? 'offline' : rank[best] > rank[own] ? best : own
+    }
+    return out
+  }, [flow, branchById, jobs])
 
-  const online = branches?.filter((b) => b.state !== 'offline').length ?? 0
-  const live = BRANCH_IDS.filter((id) => states[id] === 'active' || states[id] === 'processing').length
+  const online = systems?.filter((b) => b.state !== 'offline').length ?? 0
+  const live = SYSTEM_IDS.filter((id) => states[id] === 'active' || states[id] === 'processing').length
 
   return (
     <div ref={host} className={`nexus relative min-h-0 flex-1 overflow-hidden rounded-sm ${memory ? 'memory-mode' : ''}`} data-testid="nexus">
@@ -357,18 +362,18 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
             !memory &&
             flow.transfers.map((t) =>
               [
-                t.from !== 'brain' && geo.nodes[t.from]
+                t.from !== 'brain' && geo.nodes[systemOf(t.from)] && systemOf(t.from) !== 'brain'
                   ? {
                       key: `${t.id}a`,
-                      path: geo.nodes[t.from].path,
+                      path: geo.nodes[systemOf(t.from)].path,
                       reverse: true,
                       delay: 0
                     }
                   : null,
-                t.to !== 'brain' && geo.nodes[t.to]
+                t.to !== 'brain' && geo.nodes[systemOf(t.to)] && systemOf(t.to) !== 'brain'
                   ? {
                       key: `${t.id}b`,
-                      path: geo.nodes[t.to].path,
+                      path: geo.nodes[systemOf(t.to)].path,
                       reverse: false,
                       delay: t.from !== 'brain' ? 0.7 : 0
                     }
@@ -426,8 +431,8 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
                 geo={geo}
                 b={byId.get(id)}
                 st={states[id]}
-                label={flow.links[id]?.label ?? null}
-                jobs={jobs[id]}
+                label={sysLabel(id)}
+                jobs={sysJobs[id]}
                 hot={hover === id || open === id}
                 onHover={setHover}
                 onOpen={openNode}
@@ -435,7 +440,7 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
             ))}
           </div>
 
-          {hover && hover !== open && !memory && <Tooltip id={hover} geo={geo} b={byId.get(hover)} st={states[hover]} label={flow.links[hover]?.label ?? null} jobs={jobs[hover]} />}
+          {hover && hover !== open && !memory && <Tooltip id={hover} geo={geo} b={byId.get(hover)} st={states[hover]} label={sysLabel(hover as SystemId)} jobs={sysJobs[hover]} />}
         </>
       )}
 
@@ -444,12 +449,12 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
         <Network size={13} className="text-accent" />
         <span className="text-ink/90">Nexus</span>
         <span>·</span>
-        <span>{branches ? `${online}/${branches.length} online` : 'Reading branches…'}</span>
+        <span>{systems ? `${online}/${systems.length} systems online` : 'Reading systems…'}</span>
         <span>·</span>
         <span style={{ color: live ? LINK.active.color : undefined }}>{live ? `${live} active` : 'Quiet'}</span>
       </div>
       <div className="nexus-fadeable">
-        <OpsFeed ops={flow.ops} onOpen={openNode} />
+        <OpsFeed ops={flow.ops} onOpen={(b) => openNode(systemOf(b))} />
       </div>
       <div
         className="nexus-fadeable pointer-events-none absolute right-4 bottom-3 flex flex-col items-end gap-1 font-display text-[8.5px] tracking-[0.18em] uppercase text-muted"
@@ -471,7 +476,7 @@ function NexusMap({ chatOpen, unread, onToggleChat }: { chatOpen: boolean; unrea
           onExit={() => setMemory(false)}
         />
       )}
-      {open && <NodePanel id={open} summary={byId.get(open)} st={states[open]} flow={flow} jobs={jobs[open]} onClose={() => setOpen(null)} />}
+      {open && <NodePanel id={open} summary={byId.get(open)} st={states[open]} flow={flow} jobs={sysJobs[open]} onClose={() => setOpen(null)} />}
     </div>
   )
 }
@@ -608,21 +613,34 @@ function NodePanel({ id, summary, st, flow, jobs, onClose }: { id: BranchId; sum
     }
   }, [id])
   const s = d ?? summary
-  const mine = flow.ops.filter((o) => o.branch === id).slice(0, 8)
+  const sys = SYSTEM[id as SystemId]
+  const mods = useSystems()?.find((x) => x.id === id)?.modules ?? []
+  const mine = flow.ops.filter((o) => (sys ? sys.branches.includes(o.branch) : o.branch === id)).slice(0, 8)
   const link = flow.links[id]
   return (
     <div className="absolute top-[72px] right-3 bottom-3 z-30 flex w-[min(380px,46%)]">
       <aside className="hud-panel flex min-h-0 w-full flex-col" aria-label={`${s?.name ?? id} details`} data-testid="nexus-panel">
         <header className="flex items-center gap-2 border-b border-[rgba(var(--accent-rgb),0.12)] px-3.5 py-2.5">
           <span className="text-accent">{BRANCH_ICON[id](16)}</span>
-          <span className="font-display text-[12px] tracking-[0.24em] uppercase text-ink">{s?.name ?? id}</span>
+          <span className="font-display text-[12px] tracking-[0.24em] uppercase text-ink">{sys?.name ?? s?.name ?? id}</span>
           {s && <StateBadge state={s.state} />}
           <button className="ml-auto text-muted hover:text-ink" onClick={onClose} aria-label="Close panel" title="Close (Esc)">
             <X size={15} />
           </button>
         </header>
         <div className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3 text-[12px]">
-          {s && <p className="text-muted">{s.description}</p>}
+          {sys ? <p className="text-muted">{sys.description}</p> : s && <p className="text-muted">{s.description}</p>}
+          {sys && mods.length > 0 && (
+            <Section title="Modules">
+              {mods.map((x) => (
+                <button key={x.id} className="flex w-full items-center gap-2 py-0.5 text-left hover:text-accent disabled:opacity-60" onClick={() => openModule(x, id as SystemId)} disabled={!!x.unavailable} title={x.unavailable ?? x.description}>
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: x.state ? STATE[x.state].color : 'var(--color-faint)' }} />
+                  <span className="truncate text-ink/85">{x.name}</span>
+                  <span className="ml-auto shrink-0 text-[10.5px] text-faint">{x.unavailable ? 'not built' : x.state ? STATE[x.state].label : ''}</span>
+                </button>
+              ))}
+            </Section>
+          )}
 
           <Section title="Status">
             <Row
@@ -703,6 +721,11 @@ function NodePanel({ id, summary, st, flow, jobs, onClose }: { id: BranchId; sum
           ) : (
             <button className="hud-btn flex items-center gap-1.5" onClick={() => openBranch(id)}>
               <ExternalLink size={13} /> Open {s?.name ?? id}
+            </button>
+          )}
+          {sys && (
+            <button className="hud-btn" onClick={() => openSystem(id as SystemId)}>
+              {sys.name} overview
             </button>
           )}
           <button className="hud-btn" onClick={() => useStore.setState({ workspace: 'branches', workspaceBranch: id })}>

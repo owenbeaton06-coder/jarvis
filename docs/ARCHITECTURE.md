@@ -210,6 +210,12 @@ Data Extraction ✅.
 
 ---
 
+### 3.0 The ten systems (primary architecture) — as built
+
+BRAIN, MEMORY, VOICE, INTELLIGENCE, SPATIAL, AUTOMATION, SELF IMPROVEMENT, SCIENTIFIC, TOOLS, AGENT
+(`src/shared/systems.ts`). Every branch below is a module of exactly one system; BRAIN coordinates through
+`src/main/brain/coordinator.ts`. Mapping, interfaces and UI: `docs/SYSTEMS.md`.
+
 ### 3.10 Hockey Intelligence (L5) — as built
 
 One `AppModule` (`src/main/hockey/module.ts`) composing:

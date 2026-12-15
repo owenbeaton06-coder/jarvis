@@ -100,9 +100,12 @@ test('modes switch layouts', async () => {
   await modes.getByRole('button', { name: 'Nexus' }).click()
   const nexus = page.getByTestId('nexus')
   await expect(nexus).toBeVisible()
-  await expect(nexus.locator('[data-node]')).toHaveCount(20)
-  await expect(nexus.locator('[data-link]')).toHaveCount(19)
+  // The ten systems: BRAIN at the core, nine around it.
+  await expect(nexus.locator('[data-node]')).toHaveCount(10)
+  await expect(nexus.locator('[data-link]')).toHaveCount(9)
   await expect(nexus.locator('[data-node="workforce"]')).toBeVisible()
+  await expect(nexus.locator('[data-node="workforce"]')).toContainText('Agent')
+  await expect(nexus.locator('[data-node="finance"]')).toHaveCount(0) // a module of INTELLIGENCE now
   await page.screenshot({ path: 'test-results/nexus-with-workforce.png' })
   await expect(nexus.locator('canvas').first()).toBeVisible() // the existing holographic core
   await nexus.locator('[data-node="memory"]').hover()
@@ -112,9 +115,10 @@ test('modes switch layouts', async () => {
   await expect(nexus.locator('[data-link="memory"]')).toHaveAttribute('data-state', 'completed')
   await expect(nexus.getByLabel('Live operations')).toContainText('Memory updated')
   // Other nodes open their panel.
-  await nexus.locator('[data-node="finance"]').click()
+  await nexus.locator('[data-node="intelligence"]').click()
   const panel = page.getByTestId('nexus-panel')
   await expect(panel).toContainText('Recent operations')
+  for (const m of ['Financial Intelligence', 'Hockey Intelligence', 'Sonic Intelligence', 'Learning']) await expect(panel).toContainText(m)
   await page.screenshot({ path: 'test-results/nexus-panel.png' })
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
@@ -149,7 +153,7 @@ test('modes switch layouts', async () => {
   await page.keyboard.press('Escape') // back to the network
   await expect(mem).toBeHidden()
   await expect(nexus).not.toHaveClass(/memory-mode/)
-  await expect(nexus.locator('[data-node="finance"]')).toBeVisible()
+  await expect(nexus.locator('[data-node="intelligence"]')).toBeVisible()
   await page.screenshot({ path: 'test-results/nexus.png' })
   // Chat sits behind the corner orb: closed, the map spans the window and is centred.
   const chat = page.getByTestId('nexus-chat')

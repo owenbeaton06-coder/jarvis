@@ -103,7 +103,10 @@ const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (
 
 test('Agent Workforce: overview, departments, directory, a mission with parallel work, approval, verification, collaboration and performance', async () => {
   // Opened from the Branches section like every other branch.
-  await page.getByRole('button', { name: /^Agent Workforce/ }).first().click()
+  // Opened from AGENT in the Systems navigation.
+  const mods = page.getByTestId('system-modules-workforce')
+  if (!(await mods.isVisible())) await page.getByTestId('system-toggle-workforce').click()
+  await page.getByTestId('system-modules-workforce').getByRole('button', { name: /^Agent Workforce/ }).click()
   const wf = page.getByTestId('agent-workforce')
   await expect(wf).toBeVisible()
   await expect(page.getByTestId('wf-overview')).toContainText('Registered agents')
@@ -169,7 +172,10 @@ test('Agent Workforce: overview, departments, directory, a mission with parallel
 
 test('Mission Control: pause and cancel a mission; settings and background missions', async () => {
   const m = (await call('wf.createMission', { objective: 'A second mission to pause and then cancel please' })) as { id: string }
-  if (!(await page.getByTestId('agent-workforce').isVisible())) await page.getByRole('button', { name: /^Agent Workforce/ }).first().click()
+  if (!(await page.getByTestId('agent-workforce').isVisible())) {
+    if (!(await page.getByTestId('system-modules-workforce').isVisible())) await page.getByTestId('system-toggle-workforce').click()
+    await page.getByTestId('system-modules-workforce').getByRole('button', { name: /^Agent Workforce/ }).click()
+  }
   await page.getByTestId('agent-workforce').getByRole('button', { name: 'Mission Control' }).click()
   await page.getByTestId(`wf-mission-${m.id}`).click()
   await page.getByTestId('wf-pause').click()

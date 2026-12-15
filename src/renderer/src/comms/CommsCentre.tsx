@@ -66,7 +66,7 @@ export function CommsCentre() {
         ))}
         {st.data && (
           <span className="ml-auto flex gap-3 text-[10.5px] text-faint">
-            <span>Messages: {st.data.messages === 'ready' ? 'ready' : st.data.messages === 'permission' ? 'needs Full Disk Access' : 'unavailable'}</span>
+            <span>Messages: {st.data.messages === 'ready' ? 'ready' : st.data.messages === 'off' ? 'off' : st.data.messages === 'permission' ? 'needs Full Disk Access' : st.data.messages === 'waiting' ? 'waiting for macOS' : st.data.messages === 'unchecked' ? 'checking' : 'unavailable'}</span>
             <span>Bland: {st.data.bland ? 'key stored' : 'no key'}</span>
             <span>
               AI calls today: {st.data.callsToday}/{st.data.settings.dailyCallLimit}
@@ -119,12 +119,23 @@ function Messages({ status }: { status: R | null }) {
         </button>
         {status && status.messages !== 'ready' && (
           <div className="rounded-sm border border-amber/30 p-2 text-[11px] text-amber" data-testid="comms-access">
-            {status.messagesDetail}
+            {status.messagesDetail ?? 'Checking access to Messages…'}
+            {status.messages === 'off' && (
+              <button className="mt-1.5 block text-accent hover:underline" onClick={() => void rpc('comms.enableMessages', true).catch((e: unknown) => toast(errText(e), 'warn'))} data-testid="comms-enable-messages">
+                Turn on iMessage reading
+              </button>
+            )}
+            {(status.messages === 'unchecked' || status.messages === 'waiting' || status.messages === 'error') && (
+              <button className="mt-1.5 block text-accent hover:underline" onClick={() => void rpc('comms.checkMessages').catch((e: unknown) => toast(errText(e), 'warn'))}>
+                Try again
+              </button>
+            )}
             {status.messages === 'permission' && (
               <button className="mt-1 block text-accent hover:underline" onClick={() => void rpc('comms.openPrivacy', 'fulldisk')}>
                 Open Full Disk Access settings
               </button>
             )}
+            {status.messages !== 'off' && <div className="mt-1.5 text-[10px] text-faint">Sending still works without reading access.</div>}
           </div>
         )}
         {(convs.data ?? []).map((c) => (
@@ -382,7 +393,10 @@ function Setup({ status }: { status: R | null }) {
     <div className="grid gap-3 overflow-y-auto p-3 lg:grid-cols-2" data-testid="comms-setup">
       <section className="hud-panel space-y-2 p-3.5 text-[12px]">
         <h3 className="font-display text-[10.5px] tracking-[0.2em] text-accent uppercase">iMessage</h3>
-        <div className="text-muted">Reading: {status?.messages === 'ready' ? 'ready (read-only, in place)' : status?.messagesDetail}</div>
+        <label className="flex items-center gap-2 text-muted">
+          <input type="checkbox" checked={status?.messages !== 'off'} onChange={(e) => void rpc('comms.enableMessages', e.target.checked).catch((er: unknown) => toast(errText(er), 'warn'))} data-testid="comms-messages-enabled" /> Let JARVIS read my Messages
+        </label>
+        <div className="text-muted">Reading: {status?.messages === 'ready' ? 'ready (read-only, in place, off the main thread)' : status?.messagesDetail ?? 'checking…'}</div>
         <div className="flex flex-wrap gap-2">
           <Btn onClick={() => void rpc('comms.openPrivacy', 'fulldisk')}>Full Disk Access settings</Btn>
           <Btn onClick={() => void rpc('comms.openPrivacy', 'automation')}>Automation settings</Btn>

@@ -8,6 +8,8 @@ import { realExec, type Exec } from './imessage'
 import { CommsService, type CommsDeps } from './service'
 
 export interface CommsHost extends Omit<CommsDeps, 'exec'> {
+  /** A Messages runner that never blocks the main process (a worker thread in the app). */
+  messagesRunner?: CommsDeps['messagesRunner']
   locked: () => boolean
   /** Open a System Settings privacy pane. */
   openPrivacy?: (pane: 'fulldisk' | 'automation') => void
@@ -42,8 +44,10 @@ export function createCommsModule(h: CommsHost) {
         return s.callFromIphone(z.string().min(3).max(40).parse(to))
       }),
     'comms.voices': () => guard(() => s.bland.voices()),
-    'comms.conversations': () => guard(() => s.messages.conversations(40)),
-    'comms.messages': (o: unknown) => guard(() => s.messages.messages(z.object({ chatId: z.number().int().positive().optional(), handle: z.string().max(120).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(o))),
+    'comms.conversations': () => guard(() => s.conversations(40)),
+    'comms.enableMessages': (on: boolean) => guard(() => s.enableMessages(z.boolean().parse(on))),
+    'comms.checkMessages': () => guard(() => s.checkAccess()),
+    'comms.messages': (o: unknown) => guard(() => s.thread(z.object({ chatId: z.number().int().positive().optional(), handle: z.string().max(120).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(o))),
     'comms.sendMessage': (o: unknown) => guard(() => s.sendMessage(z.object({ to: z.string().max(120).nullable().optional(), chatGuid: z.string().max(200).nullable().optional(), text: z.string().min(1).max(4000), confirmed: z.literal(true) }).parse(o))),
     'comms.sent': () => guard(() => s.sent(50)),
     'comms.openPrivacy': (pane: string) => guard(() => h.openPrivacy?.(z.enum(['fulldisk', 'automation']).parse(pane)))
@@ -59,12 +63,8 @@ export function createCommsModule(h: CommsHost) {
         tick++
         if (h.locked()) return
         void s.refreshOpen().catch((e) => h.log?.('comms refresh failed', e))
-        if (tick % 3 === 0)
-          try {
-            s.checkIncoming()
-          } catch (e) {
-            h.log?.('imessage check failed', e)
-          }
+        // Messages is read only when the user turned it on, and only off the main thread.
+        if (tick % 3 === 0) void s.checkIncoming().catch((e) => h.log?.('imessage check failed', e))
       }, 10_000)
       timer.unref?.()
     },

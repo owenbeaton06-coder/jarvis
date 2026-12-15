@@ -8,7 +8,7 @@ import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { createRepos } from '../../src/main/db'
 import { BlandClient } from '../../src/main/comms/bland'
-import { appleDate, decodeAttributedBody, MessagesStore, normalizeRecipient, SEND_SCRIPT, sendIMessage, toAppleDate } from '../../src/main/comms/imessage'
+import { appleDate, decodeAttributedBody, inlineMessages, MessagesStore, MessagesTimeout, normalizeRecipient, SEND_SCRIPT, sendIMessage, toAppleDate, workerMessages, type MessagesOp, type MessagesRunner } from '../../src/main/comms/imessage'
 import { blockedNumber, callTask, CommsService, disclosure } from '../../src/main/comms/service'
 import { commsTools } from '../../src/main/tools/comms'
 
@@ -193,21 +193,62 @@ describe('iMessage', () => {
     await expect(failing.s.sendMessage({ to: '+14165550100', text: 'x' })).rejects.toThrow(/Automation/)
     expect(failing.s.sent()[0].status).toBe('failed')
   })
-  it('notifies about new incoming messages only when turned on', () => {
-    const { s, notes } = service({ messagesDb: messagesDb() })
-    s.checkIncoming() // first run: remembers where it is
+  it('never touches Messages until reading is turned on, and status never reads it', async () => {
+    const path = messagesDb()
+    const ops: string[] = []
+    const inner = inlineMessages(path)
+    const spy: MessagesRunner = <T,>(op: MessagesOp, args: unknown[]) => (ops.push(op), inner<T>(op, args))
+    const { s } = service({ messagesRunner: spy })
+    expect(s.status().messages).toBe('off')
+    await expect(s.conversations()).rejects.toThrow(/off/)
+    expect(await s.checkIncoming()).toBe(0)
+    expect(ops).toEqual([]) // nothing read while off
+    expect(await s.enableMessages(true)).toEqual({ ok: true })
+    expect(ops).toEqual(['access'])
+    for (let i = 0; i < 5; i++) s.status()
+    expect(ops).toEqual(['access']) // status is answered from the last check
+    expect(s.status().messages).toBe('ready')
+    expect((await s.conversations()).map((c) => c.name)).toEqual(['Hockey team', '+14165550100'])
+    expect((await s.thread({ chatId: 1 })).length).toBe(3)
+    await s.enableMessages(false)
+    expect(s.status().messages).toBe('off')
+    await expect(s.thread({ chatId: 1 })).rejects.toThrow(/off/)
+  })
+  it('a Messages read that hangs (a macOS prompt) times out in its worker and never blocks', async () => {
+    const { Worker } = await import('node:worker_threads')
+    const hang = workerMessages(() => new Worker('setInterval(() => {}, 1000)', { eval: true }), undefined, 200)
+    const t0 = Date.now()
+    await expect(hang('access', [])).rejects.toBeInstanceOf(MessagesTimeout)
+    expect(Date.now() - t0).toBeLessThan(2000)
+    // The event loop stayed free while the worker was stuck.
+    let ticks = 0
+    const iv = setInterval(() => ticks++, 10)
+    await expect(hang('conversations', [10])).rejects.toThrow(/permission prompt/)
+    clearInterval(iv)
+    expect(ticks).toBeGreaterThan(5)
+    const { s } = service({ messagesRunner: hang })
+    const a = await s.enableMessages(true)
+    expect(a).toMatchObject({ ok: false, reason: 'waiting' })
+    expect(s.status()).toMatchObject({ messages: 'waiting' })
+    expect(await s.checkIncoming()).toBe(0) // no reads while access is not confirmed
+  })
+  it('notifies about new incoming messages only when turned on', async () => {
+    const path = messagesDb()
+    const { s, notes } = service({ messagesDb: path })
+    await s.enableMessages(true)
+    await s.checkIncoming() // first run: remembers where it is
     expect(notes).toEqual([])
-    const db = new Database(s.messages['path' as never] as unknown as string)
+    const db = new Database(path)
     db.prepare("INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, is_read, service) VALUES (7, 'g7', 'New one', 1, ?, 0, 0, 'iMessage')").run(toAppleDate('2026-12-15T09:00:00Z'))
     db.prepare('INSERT INTO chat_message_join VALUES (1, 7, 0)').run()
     db.close()
-    expect(s.checkIncoming()).toBe(1)
+    expect(await s.checkIncoming()).toBe(1)
     expect(notes).toEqual([])
     s.setSettings({ notifyIncoming: true })
-    const db2 = new Database(s.messages['path' as never] as unknown as string)
+    const db2 = new Database(path)
     db2.prepare("INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, is_read, service) VALUES (8, 'g8', 'Another', 1, ?, 0, 0, 'iMessage')").run(toAppleDate('2026-12-15T09:01:00Z'))
     db2.close()
-    expect(s.checkIncoming()).toBe(1)
+    expect(await s.checkIncoming()).toBe(1)
     expect(notes).toEqual(['iMessage from +14165550100: Another'])
   })
   it('normalises recipients and the tools that act ask first', () => {

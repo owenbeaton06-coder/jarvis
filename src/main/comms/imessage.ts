@@ -30,7 +30,7 @@ export interface Message {
   service: string
   hasAttachments: boolean
 }
-export type Access = { ok: true } | { ok: false; reason: 'missing' | 'permission' | 'error'; detail: string }
+export type Access = { ok: true } | { ok: false; reason: 'missing' | 'permission' | 'error' | 'waiting'; detail: string }
 
 export const DEFAULT_DB = join(homedir(), 'Library', 'Messages', 'chat.db')
 const APPLE_EPOCH = Date.UTC(2001, 0, 1)
@@ -219,4 +219,42 @@ export async function sendIMessage(exec: Exec, target: { handle?: string; chatGu
     if (/-1728|Can’t get participant|Can't get participant|can’t get account|Can't get account/i.test(m)) throw new Error('Messages could not find that iMessage recipient (check the number or email, and that iMessage is signed in).')
     throw new Error(`Messages could not send it: ${m.trim().slice(0, 200)}`)
   }
+}
+
+// ---------------------------------------------------------------- safe access (never on the main thread)
+export type MessagesOp = 'access' | 'conversations' | 'messages' | 'incomingAfter' | 'maxRowid'
+/** Runs a MessagesStore operation somewhere that cannot freeze the app (a worker in the app; inline in tests). */
+export type MessagesRunner = <T>(op: MessagesOp, args: unknown[]) => Promise<T>
+
+export class MessagesTimeout extends Error {
+  constructor() {
+    super('Messages did not answer within 15 seconds. macOS may be showing a permission prompt for JARVIS (“access data from other apps” or Full Disk Access) — answer it, then try again.')
+  }
+}
+
+/** Inline runner (tests): the same operations, synchronously behind a promise. */
+export function inlineMessages(path?: string): MessagesRunner {
+  const s = new MessagesStore(path)
+  return async <T,>(op: MessagesOp, args: unknown[]) => (s as unknown as Record<string, (...a: unknown[]) => T>)[op].apply(s, args)
+}
+
+/** Worker runner (the app): a worker thread per request with a time limit; a stuck worker is abandoned. */
+export function workerMessages(factory: (data: { path: string | undefined; op: MessagesOp; args: unknown[] }) => import('node:worker_threads').Worker, path: string | undefined, timeoutMs = 15_000): MessagesRunner {
+  return <T,>(op: MessagesOp, args: unknown[]) =>
+    new Promise<T>((ok, fail) => {
+      const w = factory({ path, op, args })
+      let done = false
+      const finish = (f: () => void) => {
+        if (done) return
+        done = true
+        clearTimeout(t)
+        f()
+        void w.terminate()
+      }
+      const t = setTimeout(() => finish(() => fail(new MessagesTimeout())), timeoutMs)
+      w.on('message', (m: { result?: T; error?: string }) => finish(() => (m.error !== undefined ? fail(new Error(m.error)) : ok(m.result as T))))
+      w.on('error', (e) => finish(() => fail(e)))
+      w.on('exit', (code) => finish(() => fail(new Error(`The Messages reader stopped (exit ${code}).`))))
+      w.unref()
+    })
 }

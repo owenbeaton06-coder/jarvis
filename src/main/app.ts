@@ -22,6 +22,8 @@ import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
 import createSonicWorker from './sonic/sonic.worker?nodeWorker'
+import createMessagesWorker from './comms/messages.worker?nodeWorker'
+import { workerMessages } from './comms/imessage'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -1243,6 +1245,8 @@ export class JarvisApp {
       key: () => this.vault.get('bland'),
       blandBase: process.env.JARVIS_USER_DATA ? process.env.JARVIS_BLAND_URL : undefined,
       messagesDb: process.env.JARVIS_USER_DATA ? (process.env.JARVIS_MESSAGES_DB ?? join(paths.dataDir, 'no-messages', 'chat.db')) : undefined,
+      // Messages reads run in a worker thread with a time limit: a macOS permission prompt can never freeze JARVIS.
+      messagesRunner: workerMessages((data) => createMessagesWorker({ workerData: data }), process.env.JARVIS_USER_DATA ? (process.env.JARVIS_MESSAGES_DB ?? join(paths.dataDir, 'no-messages', 'chat.db')) : undefined),
       // Test profiles never hand calls to the real iPhone.
       openUrl: (url) => (process.env.JARVIS_USER_DATA ? this.log(`test profile: would open ${url}`) : shell.openExternal(url)),
       notify: (title, body) => this.notifier.notify(title, body, 'comms'),

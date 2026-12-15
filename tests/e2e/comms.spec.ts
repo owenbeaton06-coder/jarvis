@@ -94,6 +94,9 @@ test('Communications: iMessage threads and a confirmed reply; an AI call with di
   await page.getByTestId('system-voice').click()
   await page.getByTestId('module-voice-imessage').click()
   await expect(page.getByTestId('comms-centre')).toBeVisible()
+  // Messages is never read until the user turns reading on.
+  await expect(page.getByTestId('comms-access')).toContainText('iMessage reading is off')
+  await page.getByTestId('comms-enable-messages').click()
   const convs = page.getByTestId('comms-conversations')
   await expect(convs).toContainText('Hockey team')
   await expect(convs).toContainText('+14165550100')

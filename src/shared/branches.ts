@@ -64,7 +64,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     name: 'Voice Intelligence',
     description: 'Wake word, speech recognition and spoken replies.',
     responsibilities: ['Speech recognition', 'Voice input', 'Spoken responses', 'Audio processing', 'Voice interaction settings'],
-    groups: [],
+    groups: ['comms'],
     dependencies: ['Microphone permission', 'On-device wake word and Whisper models', 'Speech engine (Fish Audio or macOS voice)'],
     settings: [{ label: 'Voice', section: 'voice' }]
   },

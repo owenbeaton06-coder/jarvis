@@ -93,8 +93,8 @@ export const SYSTEMS: SystemDef[] = [
     modules: [
       m('voice-assistant', 'Voice assistant', 'voice', settings('voice'), 'Wake word, microphone, recognition and speaking voice.'),
       m('voice-mode', 'Voice conversation', 'voice', { kind: 'deck', tab: 'activity' }, 'Hands-free conversation (Voice mode).'),
-      m('voice-imessage', 'iMessage', 'voice', settings('plugins'), 'Send and read iMessages.', undefined, 'Not built yet: JARVIS has no iMessage integration. Messages would need Full Disk Access to read and Apple Events to send, with your approval per message.'),
-      m('voice-calling', 'Cellular calling', 'voice', settings('plugins'), 'Place phone calls.', undefined, 'Not built yet: placing calls needs Continuity (iPhone Calling) through a tel: hand-off that you confirm; there is no calling integration today.')
+      m('voice-imessage', 'iMessage', 'voice', view('comms', 'messages'), 'Read your Messages conversations and send iMessages (each send asks you first).'),
+      m('voice-calling', 'Calling', 'voice', view('comms', 'calls'), 'AI phone calls with Bland (it says it is an AI; each call asks first) and calls from your iPhone.')
     ]
   },
   {

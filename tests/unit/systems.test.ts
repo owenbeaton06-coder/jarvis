@@ -29,8 +29,9 @@ describe('ten systems', () => {
     expect(new Set(ids).size).toBe(ids.length)
     // Sonic has its own workspace inside INTELLIGENCE; TickR/paper trading live in Financial Intelligence.
     expect(SYSTEMS.find((s) => s.id === 'intelligence')!.modules.find((m) => m.id === 'intel-sonic')).toMatchObject({ group: 'Creative', open: { kind: 'view', view: 'sonic' } })
-    // Features that do not exist are listed with the reason, never as working controls.
-    expect(SYSTEMS.find((s) => s.id === 'voice')!.modules.filter((m) => m.unavailable).map((m) => m.id)).toEqual(['voice-imessage', 'voice-calling'])
+    // Communications live in VOICE (built: no module is marked unavailable any more).
+    expect(SYSTEMS.find((s) => s.id === 'voice')!.modules.map((m) => m.id)).toEqual(['voice-assistant', 'voice-mode', 'voice-imessage', 'voice-calling'])
+    expect(SYSTEMS.flatMap((s) => s.modules).filter((m) => m.unavailable)).toEqual([])
   })
   it('aggregate state from their branches', () => {
     expect(systemState('online', ['online', 'idle'])).toBe('online')
@@ -44,7 +45,6 @@ describe('ten systems', () => {
     expect(intel.state).toBe('processing')
     expect(intel.activity).toBe('Research cycle')
     expect(intel.modules.find((m) => m.id === 'intel-hockey')!.state).toBe('processing')
-    expect(sum.find((s) => s.id === 'voice')!.modules.find((m) => m.id === 'voice-calling')!.state).toBeNull()
   })
 })
 

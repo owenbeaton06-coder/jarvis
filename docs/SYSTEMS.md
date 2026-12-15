@@ -44,7 +44,7 @@ Because of this, the following needed no changes:
 | Brain | **BRAIN** → Reasoning and coordination, Conversation, Model routing | System screen with the coordination planner |
 | Memory, Knowledge Universe, Second Brain, Timeline, Profile, Projects, Video Library | **MEMORY** modules | Memory Universe, Knowledge view, workspaces |
 | Document Centre | **MEMORY** → Document Centre (also AUTOMATION → File organisation) | Document Centre |
-| Voice | **VOICE** → Voice assistant, Voice conversation; iMessage and Cellular calling (listed as *not built*) | Voice settings |
+| Voice | **VOICE** → Voice assistant, Voice conversation, iMessage, Calling (Bland AI calls and iPhone calls) | Voice settings, Communications |
 | Intelligence / Web Intelligence | **INTELLIGENCE** → Research | Web Intelligence |
 | Strategic Intelligence | **INTELLIGENCE** → Research | Strategy |
 | Financial Intelligence (TickR, portfolio, paper trading, journal) | **INTELLIGENCE** → Financial | Finance |
@@ -118,9 +118,6 @@ Untouched:
 
 To undo it, revert the merge; there is no data to roll back.
 
-## Not built (listed, not faked)
+## Communications (VOICE)
 
-- **VOICE → iMessage:** JARVIS has no Messages integration. Reading needs Full Disk Access; sending needs
-  Apple Events, approved per message.
-- **VOICE → Cellular calling:** there is no calling integration. Calls would go through iPhone Continuity
-  with your confirmation.
+iMessage and calling are built; details and limits are in `docs/COMMS.md`.

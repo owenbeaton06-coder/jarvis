@@ -1,7 +1,7 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { ArrowLeft, AudioWaveform, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users } from 'lucide-react'
+import { ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
@@ -22,6 +22,7 @@ const StrategicIntelligence = lazy(() => import('../strategy/StrategicIntelligen
 const VideoLibrary = lazy(() => import('../video/VideoLibrary').then((m) => ({ default: m.VideoLibrary })))
 const KnowledgeUniverse = lazy(() => import('../knowledge/KnowledgeUniverse').then((m) => ({ default: m.KnowledgeUniverse })))
 const AgentWorkforce = lazy(() => import('../workforce/AgentWorkforce').then((m) => ({ default: m.AgentWorkforce })))
+const CommsCentre = lazy(() => import('../comms/CommsCentre').then((m) => ({ default: m.CommsCentre })))
 const SystemHub = lazy(() => import('../systems/Systems').then((m) => ({ default: m.SystemHub })))
 const SonicIntelligence = lazy(() => import('../sonic/SonicIntelligence').then((m) => ({ default: m.SonicIntelligence })))
 const HockeyCentre = lazy(() => import('../hockey/HockeyCentre').then((m) => ({ default: m.HockeyCentre })))
@@ -49,10 +50,11 @@ const VIEWS = {
   workforce: { title: 'Agent Workforce', icon: <Users size={14} /> },
   hockey: { title: 'Hockey Intelligence', icon: <Trophy size={14} /> },
   sonic: { title: 'Sonic Intelligence', icon: <AudioWaveform size={14} /> },
-  hub: { title: 'Systems', icon: <Network size={14} /> }
+  hub: { title: 'Systems', icon: <Network size={14} /> },
+  comms: { title: 'Communications', icon: <MessageSquare size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -96,6 +98,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Agent Workforce…</div>}>
             <AgentWorkforce />
+          </Suspense>
+        </div>
+      ) : view === 'comms' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Communications…</div>}>
+            <CommsCentre />
           </Suspense>
         </div>
       ) : view === 'hub' ? (

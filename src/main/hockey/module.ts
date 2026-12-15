@@ -64,6 +64,7 @@ export function createHockeyModule(h: HockeyHost) {
   let discovery: HockeyDiscovery | null = null
   let news: HockeyNews | null = null
   let front: HockeyFrontOffice | null = null
+  let coachingRef: HockeyCoaching | null = null
   // Further research steps run inside each cycle (the service calls back with its step scheduler).
   const more: HockeyDeps['more'] = async (step) => {
     const g = global!
@@ -98,6 +99,7 @@ export function createHockeyModule(h: HockeyHost) {
       const q = discovery!.scanQuality()
       return `data quality (${q.open} open issue(s), ${q.new} new, ${q.resolved} resolved)`
     })
+    await step('staff', 6 * 3600_000, () => coachingRef!.syncStaff())
     await step('teamPredictions', 24 * 3600_000, async () => `team predictions (${front!.recordTeamPredictions()} recorded, ${front!.resolveTeams()} resolved)`)
   }
   const keys = (): Record<string, string> => {
@@ -120,6 +122,7 @@ export function createHockeyModule(h: HockeyHost) {
   front = new HockeyFrontOffice({ db: h.db, base: hk, intel, draft })
   const relations = new HockeyRelations({ db: h.db, global })
   const coaching = new HockeyCoaching({ db: h.db, base: hk, intel, complete: h.complete, aiReady: h.aiReady })
+  coachingRef = coaching
   const debate = new HockeyDebate({ db: h.db, base: hk, intel, scouting, complete: h.complete, aiReady: h.aiReady, modelLabel: h.modelLabel, changed: h.changed })
   const university = new HockeyUniversity({ db: h.db, now: () => hk.now() })
   const D = draft
@@ -296,6 +299,7 @@ export function createHockeyModule(h: HockeyHost) {
       const v = await hk.player(id.parse(pid), { refresh: !!refresh })
       return {
         ...v,
+        availability: coachingRef?.availability(Number(v.player.id)) ?? null,
         extras: G.profileExtras(Number(v.player.id)),
         scouting: S.runs(Number(v.player.id), 5),
         predictions: P.list({ playerId: Number(v.player.id) }),
@@ -412,6 +416,9 @@ export function createHockeyModule(h: HockeyHost) {
     'hockey.coachingStaff': (a: string, b: string) => coaching.coachingStaff(team.parse(a), team.parse(b)),
     'hockey.postGame': (gid: string) => coaching.postGame(z.string().regex(/^\d{10}$/).parse(gid)),
     'hockey.recentGames': () => coaching.recentGames(),
+    'hockey.staff': (t: string) => coaching.staff(team.parse(t)),
+    'hockey.availability': (pid: number) => coaching.availability(id.parse(pid)),
+    'hockey.xgar': (pos?: string) => I.valueAboveReplacement({ position: pos ? z.enum(['F', 'D', 'G']).parse(pos) : undefined }),
     'hockey.debateQuestions': () => QUESTIONS,
     'hockey.startDebate': (pid: number, q: string) => debate.start(id.parse(pid), z.string().min(5).max(300).parse(q)),
     'hockey.debates': (pid?: number) => debate.list(pid ? id.parse(pid) : undefined),

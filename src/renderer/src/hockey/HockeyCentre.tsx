@@ -44,7 +44,7 @@ import { Directory } from './Directory'
 import { ProspectCards, Watchlists } from './Watchlists'
 import { ScoutingCentre } from './Scouting'
 import { VideoCentre } from './Video'
-import { AnalyticsLab, DraftHistory, GoaliePanel, GoaliesView, Leaders, QualityPanel, ShotMapPanel, StyleTab, TeamLines } from './Intel'
+import { AnalyticsLab, DraftHistory, GoaliePanel, GoaliesView, Leaders, QualityPanel, ShotMapPanel, StyleTab, TeamLines, TeamStaff } from './Intel'
 import { Desk } from './Desk'
 import { Coaching, FrontOffice } from './Office'
 import { University, WorldMap } from './World'
@@ -688,6 +688,7 @@ function TeamView({ abbrev, openPlayer }: { abbrev: string; openPlayer: (id: num
         )}
         <p className="mt-1.5 text-[10.5px] text-faint">{v.method}</p>
       </Panel>
+      <TeamStaff team={abbrev} openPlayer={openPlayer} />
       <TeamLines team={abbrev} />
       <Panel title="Roster — this season" right="NHL">
         <table className="w-full text-[11.5px]">

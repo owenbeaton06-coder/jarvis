@@ -138,6 +138,8 @@ interface State {
   commsFocus: { tab?: string; at: number } | null
   /** COSMOS: whether the JARVIS chat is shown beside the 3D view. */
   cosmosChat: boolean
+  /** The object selected in COSMOS, sent along with typed messages while it is open. */
+  cosmosContext: string | null
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -258,6 +260,7 @@ export const useStore = create<State>(() => ({
   hubSystem: null,
   commsFocus: null,
   cosmosChat: false,
+  cosmosContext: null,
   archiveFocus: null,
   studioFocus: null,
   studioChat: false,
@@ -611,6 +614,8 @@ export async function setMode(mode: OperatingMode): Promise<void> {
 
 export async function send(text: string, opts: { voice?: boolean; attachments?: import('@shared/types').OutgoingAttachment[] } = {}): Promise<boolean> {
   try {
+    const { cosmosContext, centerView } = get()
+    if (cosmosContext && centerView === 'cosmos') text = `(Looking at ${cosmosContext} in COSMOS) ${text}`
     const r = await call('chat.send', text, { conversationId: get().conversationId ?? undefined, ...opts })
     if (r.blocked) {
       set({ blocked: r.blocked })

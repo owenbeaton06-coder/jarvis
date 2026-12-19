@@ -41,6 +41,36 @@ const dot = (() => {
   return new THREE.CanvasTexture(c)
 })()
 
+/** Cratered surface for bodies without a mapped texture (artistic). */
+function rocky(color: string, key: string) {
+  let t = cache.get(`rock:${key}`)
+  if (t) return t
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 512
+  const g = c.getContext('2d')!
+  g.fillStyle = color
+  g.fillRect(0, 0, 1024, 512)
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * 1024, y = rnd() * 512, r = 1 + rnd() ** 5 * 34
+    g.fillStyle = `rgba(${rnd() < 0.55 ? '0,0,0' : '255,255,255'},${0.03 + rnd() * 0.09})`
+    g.beginPath()
+    g.arc(x, y, r, 0, 7)
+    g.fill()
+    if (r > 6) {
+      g.strokeStyle = 'rgba(255,255,255,0.14)'
+      g.lineWidth = 1.5
+      g.beginPath()
+      g.arc(x, y, r, 2.4, 5.6)
+      g.stroke()
+    }
+  }
+  t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  cache.set(`rock:${key}`, t)
+  return t
+}
+
 function cloud(n: number, size: number, at: (i: number) => [THREE.Vector3, THREE.Color], opacity = 0.9) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) {
@@ -130,7 +160,7 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
       tilted.rotation.z = ((o.tilt ?? 0) * Math.PI) / 180
       const material = o.id === 'sun'
         ? new THREE.MeshBasicMaterial({ map: tex('sun'), color: '#ffd9a8' })
-        : new THREE.MeshStandardMaterial({ map: o.tex ? tex(o.tex) : null, color: o.tex ? '#ffffff' : o.color, roughness: 0.95, bumpMap: o.tex ? tex(o.tex) : null, bumpScale: 0.4 })
+        : new THREE.MeshStandardMaterial({ map: o.tex ? tex(o.tex) : rocky(o.color, o.id), roughness: 0.95, bumpMap: o.tex ? tex(o.tex) : rocky(o.color, o.id), bumpScale: o.tex ? 0.4 : 1.2 })
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, o.parent ? 40 : 96, o.parent ? 40 : 96), material)
       tilted.add(mesh)
       if (o.id === 'earth') {
@@ -149,7 +179,7 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
         tilted.add(ring)
       }
       if (o.id === 'sun') node.add(glow('#ff9d3c', r * 5.5, 0.55))
-      if (o.id === 'halley') node.add(glow('#aee8ff', 1.2, 0.5))
+      if (o.cls.includes('comet')) node.add(glow('#aee8ff', 1.2, 0.5))
       node.add(tilted)
       group.add(node)
       const parent = o.parent ? OBJECTS.find((x) => x.id === o.parent)! : null

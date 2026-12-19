@@ -106,3 +106,55 @@ export const OBJECTS: Obj[] = [
   s({ id: 'darkmatter', name: 'Dark Matter', cls: 'Inferred matter', scale: 'universe', basis: 'concept', src: 'planck', pos: [-22, 14, -18], color: '#7a5cff', stats: [['Share of the universe', '≈27%'], ['Directly detected', 'No']], simple: 'Unseen matter whose gravity holds galaxies together.', deep: 'Evidence: rotation curves, lensing, cluster collisions and the CMB.', open: 'What is it made of?', topic: 'darkmatter' }),
   s({ id: 'cmb', name: 'Cosmic Microwave Background', cls: 'Oldest light', scale: 'universe', basis: 'model', src: 'planck', pos: [0, 62, -40], color: '#ff8a6a', stats: [['Emitted', '≈380,000 years after the Big Bang'], ['Temperature', '2.725 K'], ['Universe age', '≈13.8 billion years'], ['Observable radius', '≈46 billion light-years']], simple: 'The afterglow of the hot early universe, filling the whole sky.', deep: 'Its tiny ripples fix the universe’s geometry and contents. The shell and speckle here are illustrative, not the Planck map.', open: 'Did inflation happen?', missions: [['COBE', '1989', 'Blackbody spectrum'], ['WMAP', '2001', 'Precision cosmology'], ['Planck', '2009', 'Sharpest all-sky map']], topic: 'bigbang' })
 ]
+
+// Second batch: moons, dwarf planets, asteroids, comets and more deep-sky objects.
+const moon = (id: string, name: string, parent: string, r: number, a: number, period: number, color: string, simple: string, deep: string, open: string) =>
+  s({ id, name, cls: `Moon of ${parent[0].toUpperCase()}${parent.slice(1)}`, parent, r, a, period, color, simple, deep, open, stats: [['Orbital period', `${Math.abs(period)} days`]] })
+OBJECTS.push(
+  moon('phobos', 'Phobos', 'mars', 11.3, 0.0000627, 0.319, '#8d7f72', 'Mars’s larger moon, a lumpy rock orbiting three times a day.', 'It is spiralling inward and should break up in tens of millions of years.', 'Captured asteroid or impact debris? JAXA’s MMX aims to find out.'),
+  moon('deimos', 'Deimos', 'mars', 6.2, 0.000157, 1.263, '#9a8d80', 'Mars’s small outer moon.', 'Smooth, dust-covered and slowly drifting outward.', 'Where did it come from?'),
+  moon('mimas', 'Mimas', 'saturn', 198, 0.00124, 0.942, '#c9c9c9', 'The “Death Star” moon with one huge crater.', 'Its orbit wobble suggests a young ocean under the ice (2024).', 'How recently did the ocean form?'),
+  moon('rhea', 'Rhea', 'saturn', 763, 0.00352, 4.52, '#c4c0ba', 'Saturn’s second-largest moon.', 'A heavily cratered ice–rock body.', 'How differentiated is its interior?'),
+  moon('iapetus', 'Iapetus', 'saturn', 734, 0.0238, 79.3, '#8a7a68', 'A two-tone moon: one side dark, one bright.', 'Dark dust on the leading side warms and drives ice to the other; it also has an equatorial ridge.', 'How did the ridge form?'),
+  moon('miranda', 'Miranda', 'uranus', 236, 0.00087, 1.41, '#b9bcc0', 'A patchwork moon with cliffs up to about 20 km.', 'Its terrain records past tidal heating.', 'Was it shattered and reassembled, or heated from within?'),
+  moon('titania', 'Titania', 'uranus', 788, 0.00291, 8.71, '#b3aca4', 'The largest moon of Uranus.', 'Faulted icy surface; possibly a thin ocean remnant.', 'Is any liquid left?'),
+  moon('oberon', 'Oberon', 'uranus', 761, 0.0039, 13.46, '#a0978e', 'The outermost large moon of Uranus.', 'Old, cratered ice with dark material in crater floors.', 'What is the dark material?'),
+  moon('charon', 'Charon', 'pluto', 606, 0.000131, 6.39, '#a9a3a0', 'Pluto’s partner, half its width.', 'The pair orbit a point outside Pluto and show each other the same face.', 'Did a giant impact make it?'),
+  s({ id: 'haumea', name: 'Haumea', cls: 'Dwarf planet (Kuiper belt)', r: 800, a: 43.1, period: 103700, inc: 28, lon: 215, color: '#dfe6ee', stats: [['Day', '≈3.9 hours'], ['Shape', 'Strongly elongated'], ['Ring', 'Found 2017']], simple: 'A fast-spinning, egg-shaped icy world.', deep: 'Its spin, moons and icy family point to an ancient collision.', open: 'What exactly hit it?' }),
+  s({ id: 'makemake', name: 'Makemake', cls: 'Dwarf planet (Kuiper belt)', r: 715, a: 45.6, period: 111800, inc: 29, lon: 190, color: '#c98f74', stats: [['Discovered', '2005'], ['Year', '≈306 years']], simple: 'A reddish icy dwarf planet.', deep: 'Methane ice covers its surface; a small moon was reported in 2016.', open: 'Is its interior warm enough for chemistry below the surface?' }),
+  s({ id: 'vesta', name: 'Vesta', cls: 'Asteroid', r: 263, a: 2.36, period: 1325, inc: 7.1, lon: 20, color: '#b0a290', stats: [['Discovered', '1807']], simple: 'A bright, large asteroid with a giant southern impact basin.', deep: 'It melted and layered like a small planet; some meteorites come from it.', open: 'How much did it differentiate?', missions: [['Dawn at Vesta', '2011', 'Orbiter']] }),
+  s({ id: 'pallas', name: 'Pallas', cls: 'Asteroid', r: 256, a: 2.77, period: 1686, inc: 34.8, lon: 80, color: '#8f9498', stats: [['Discovered', '1802']], simple: 'A large asteroid on a steeply tilted orbit.', deep: 'Its tilted path leads to violent impacts.', open: 'What is it made of inside?' }),
+  s({ id: 'bennu', name: 'Bennu', cls: 'Near-Earth asteroid', r: 0.245, a: 1.126, period: 437, inc: 6, lon: 140, color: '#6f665e', stats: [['Width', '≈490 m'], ['Samples', 'Returned to Earth 2023']], simple: 'A small rubble-pile asteroid we have sampled.', deep: 'Returned samples contain water-bearing minerals and amino acids.', open: 'Did asteroids like this seed early Earth?', missions: [['OSIRIS-REx', '2016', 'Sample return']] }),
+  s({ id: 'encke', name: 'Comet Encke', cls: 'Periodic comet', r: 2.4, a: 2.22, period: 1205, inc: 11.8, lon: 300, color: '#bfeaff', stats: [['Period', '3.3 years']], simple: 'The comet with one of the shortest orbits.', deep: 'Parent of the Taurid meteor showers.', open: 'Was it once part of a larger body?' }),
+  s({ id: '67p', name: 'Comet 67P', cls: 'Periodic comet', r: 2, a: 3.46, period: 2350, inc: 7, lon: 250, color: '#9fc8d8', stats: [['Name', 'Churyumov–Gerasimenko'], ['Period', '6.4 years']], simple: 'The duck-shaped comet Rosetta orbited.', deep: 'Its water has a different deuterium ratio from Earth’s oceans.', open: 'Where did Earth’s water come from?', missions: [['Rosetta / Philae', '2014', 'First comet orbit and landing']] })
+)
+const sky = (id: string, name: string, cls: string, scale: 'galaxy' | 'universe', pos: [number, number, number], color: string, distance: string, simple: string, deep: string, open: string, topic: string) =>
+  s({ id, name, cls, scale, pos, color, simple, deep, open, topic, basis: 'observed', src: 'univ', stats: [['Distance', distance]] })
+OBJECTS.push(
+  sky('alphacen', 'Alpha Centauri', 'Triple star system', 'galaxy', [23, 1.8, -2], '#fff0c8', '≈4.37 light-years', 'The closest star system.', 'Two Sun-like stars plus the red dwarf Proxima.', 'Do the Sun-like pair host planets?', 'stars'),
+  sky('sirius', 'Sirius', 'Binary star', 'galaxy', [27, -1.2, 5], '#bcd8ff', '≈8.6 light-years', 'The brightest star in the night sky.', 'Its companion is a white dwarf.', 'What was the system like before the companion died?', 'stars'),
+  sky('eagle', 'Eagle Nebula', 'Star-forming nebula', 'galaxy', [17, -1, 9], '#d99a6a', '≈6,000–7,000 light-years', 'Home of the “Pillars of Creation”.', 'Ultraviolet light erodes dense columns where stars form.', 'How does radiation trigger or stop star birth?', 'stars'),
+  sky('ring', 'Ring Nebula', 'Planetary nebula', 'galaxy', [24, 3, 13], '#7fe8c0', '≈2,300 light-years', 'A shell shed by a dying Sun-like star.', 'A preview of the Sun’s distant future.', 'What shapes these nebulae?', 'stars'),
+  sky('casa', 'Cassiopeia A', 'Supernova remnant', 'galaxy', [37, 0.5, 14], '#9ab8ff', '≈11,000 light-years', 'Debris of a star that exploded around 1680.', 'Its elements are mapped from radio to X-rays.', 'Why was the explosion so lopsided?', 'stars'),
+  sky('lmc', 'Large Magellanic Cloud', 'Dwarf galaxy', 'universe', [3, -3, 2], '#a8c8ff', '≈163,000 light-years', 'A small companion galaxy seen from the south.', 'Site of supernova 1987A.', 'Is it on its first orbit of us?', 'galaxies'),
+  sky('m33', 'Triangulum Galaxy', 'Spiral galaxy', 'universe', [11, -2, -9], '#9fd0ff', '≈2.7–3 million light-years', 'The third-largest galaxy in our group.', 'An active star-former.', 'Has it interacted with Andromeda?', 'galaxies'),
+  sky('sombrero', 'Sombrero Galaxy', 'Galaxy', 'universe', [-26, 7, -6], '#ffe0b0', '≈30 million light-years', 'A galaxy shaped like a wide-brimmed hat.', 'A large bulge and a sharp dust lane.', 'Is it closer to a spiral or an elliptical?', 'galaxies'),
+  sky('coma', 'Coma Cluster', 'Galaxy cluster', 'universe', [-44, 16, 30], '#ffc890', '≈320 million light-years', 'Over a thousand galaxies bound together.', 'Zwicky inferred unseen mass from its motions in 1933.', 'How is its hot gas heated?', 'darkmatter')
+)
+
+/** Measured values with their published uncertainty or range. */
+export const UNCERTAINTY: Record<string, [string, string][]> = {
+  earth: [['Age', '4.54 ± 0.05 billion years']], europa: [['Ice shell thickness', 'about 15–25 km (model range)']],
+  sgra: [['Mass', '4.30 ± 0.01 million Suns']], m87: [['Black-hole mass', '6.5 ± 0.7 billion Suns']],
+  proxima: [['Minimum mass', '1.07 ± 0.06 Earths']], cygx1: [['Black-hole mass', '21 ± 2 Suns']],
+  betelgeuse: [['Distance', '550 (+90 / −50) light-years']], m31: [['Distance', '2.5 ± 0.1 million light-years']],
+  crab: [['Distance', '6,500 ± 1,600 light-years']], cmb: [['Temperature', '2.7255 ± 0.0006 K'], ['Universe age', '13.79 ± 0.02 billion years'], ['Expansion rate', '67.4 ± 0.5 from the CMB; about 73 ± 1 from supernovae (unresolved)']]
+}
+export const TIMELINE: [string, string, string][] = [
+  ['13.8 billion years ago', 'Big Bang', 'Measured expansion and background light'], ['≈380,000 years later', 'First atoms; the CMB is released', 'Observed'],
+  ['≈100–400 million years later', 'First stars and galaxies', 'JWST is observing early galaxies'], ['≈4.6 billion years ago', 'Sun and planets form', 'Dated from meteorites'],
+  ['≈4.5 billion years ago', 'Giant impact forms the Moon', 'Leading model'], ['≥3.5 billion years ago', 'Life on Earth', 'Fossil and chemical evidence'],
+  ['66 million years ago', 'Chicxulub impact', 'Measured'], ['1610', 'Galileo sees Jupiter’s moons', 'Historical record'], ['1929', 'Hubble reports expansion', 'Historical record'],
+  ['1969', 'People walk on the Moon', 'Historical record'], ['1992–1995', 'First exoplanets confirmed', 'Observed'], ['2015', 'First gravitational waves', 'Observed'], ['2019', 'First black-hole image', 'Observed'],
+  ['≈5 billion years ahead', 'Sun becomes a red giant', 'Stellar models']
+]

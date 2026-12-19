@@ -24,6 +24,7 @@ import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
 import createSonicWorker from './sonic/sonic.worker?nodeWorker'
 import createMessagesWorker from './comms/messages.worker?nodeWorker'
 import { workerMessages } from './comms/imessage'
+import { DevUsageService } from './devusage/service'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -248,6 +249,7 @@ export class JarvisApp {
   voiceModels!: ModelStore
   voiceEngine!: JarvisVoiceEngine
   comms!: CommsModule
+  devusage!: DevUsageService
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -666,6 +668,9 @@ export class JarvisApp {
         },
         get sonic() {
           return app.sonic
+        },
+        get devusage() {
+          return app.devusage
         },
         get comms() {
           return app.comms
@@ -1275,6 +1280,15 @@ export class JarvisApp {
       }
     })
     this.register(this.comms)
+    // Development Analytics. Test profiles never read the real ~/.claude.
+    this.devusage = new DevUsageService({
+      db: this.repos.db.$raw,
+      claudeDir: process.env.JARVIS_USER_DATA ? (process.env.JARVIS_CLAUDE_DIR ?? join(paths.dataDir, 'no-claude')) : join(electronApp.getPath('home'), '.claude'),
+      statusScript: electronApp.isPackaged ? join(process.resourcesPath, 'claude-limits-statusline.py') : join(electronApp.getAppPath(), 'resources', 'claude-limits-statusline.py'),
+      notify: (title, body) => this.notifier.notify(title, body, 'system'),
+      changed: () => this.emit({ type: 'data-changed', entity: 'devusage' })
+    })
+    setInterval(() => void this.devusage.refresh().catch((e) => this.log('devusage refresh failed', e)), 120_000).unref?.()
     this.account = new AccountService({
       db: this.repos.db.$raw,
       dbPath: join(paths.dataDir, 'jarvis.db'),
@@ -3481,6 +3495,9 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
+      'devusage.data': async () => (await this.devusage.refresh(), this.devusage.data()),
+      'devusage.enter': (o) => this.devusage.enter(z.object({ window: z.enum(['5h', 'week']), pct: z.number().min(0).max(100), resetsAt: z.string().max(40).nullable().optional() }).parse(o)),
+      'devusage.installStatusline': () => this.devusage.install(),
       'systems.list': async () => summarizeSystems(await this.branches.list()),
       'brain.plan': (text) => planRequest(z.string().min(1).max(4000).parse(text), this.settings.mode, (t, m) => routeGroups(t, m), this.registry.info()),
       'jobs.approve': (id) => {

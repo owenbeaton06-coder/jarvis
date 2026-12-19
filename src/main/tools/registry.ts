@@ -69,6 +69,7 @@ export interface ToolServices {
   sonic?: import('../sonic/module').SonicModule
   /** Communications: AI calls, iPhone calls, iMessage. */
   comms?: import('../comms/module').CommsModule
+  devusage?: import('../devusage/service').DevUsageService
   autonomy?: import('../autonomy/service').AutonomyService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService

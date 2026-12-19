@@ -1,3 +1,4 @@
+import { DevAnalytics } from '../devusage/DevAnalytics'
 // SOFTWARE ENGINEERING INTELLIGENCE workspace: projects, repository explorer (knowledge graph), the
 // architecture, live development activity (real stages, files, terminal output and diffs), testing,
 // code review, issues and history. Everything shown comes from the engineering service — nothing is
@@ -11,7 +12,7 @@ import type { AuditEntry } from '@shared/autonomy'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 
-type Tab = 'overview' | 'explorer' | 'architecture' | 'activity' | 'testing' | 'review' | 'issues' | 'history'
+type Tab = 'analytics' | 'overview' | 'explorer' | 'architecture' | 'activity' | 'testing' | 'review' | 'issues' | 'history'
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={13} /> },
   { id: 'explorer', label: 'Repository Explorer', icon: <FileCode2 size={13} /> },
@@ -20,7 +21,8 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'testing', label: 'Testing', icon: <TestTube2 size={13} /> },
   { id: 'review', label: 'Code Review', icon: <ShieldCheck size={13} /> },
   { id: 'issues', label: 'Issues', icon: <BugIcon size={13} /> },
-  { id: 'history', label: 'History', icon: <History size={13} /> }
+  { id: 'history', label: 'History', icon: <History size={13} /> },
+  { id: 'analytics', label: 'Development Analytics', icon: <History size={13} /> }
 ]
 const DONE = ['completed', 'failed', 'cancelled']
 const run = (p: Promise<unknown>, ok?: string) => void p.then(() => ok && toast(ok, 'info'), (e) => toast(errText(e), 'error'))
@@ -96,7 +98,9 @@ export function SoftwareEngineering() {
         </nav>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
-        {!projects ? (
+        {tab === 'analytics' ? (
+          <DevAnalytics />
+        ) : !projects ? (
           <Loader2 className="m-6 animate-spin text-accent" />
         ) : !project && tab !== 'history' ? (
           <Empty />

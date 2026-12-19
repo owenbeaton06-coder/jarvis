@@ -14,6 +14,8 @@ asarUnpack:
   - "**/node_modules/onnxruntime-node/**"
   - "**/node_modules/@fugood/**"
 extraResources:
+  - from: resources/claude-limits-statusline.py
+    to: claude-limits-statusline.py
   - from: resources/models
     to: models
     filter: ["*.onnx", "*.bin", "*.txt"]

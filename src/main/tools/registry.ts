@@ -70,6 +70,7 @@ export interface ToolServices {
   /** Communications: AI calls, iPhone calls, iMessage. */
   comms?: import('../comms/module').CommsModule
   devusage?: import('../devusage/service').DevUsageService
+  arcIntel?: import('../archive/intel').ArchiveIntel
   autonomy?: import('../autonomy/service').AutonomyService
   /** Financial Intelligence (the ledger and its analysis). */
   finance?: import('../finance/service').FinanceService

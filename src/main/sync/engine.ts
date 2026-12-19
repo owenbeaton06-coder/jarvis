@@ -94,6 +94,8 @@ export class SyncEngine {
     this.applying(() => {
       for (const d of [...LOCAL_DEFS].reverse()) this.db.prepare(`DELETE FROM ${d.table}`).run()
       this.db.exec('DELETE FROM sync_meta; DELETE FROM sync_tombstones;')
+      // Archive history and caches hold copies of the wiped records (including what the deletes above captured).
+      this.db.exec('DELETE FROM arc_versions; DELETE FROM arc_records; DELETE FROM arc_state; DELETE FROM arc_log;')
     })
     this.setState('cursor', '0')
   }

@@ -41,6 +41,7 @@ export function App() {
   // TickR is a full-width trading terminal: Finance gets the whole stage while it is open.
   const tickrWide = useStore((s) => s.centerView === 'finance' && s.financeTab === 'tickr')
   const studioChat = useStore((s) => s.studioChat)
+  const cosmosChat = useStore((s) => s.cosmosChat)
   const memoryUniverse = useStore((s) => s.memoryUniverse)
   const deckExpanded = useStore((s) => s.deckExpanded)
   const chatView = useStore((s) => s.chatView)
@@ -258,8 +259,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || centerView === 'comms' || tickrWide} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && centerView !== 'hub' && centerView !== 'comms' && !tickrWide && (
+          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || centerView === 'comms' || (centerView === 'cosmos' && !cosmosChat) || tickrWide} /> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && centerView !== 'hub' && centerView !== 'comms' && !(centerView === 'cosmos' && !cosmosChat) && !tickrWide && (
             <aside className="min-h-0">
               <Comms />
             </aside>

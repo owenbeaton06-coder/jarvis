@@ -121,7 +121,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */
@@ -136,6 +136,8 @@ interface State {
   hubSystem: import('@shared/systems').SystemId | null
   /** Communications: the tab to open (messages, calls, setup). */
   commsFocus: { tab?: string; at: number } | null
+  /** COSMOS: whether the JARVIS chat is shown beside the 3D view. */
+  cosmosChat: boolean
   /** Performance Intelligence: what to open (a tab, "goal:<id>" or "report:<id>"). */
   performanceFocus: string | null
   /** Learning Mode activity (horizontal subject bar) and a Chess Academy deep link (section[:arg]). */
@@ -255,6 +257,7 @@ export const useStore = create<State>(() => ({
   sonicFocus: null,
   hubSystem: null,
   commsFocus: null,
+  cosmosChat: false,
   archiveFocus: null,
   studioFocus: null,
   studioChat: false,

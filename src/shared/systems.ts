@@ -165,7 +165,7 @@ export const SYSTEMS: SystemDef[] = [
     description: 'A research environment for astronomy, exoplanets, physics and mathematics: NASA data and documents, scientific literature, discovery tracking and monitoring.',
     responsibilities: ['NASA research and documents', 'Exoplanet and planet discovery', 'Scientific paper analysis', 'Physics and mathematics', 'Scientific visualisation', 'Discovery tracking'],
     branches: ['science'],
-    modules: [m('science-centre', 'Scientific Intelligence', 'science', view('science'), 'Candidates, literature library, NASA data, experiments and monitoring.')]
+    modules: [m('science-cosmos', 'COSMOS', 'science', view('cosmos'), 'Explore the universe in 3D, learn, and investigate theories against evidence.'), m('science-centre', 'Scientific Intelligence', 'science', view('science'), 'Candidates, literature library, NASA data, experiments and monitoring.')]
   },
   {
     id: 'integrations',

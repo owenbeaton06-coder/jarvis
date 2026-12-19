@@ -1,0 +1,4 @@
+.cosmos-panel { background: linear-gradient(165deg, rgba(14, 26, 46, 0.82), rgba(4, 8, 18, 0.88)); border: 1px solid rgba(127, 212, 255, 0.16); border-radius: 12px; backdrop-filter: blur(18px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); }
+.cosmos-sheet { background: radial-gradient(ellipse at 50% 0%, rgba(16, 34, 66, 0.96), rgba(1, 3, 10, 0.98) 70%); }
+.cosmos-label { position: absolute; left: 0; top: 0; pointer-events: auto; white-space: nowrap; font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #cfe6ff; text-shadow: 0 0 6px #000, 0 0 3px #000; opacity: 0.85; }
+.cosmos-label:hover { color: #fff; opacity: 1; }

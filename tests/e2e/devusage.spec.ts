@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('Development Analytics: widget, limits, a typed reading and the table from real log data', async () => {
+test('Development Analytics: widget, no manual entry, and the table from real log data', async () => {
   const claude = mkdtempSync(join(tmpdir(), 'du-e2e-claude-'))
   mkdirSync(join(claude, 'projects', 'p'), { recursive: true })
   writeFileSync(join(claude, 'projects', 'p', 'a.jsonl'), JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), sessionId: 's1', requestId: 'r', cwd: '/x/Projects/jarvis', message: { id: 'm', model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 2000 } } }) + '\n')
@@ -24,12 +24,8 @@ test('Development Analytics: widget, limits, a typed reading and the table from 
   await p.getByTestId('system-toggle-workforce').click()
   await p.getByTestId('system-modules-workforce').getByRole('button', { name: /^Software Engineering/ }).click()
   await p.getByRole('button', { name: 'Development Analytics' }).click()
-  await expect(p.getByTestId('limit-Weekly usage')).toContainText('Unavailable')
   await expect(p.getByTestId('usage-table')).toContainText('$0.04')
-  await p.getByTestId('usage-pct').fill('84')
-  await p.getByTestId('usage-save').click()
-  await expect(p.getByTestId('limit-5-hour usage')).toContainText('84%')
-  await expect(p.getByTestId('limit-5-hour usage')).toContainText('16% remaining')
+  await expect(p.getByTestId('usage-pct')).toHaveCount(0)
   await p.screenshot({ path: 'test-results/devusage.png' })
   expect(errors).toEqual([])
   await app.close()

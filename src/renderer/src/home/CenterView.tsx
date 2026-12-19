@@ -7,7 +7,7 @@ import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
 import { Performance } from '../performance/Performance'
 import { useStore as useDocStore } from '../state/store'
-import { ArchiveCentre } from '../archive/ArchiveCentre'
+import { ArchiveHub } from '../archive/ArchiveHub'
 import { LearningMode } from '../learn/LearningMode'
 import { Finance } from '../finance/Finance'
 import { SystemIntelligence } from '../system/SystemIntelligence'
@@ -184,7 +184,7 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         </div>
       ) : view === 'archive' ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <ArchiveCentre />
+          <ArchiveHub />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : <Finance />}</div>

@@ -25,6 +25,7 @@ import createSonicWorker from './sonic/sonic.worker?nodeWorker'
 import createMessagesWorker from './comms/messages.worker?nodeWorker'
 import { workerMessages } from './comms/imessage'
 import { DevUsageService } from './devusage/service'
+import { ArchiveIntel } from './archive/intel'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -161,6 +162,8 @@ async function openStripe(url: string): Promise<void> {
   await shell.openExternal(u.toString())
 }
 
+const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
+
 export class JarvisApp {
   readonly repos: Repos
   readonly vault: SecretVault
@@ -250,6 +253,7 @@ export class JarvisApp {
   voiceEngine!: JarvisVoiceEngine
   comms!: CommsModule
   devusage!: DevUsageService
+  arcIntel!: ArchiveIntel
 
   /** Called (from the preload, via a trusted window) for a file the user dropped or picked. */
   grantDropped(path: unknown): boolean {
@@ -668,6 +672,9 @@ export class JarvisApp {
         },
         get sonic() {
           return app.sonic
+        },
+        get arcIntel() {
+          return app.arcIntel
         },
         get devusage() {
           return app.devusage
@@ -1280,6 +1287,16 @@ export class JarvisApp {
       }
     })
     this.register(this.comms)
+    this.arcIntel = new ArchiveIntel({
+      db: this.repos.db.$raw,
+      dataDir: paths.dataDir,
+      embed: async (texts, query) => {
+        const m = await this.memory.embeddingModel()
+        return m ? (query ? m.embedQuery(texts) : m.embed(texts)) : null
+      },
+      complete: (p) => this.provider().complete(p),
+      changed: (entity) => this.emit({ type: 'data-changed', entity })
+    })
     // Development Analytics. Test profiles never read the real ~/.claude.
     this.devusage = new DevUsageService({
       db: this.repos.db.$raw,
@@ -3495,6 +3512,18 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
+      'arc.overview': () => this.arcIntel.overview(),
+      'arc.search': (q, f) => this.arcIntel.search(z.string().min(2).max(300).parse(q), arcFilter.parse(f ?? {})),
+      'arc.ask': (q, f) => this.arcIntel.ask(z.string().min(2).max(300).parse(q), arcFilter.parse(f ?? {})),
+      'arc.timeline': (f) => this.arcIntel.timeline(arcFilter.parse(f ?? {})),
+      'arc.record': (id) => this.arcIntel.record(z.number().int().parse(id)),
+      'arc.health': () => this.arcIntel.health(),
+      'arc.recovery': () => this.arcIntel.recovery(),
+      'arc.restore': (id) => this.arcIntel.restore(z.number().int().parse(id)),
+      'arc.purge': (id) => this.arcIntel.purge(z.number().int().parse(id)),
+      'arc.retention': (n) => this.arcIntel.setRetention(z.number().int().min(1).max(3650).parse(n)),
+      'arc.backup': () => this.arcIntel.backup(),
+      'arc.verify': (name) => this.arcIntel.verify(z.string().max(80).parse(name)),
       'devusage.data': async () => (await this.devusage.refresh(), this.devusage.data()),
       'devusage.enter': (o) => this.devusage.enter(z.object({ window: z.enum(['5h', 'week']), pct: z.number().min(0).max(100), resetsAt: z.string().max(40).nullable().optional() }).parse(o)),
       'devusage.installStatusline': () => this.devusage.install(),

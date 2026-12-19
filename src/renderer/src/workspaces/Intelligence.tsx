@@ -1,3 +1,4 @@
+import { UsageWidget } from '../devusage/DevAnalytics'
 // Intelligence: what JARVIS is doing on its own. Engine status and autonomy controls, the Task Center
 // (every job by state, with approve / run / retry / cancel), each job's history, and the activity timeline.
 import { useEffect, useState, type ReactNode } from 'react'
@@ -62,6 +63,7 @@ export function Intelligence() {
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto p-5 scroll-thin">
+        <UsageWidget />
         <div className="grid gap-3 lg:grid-cols-3">
           <Card title="Engine">
             <Row k="Status" v={a.paused ? <span className="text-amber">Paused</span> : status?.running ? `${status.running} running` : 'Idle, watching the schedule'} />

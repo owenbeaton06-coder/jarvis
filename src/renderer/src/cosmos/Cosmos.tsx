@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MessageSquare, Search, X } from 'lucide-react'
 import { send, useStore } from '../state/store'
-import { BASIS, OBJECTS, SOURCES, type Obj, type Scale } from './data'
+import { BASIS, OBJECTS, SOURCES, TIMELINE, UNCERTAINTY, type Obj, type Scale } from './data'
 import { CASES, TOPICS, type Tag } from './library'
 import { createScene, type Mode, type Options } from './scene'
 import './cosmos.css'
 
-type View = 'universe' | 'galaxy' | 'solar' | 'explore' | 'learning' | 'investigations' | 'missions' | 'map'
-const NAV: [View, string][] = [['universe', 'Universe'], ['galaxy', 'Milky Way'], ['solar', 'Solar System'], ['explore', 'Explore'], ['learning', 'Learning'], ['investigations', 'Investigations'], ['missions', 'Missions'], ['map', 'Knowledge Map']]
+type View = 'universe' | 'galaxy' | 'solar' | 'explore' | 'learning' | 'investigations' | 'missions' | 'map' | 'timeline'
+const NAV: [View, string][] = [['universe', 'Universe'], ['galaxy', 'Milky Way'], ['solar', 'Solar System'], ['explore', 'Explore'], ['learning', 'Learning'], ['investigations', 'Investigations'], ['missions', 'Missions'], ['map', 'Knowledge Map'], ['timeline', 'Timeline']]
 const byId = new Map(OBJECTS.map((o) => [o.id, o]))
 const TAG: Record<Tag, string> = { Verified: '#4ade9a', Supported: '#5fb8ff', Unconfirmed: '#ffcf5f', Speculation: '#b79cff', False: '#ff6b6b' }
 const stored = <T,>(k: string, d: T): T => {
@@ -18,7 +18,7 @@ const stored = <T,>(k: string, d: T): T => {
   }
 }
 const ask = (context: string, q: string) => {
-  useStore.setState({ cosmosChat: true })
+  useStore.setState({ cosmosChat: true, cosmosContext: null })
   void send(`In COSMOS I am looking at ${context}. ${q} Separate what is measured from what is uncertain.`)
 }
 
@@ -60,7 +60,7 @@ function Profile({ o, onClose, onTopic, compare }: { o: Obj; onClose: () => void
           <X size={16} />
         </button>
       </div>
-      <div className="mx-4 mt-2 rounded border border-[#7fd4ff]/25 px-2 py-1 text-[10.5px] text-[#a9dcff]">{BASIS[o.basis]}</div>
+      <div className="mx-4 mt-2 rounded border border-[#7fd4ff]/25 px-2 py-1 text-[10.5px] text-[#a9dcff]">{BASIS[o.basis]}{o.scale === 'solar' && o.r && !o.tex ? '. Surface drawn here is artistic.' : ''}</div>
       <nav className="mt-2 flex gap-1 border-b border-white/10 px-3">
         {(['Overview', 'Structure', 'Science', 'Exploration'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`px-1.5 pb-1.5 text-[11px] ${tab === t ? 'border-b border-[#7fd4ff] text-white' : 'text-muted'}`}>
@@ -89,6 +89,14 @@ function Profile({ o, onClose, onTopic, compare }: { o: Obj; onClose: () => void
               </tbody>
             </table>
             <div className="mt-1 text-[10px] text-faint">≈ marks an estimate; other values are measurements.</div>
+            {UNCERTAINTY[o.id] && (
+              <>
+                <H>With uncertainty</H>
+                {UNCERTAINTY[o.id].map(([k, v]) => (
+                  <div key={k} className="text-[11.5px]"><span className="text-muted">{k}:</span> {v}</div>
+                ))}
+              </>
+            )}
             {o.r && (
               <>
                 <H>Compare</H>
@@ -98,6 +106,19 @@ function Profile({ o, onClose, onTopic, compare }: { o: Obj; onClose: () => void
                     <option key={x.id} value={x.id}>{x.name}</option>
                   ))}
                 </select>
+                {b?.r && (
+                  <svg viewBox="0 0 280 130" className="mt-2 w-full" data-testid="cosmos-compare">
+                    {[o, b].map((x, i) => {
+                      const size = Math.max((x.r! / Math.max(o.r!, b.r!)) * 55, 0.7)
+                      return (
+                        <g key={i}>
+                          <circle cx={i ? 210 : 70} cy={62} r={size} fill={x.color} />
+                          <text x={i ? 210 : 70} y={126} textAnchor="middle" fill="#cfdbea" fontSize="10">{x.name}</text>
+                        </g>
+                      )
+                    })}
+                  </svg>
+                )}
                 {b?.r && (
                   <div className="mt-2 text-[11.5px]">
                     {o.name} is {o.r >= b.r ? `${(o.r / b.r).toFixed(1)}× wider than` : `${(b.r / o.r).toFixed(1)}× narrower than`} {b.name}, with {((o.r / b.r) ** 3).toPrecision(2)}× the volume.
@@ -250,6 +271,10 @@ export function Cosmos() {
   const chat = useStore((s) => s.cosmosChat)
   const o = selected ? byId.get(selected) : null
   const show3d = view === 'solar' || view === 'galaxy' || view === 'universe'
+  // Typed chat messages also carry what is selected.
+  useEffect(() => {
+    useStore.setState({ cosmosContext: o ? `${o.name} (${o.cls})` : null })
+  }, [o])
 
   const select = (id: string) => {
     const obj = byId.get(id)
@@ -270,7 +295,7 @@ export function Cosmos() {
     return () => {
       scene.current?.dispose()
       scene.current = null
-      useStore.setState({ cosmosChat: false })
+      useStore.setState({ cosmosChat: false, cosmosContext: null })
     }
   }, [])
   useEffect(() => {
@@ -355,6 +380,18 @@ export function Cosmos() {
                   </button>
                 ))}
               </div>
+            )}
+            {view === 'timeline' && (
+              <ol className="h-full overflow-y-auto p-8 scroll-thin" data-testid="cosmos-timeline">
+                {TIMELINE.map(([when, what, how]) => (
+                  <li key={what} className="relative ml-3 border-l border-[#7fd4ff]/30 pb-5 pl-6">
+                    <span className="absolute top-1 -left-[5px] h-2.5 w-2.5 rounded-full bg-[#7fd4ff]" />
+                    <div className="text-[10.5px] tracking-[0.14em] text-[#7fd4ff] uppercase">{when}</div>
+                    <div className="text-[15px] text-white">{what}</div>
+                    <div className="text-[11.5px] text-muted">{how}</div>
+                  </li>
+                ))}
+              </ol>
             )}
             {view === 'map' && (
               <div className="h-full overflow-y-auto p-5 scroll-thin" data-testid="cosmos-map">

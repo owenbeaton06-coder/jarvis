@@ -35,6 +35,15 @@ test('COSMOS: three scales, profiles, search, learning, investigations', async (
   }
   await p.getByTestId('cosmos-profile').getByRole('button', { name: 'Structure' }).click()
   await expect(p.getByTestId('cosmos-profile')).toContainText('Metallic hydrogen')
+  await p.getByTestId('cosmos-profile').getByRole('button', { name: 'Overview' }).click()
+  await p.getByTestId('cosmos-profile').locator('select').selectOption('earth')
+  await expect(p.getByTestId('cosmos-compare')).toBeVisible()
+  await search.fill('Phobos')
+  await search.press('Enter')
+  await p.waitForTimeout(2800)
+  await p.screenshot({ path: 'test-results/cosmos-phobos.png' })
+  await p.getByTestId('cosmos-nav-timeline').click()
+  await expect(p.getByTestId('cosmos-timeline')).toContainText('Big Bang')
   for (const s of ['galaxy', 'universe']) {
     await p.getByTestId(`cosmos-nav-${s}`).click()
     await p.waitForTimeout(2000)

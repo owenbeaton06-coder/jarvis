@@ -61,3 +61,8 @@
 [data-mobile] .m-intel > section > header { padding: 4px 8px; }
 [data-mobile] .m-intel > section > header nav { flex: 1; }
 [data-mobile] .m-intel > section > header nav button { flex: 1 0 auto; min-height: 40px; font-size: 11px; }
+
+/* Mac app panels and views on a phone: full width, scrolling inside. */
+.m-deck > section { height: 100%; border-radius: 0; border-left: 0; border-right: 0; }
+.m-view > section { min-height: 100%; border: 0; border-radius: 0; }
+.m-view > section > * { min-width: 0; }

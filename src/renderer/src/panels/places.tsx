@@ -1,5 +1,6 @@
 // Saved weather cities: the shared list, the city you are viewing, and the search box that adds one.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Moon, Sun } from 'lucide-react'
 import type { Location } from '@shared/types'
 import { placeKey, samePlace, savedPlaces, withPlace } from '@shared/weather'
@@ -67,6 +68,8 @@ export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: 
   const [at, setAt] = useState(0)
   const [busy, setBusy] = useState(false)
   const turn = useRef(0)
+  const input = useRef<HTMLInputElement>(null)
+  const spot = results ? input.current?.getBoundingClientRect() : null
   const text = q.trim()
   // Only the newest request may fill the list, so a slow reply never replaces a later one.
   const run = (method: 'weather.suggest' | 'weather.geocode') => {
@@ -93,6 +96,7 @@ export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: 
   return (
     <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && (turn.current++, setBusy(false), setResults(null))}>
       <input
+        ref={input}
         className="hud-input w-full"
         placeholder="City or town…"
         aria-label="Add a city"
@@ -114,8 +118,9 @@ export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: 
           else if (e.key === 'Escape') (setQ(''), onCancel?.())
         }}
       />
-      {results && (
-        <div id="place-results" role="listbox" className="absolute inset-x-0 top-full z-50 mt-1 max-h-[300px] overflow-y-auto rounded-sm border border-[rgba(var(--accent-rgb),0.35)] bg-[#06101d] shadow-[0_12px_32px_rgba(0,0,0,0.7)] scroll-thin" data-testid="place-results" onMouseDown={(e) => e.preventDefault()}>
+      {/* Drawn over the whole window, so no panel can cover or cut it off. */}
+      {results && spot && createPortal(
+        <div id="place-results" role="listbox" style={{ left: spot.left, top: spot.bottom + 4, width: spot.width, maxHeight: Math.min(340, window.innerHeight - spot.bottom - 12) }} className="fixed z-[200] overflow-y-auto rounded-sm border border-[rgba(var(--accent-rgb),0.35)] bg-[#06101d] shadow-[0_12px_32px_rgba(0,0,0,0.7)] scroll-thin" data-testid="place-results" onMouseDown={(e) => e.preventDefault()}>
           {results.map((r, i) => {
             const [name, ...rest] = r.name.split(', ')
             return (
@@ -129,7 +134,8 @@ export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: 
           <button id={`place-${rows}`} role="option" aria-selected={at === rows} tabIndex={-1} className={`block w-full border-t border-white/[0.07] px-3 py-1.5 text-left text-[12px] text-accent ${at === rows ? 'bg-accent-soft' : ''}`} onMouseEnter={() => setAt(rows)} onClick={() => choose(rows)}>
             {busy ? 'Searching…' : 'Not here? Search online'}
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

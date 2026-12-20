@@ -524,6 +524,17 @@ export class AccountService {
     ws.onerror = () => undefined
   }
 
+  private mirrored = new Map<string, string>()
+  /** Upload the home-screen panels that changed since last time (read-only copies for the website and phone). */
+  async publishMirror(read: () => Promise<{ key: string; data: unknown }[]>): Promise<void> {
+    const dev = this.device()
+    if (!dev || !this.session || this.choice) return
+    const items = (await read()).filter((i) => this.mirrored.get(i.key) !== JSON.stringify(i.data))
+    if (!items.length) return
+    await this.api('PUT', '/api/mirror', { items }, { 'x-device-id': dev.id, 'x-device-secret': dev.secret })
+    for (const i of items) this.mirrored.set(i.key, JSON.stringify(i.data))
+  }
+
   /** The "Your other devices" setting changed on this Mac: tell the server now. */
   remoteAccessChanged(): void {
     if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ type: 'mac-access', access: this.d.settings().remote.access }))

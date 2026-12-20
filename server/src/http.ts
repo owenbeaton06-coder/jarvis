@@ -16,7 +16,7 @@ import type { Commerce } from './commerce'
 import { demoRoutes, type DemoOptions } from './demo'
 import { releaseRoutes } from './releases'
 import { owenRoutes, type Owen } from './owen'
-import { MAC_ACCESS } from '../../src/shared/mobile'
+import { MAC_ACCESS, MIRRORED_KEYS } from '../../src/shared/mobile'
 import { mobileRoutes, publicMobileRoutes, type MobileDeps } from './mobile'
 
 export interface Workspaces {
@@ -184,6 +184,16 @@ export async function buildServer(d: ServerDeps) {
       reply.header('Cache-Control', 'no-store')
       void audit(req, 'keys.exported', id)
       return d.hub.secrets(req.user.userId)
+    })
+
+    /** A registered Mac publishes its home-screen panels (read-only copies) for the website and phone. */
+    api.put('/api/mirror', { bodyLimit: 4 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+      const id = req.headers['x-device-id'], secret = req.headers['x-device-secret']
+      if (typeof id !== 'string' || typeof secret !== 'string' || !(await d.hub.verifyDevice(req.user.userId, id, secret))) return reply.status(403).send({ error: 'This device is not registered to your account.' })
+      const { items } = z.object({ items: z.array(z.object({ key: z.string().max(200).refine((k) => MIRRORED_KEYS.has(k)), data: z.unknown() })).max(40) }).parse(req.body)
+      await d.hub.setMirror(req.user.userId, items)
+      bus.publish(req.user.userId, { type: 'mirror' }, deviceOf(req))
+      return { ok: true }
     })
 
     // ---------------- devices ----------------

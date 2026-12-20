@@ -41,6 +41,7 @@ export function webBridge(account: WebAccount): JarvisBridge {
         // Anything missed while disconnected: refresh the lists.
         for (const entity of ['conversations', 'tasks', 'notes', 'memories', 'projects', 'notifications', 'reports'] as const) dispatch({ type: 'data-changed', entity })
       } else if (msg.type === 'event' && msg.event) dispatch(msg.event)
+      else if (msg.type === 'mirror') for (const entity of ['finance', 'performance', 'branches', 'autonomy'] as const) dispatch({ type: 'data-changed', entity })
       else if (msg.type === 'account-deleted') void account.signOut()
     }
     ws.onclose = (e) => {

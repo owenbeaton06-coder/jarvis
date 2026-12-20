@@ -199,6 +199,20 @@ describe('the Mac link', () => {
   })
 })
 
+describe('the Mac’s panels on the website', () => {
+  it('only a registered Mac can publish them, only the allowed ones, and only for its own account', async () => {
+    const dev = await hub.registerDevice(A, 'Studio', 'darwin')
+    const put = async (u: string, h: Record<string, string>, items: object[]) => app.inject({ method: 'PUT', url: '/api/mirror', headers: { authorization: `Bearer ${await sign(u)}`, ...h }, payload: { items } })
+    const ok = [{ key: 'finance.overview:[]', data: { netWorth: 1 } }]
+    expect((await put(A, {}, ok)).statusCode).toBe(403)
+    expect((await put(B, { 'x-device-id': dev.id, 'x-device-secret': dev.secret }, ok)).statusCode).toBe(403)
+    expect((await put(A, { 'x-device-id': dev.id, 'x-device-secret': dev.secret }, [{ key: 'secrets.status:[]', data: 1 }])).statusCode).toBe(400)
+    expect((await put(A, { 'x-device-id': dev.id, 'x-device-secret': dev.secret }, ok)).json()).toEqual({ ok: true })
+    expect((await hub.mirror(A, 'finance.overview:[]'))?.data).toEqual({ netWorth: 1 })
+    expect(await hub.mirror(B, 'finance.overview:[]')).toBeNull()
+  })
+})
+
 describe('error monitoring and the installable app', () => {
   it('groups errors, removes personal details and shows them to the owner only', async () => {
     expect(scrub('owen@x.com eyJabc.def.ghi gsk_abcdef123456 https://a.b/c?token=1')).toBe('<email> <token> <key> https://a.b/c?…')

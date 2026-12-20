@@ -28,6 +28,7 @@ import { DevUsageService } from './devusage/service'
 import { ArchiveIntel } from './archive/intel'
 import { PlaceIndex } from './integrations/places'
 import { RemoteRequests } from './account/remote'
+import { MIRRORED, mirrorKey } from '@shared/mobile'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -1323,6 +1324,24 @@ export class JarvisApp {
       requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1',
       remote: new RemoteRequests({ access: () => this.settings.remote.access, registry: () => this.registry, locked: () => this.locked })
     })
+    // The website and phone show this Mac's panels: publish changes each minute while signed in.
+    const mirror = () =>
+      void this.account
+        .publishMirror(async () => {
+          const h = this.handlers() as unknown as Record<string, (...a: unknown[]) => unknown>
+          const out: { key: string; data: unknown }[] = []
+          for (const [method, args] of MIRRORED) {
+            try {
+              out.push({ key: mirrorKey(method, args), data: await h[method](...args) })
+            } catch {
+              /* a panel that cannot be read right now is skipped */
+            }
+          }
+          return out
+        })
+        .catch((e) => this.log('could not publish panels', e))
+    setTimeout(mirror, 15_000)
+    setInterval(mirror, 60_000).unref()
     this.migrateToGroqFish()
     this.migrateToJarvisVoice()
     this.repos.reports.failStale()
@@ -3522,6 +3541,7 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
+      'mirror.at': () => null,
       'mac.status': () => ({ online: true, name: null, access: this.settings.remote.access }),
       'mac.view': () => {
         throw new Error('This is the Mac.')

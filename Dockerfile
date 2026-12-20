@@ -17,7 +17,8 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# No install scripts: onnxruntime-node's would download GPU (CUDA) files this server never uses; its CPU build is in the package.
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/server/dist ./dist
 COPY --from=build /src/out/web /app/web
 # On-device embedding model for semantic memory on the website (same model as the Mac app).

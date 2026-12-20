@@ -484,7 +484,7 @@ export const infoTools: Tool[] = [
         return { text: `Removed the “${r.title}” calendar (${r.source}); its ${r.upcomingEvents} upcoming event(s) are gone. Verified: it no longer appears in Calendar.`, summary: `Removed ${r.title}` }
       } catch (e) {
         // macOS refused: open Calendar so the user can do it in two clicks.
-        if (process.platform === 'darwin') execFile('/usr/bin/open', ['-a', 'Calendar'], () => undefined)
+        if (process.platform === 'darwin' && !process.env.VITEST) execFile('/usr/bin/open', ['-a', 'Calendar'], () => undefined)
         throw e
       }
     }

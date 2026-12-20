@@ -28,6 +28,7 @@
     "dev:web": "vite --config vite.web.config.ts",
     "build:server": "npm --prefix server run build",
     "build:deploy": "npm run build:web && npm run build:server",
+    "deploy": "node scripts/deploy.mjs",
     "release": "node scripts/release.mjs",
     "local": "node scripts/local-stack.mjs"
   },

@@ -15,6 +15,10 @@ import { Commerce } from './commerce'
 import { loadPlans } from './plans'
 import { StripeClient } from './stripe'
 import { Owen } from './owen'
+import { ErrorLog } from './errors'
+import { MacLinks } from './mac'
+import { PushService } from './push'
+import { pushCategory } from '../../src/shared/mobile'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -48,14 +52,28 @@ async function main() {
   const commerce = new Commerce(sql, loadPlans(), comped)
   const operator = { groq: env('JARVIS_OPERATOR_GROQ_KEY') ?? undefined, tavily: env('JARVIS_OPERATOR_TAVILY_KEY') ?? undefined }
   const siteUrl = (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, '')
-  const workspaces = new WorkspaceManager({ hub, bus, box, dataDir, modelsDir: resolve(process.env.MODELS_DIR ?? join(here, '..', 'models')), log, commerce, operator })
+  const version = process.env.JARVIS_VERSION ?? '0.1.0'
+  const push = new PushService(sql, box, siteUrl.startsWith('https:') ? siteUrl : 'mailto:jarvis@localhost.invalid', log)
+  hub.onNotification = (userId, n) => void push.send(userId, { category: pushCategory(n.kind), title: n.title, body: n.body, url: '/app?open=alerts', tag: n.kind }).catch((e) => log('push failed', e))
+  const mac = new MacLinks((userId) => bus.publish(userId, { type: 'event', event: { type: 'mac-status', status: mac.status(userId) } }))
+  const ownerIds = async () => (await sql.query<{ user_id: string }>("SELECT user_id FROM owen.roles WHERE role = 'owner'")).map((r) => r.user_id)
+  // A new kind of server error reaches the owner as a normal JARVIS notification (and push).
+  const errors = new ErrorLog(sql, version, (message) => void ownerIds().then((ids) => Promise.all(ids.map((id) => hub.notify(id, { kind: 'server-error', title: 'JARVIS server error', body: message, level: 'error' })))).catch((e) => log('could not report an error', e)))
+  for (const ev of ['uncaughtException', 'unhandledRejection'] as const)
+    process.on(ev, (e: unknown) => {
+      const err = e instanceof Error ? e : new Error(String(e))
+      log(ev, err)
+      void errors.record('server', { message: err.message, stack: err.stack, where: ev }).catch(() => undefined).finally(() => ev === 'uncaughtException' && process.exit(1))
+    })
+  const workspaces = new WorkspaceManager({ mac, push, hub, bus, box, dataDir, modelsDir: resolve(process.env.MODELS_DIR ?? join(here, '..', 'models')), log, commerce, operator })
   const { app } = await buildServer({
     hub,
     bus,
     workspaces,
     verifier: supabaseVerifier(supabaseUrl, sql, process.env.SUPABASE_JWT_SECRET?.trim() || undefined),
     admin: new SupabaseAdmin(supabaseUrl, supabaseAnonKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null, sql),
-    config: { supabaseUrl, supabaseAnonKey, siteUrl, version: process.env.JARVIS_VERSION ?? '0.1.0' },
+    config: { supabaseUrl, supabaseAnonKey, siteUrl, version },
+    mobile: { push, mac, errors, isOwner: async (id) => (await ownerIds()).includes(id) },
     commerce,
     owen,
     billing: { stripe: env('STRIPE_SECRET_KEY') ? new StripeClient(env('STRIPE_SECRET_KEY')!) : null, webhookSecret: env('STRIPE_WEBHOOK_SECRET'), siteUrl, changed: (u) => workspaces.changed(u), audit: (userId, action, details) => owen.audit.log(action, { userId, appId: 'owen-billing' }, null, details), log },

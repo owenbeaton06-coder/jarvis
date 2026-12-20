@@ -164,7 +164,7 @@ export function Comms({ controls = false }: { controls?: boolean } = {}) {
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
   }, [messages, awaitingFirstToken])
-  useEffect(() => input.current?.focus(), [focusTick])
+  useEffect(() => void input.current?.focus(), [focusTick])
   useEffect(() => {
     if (draft) {
       setText(draft)

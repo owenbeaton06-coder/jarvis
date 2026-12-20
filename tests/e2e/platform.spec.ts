@@ -186,7 +186,7 @@ test('a key entered on the Mac is shared with the account but never shown to the
 test('works at phone size without horizontal scrolling', async () => {
   await web.setViewportSize({ width: 390, height: 844 })
   await expect(web.getByRole('navigation', { name: 'Sections' })).toBeVisible()
-  for (const tab of ['Intel', 'Today', 'Comms']) {
+  for (const tab of ['Home', 'Intelligence', 'Memory', 'More']) {
     await web.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: tab }).click()
     expect(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   }

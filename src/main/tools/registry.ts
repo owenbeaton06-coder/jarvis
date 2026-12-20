@@ -294,7 +294,7 @@ export class ToolRegistry {
       .map((t) => ({ name: t.name, description: t.description.split('.')[0], risk: t.risk, mode: effectiveMode(t, s), category: t.category ?? 'system', modes: t.modes ?? null }))
   }
 
-  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal; onStart?: (tool: Tool) => void }): Promise<ExecResult> {
+  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal; onStart?: (tool: Tool) => void; /** The user already approved this exact action on another of their devices (account/remote.ts only). */ remoteApproved?: boolean }): Promise<ExecResult> {
     const { repos } = this.services
     const tool = this.tools.get(name)
     if (!tool) return { content: `Unknown tool "${name}".`, isError: true, status: 'error' }
@@ -318,7 +318,8 @@ export class ToolRegistry {
     const entry = repos.activity.log({ tool: name, args: logged, status: 'pending' })
     this.services.emit({ type: 'data-changed', entity: 'activity' })
     let approvedBy: 'auto' | 'user' = 'auto'
-    if (mode === 'ask' || (await tool.escalate?.(input, ctx))) {
+    if (ctxExtra.remoteApproved) approvedBy = 'user'
+    else if (mode === 'ask' || (await tool.escalate?.(input, ctx))) {
       let need: ApprovalNeed
       try {
         need = await tool.describe(input, ctx)

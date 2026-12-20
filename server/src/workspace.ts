@@ -23,6 +23,10 @@ import type { SecretBox } from './crypto'
 import type { Hub } from './hub'
 import type { Commerce } from './commerce'
 import { DEFAULT_PLANS, type Entitlements } from './plans'
+import { REMOTE_TOOLS } from '../../src/shared/mobile'
+import { defineTool, type Tool } from '../../src/main/tools/registry'
+import type { MacLinks } from './mac'
+import type { PushService } from './push'
 
 /** Tools that act only on the user's own synced data or the public web. */
 export const WEB_TOOLS = new Set([
@@ -32,7 +36,7 @@ export const WEB_TOOLS = new Set([
   'web_search', 'web_read', 'news_headlines', 'weather_get', 'daily_briefing'
 ])
 
-export const SURFACE = 'the JARVIS website (a browser, possibly on another device). Here you can use memory, tasks, notes, projects, web research, news, weather and the briefing. Mac-only abilities (files, apps, shell, scripts, system status, volume and media, macOS Calendar and Reminders, Gmail) are not available on the website: if asked, say so plainly and suggest the Mac app.'
+export const SURFACE = 'the JARVIS website (a browser, possibly on another device). Here you can use memory, tasks, notes, projects, web research, news, weather and the briefing. Mac-only abilities (files, apps, shell, scripts, system status, volume and media, macOS Calendar and Reminders, Gmail) are not available on the website: if asked, say so plainly and suggest the Mac app. The mac_* tools ask the user’s own Mac over a secure link and only work while it is online and allows it: report exactly what they return, and never say something happened on the Mac unless the tool said it did.'
 
 const WEB_NATIVE = 'Calendar, reminders and other macOS features are available in the JARVIS Mac app, not on the website.'
 
@@ -43,7 +47,24 @@ export class MacOnlyError extends Error {
   }
 }
 
+/** Requests to the user's Mac. Looking runs directly (the Mac still decides); every action asks the user first. */
+function macTools(mac: MacLinks, userId: string): Tool[] {
+  return REMOTE_TOOLS.map((t) =>
+    defineTool({
+      name: `mac_${t.name}`,
+      description: `On the user’s Mac (only while it is online): ${t.description}.`,
+      schema: t.schema as never,
+      risk: t.kind === 'view' ? 'safe' : 'always-confirm',
+      category: t.category as never,
+      describe: (i: Record<string, unknown>) => ({ title: t.title, detail: Object.entries(i).map(([k, v]) => `${k}: ${String(v)}`).join('\n') || mac.status(userId).name || '' }),
+      run: async (i: Record<string, unknown>) => mac.request(userId, t.name, i)
+    })
+  )
+}
+
 export interface WorkspaceDeps {
+  mac?: MacLinks
+  push?: PushService
   hub: Hub
   bus: Bus
   box: SecretBox
@@ -113,7 +134,7 @@ export class Workspace {
         memory: this.memory
       },
       new ApprovalBroker(emit)
-    ).register(...ALL_TOOLS.filter((t) => WEB_TOOLS.has(t.name)))
+    ).register(...ALL_TOOLS.filter((t) => WEB_TOOLS.has(t.name)), ...(d.mac ? macTools(d.mac, userId) : []))
     this.providers = new ProviderManager(settings, this.vault, emit)
     const gate = () => (this.settings.provider === 'custom' ? { ok: false as const, reason: 'A custom (self-hosted) AI endpoint only works from the Mac app. Choose Groq, Anthropic or OpenAI in Settings to use JARVIS on the website.' } : this.providers.canSend())
     this.orchestrator = new Orchestrator({
@@ -124,6 +145,8 @@ export class Workspace {
       emit: (e) => {
         emit(e)
         if (e.type === 'chat-done' || e.type === 'chat-error') this.scheduleExtraction(e.conversationId)
+        // The app was closed or suspended before the answer came.
+        if (e.type === 'chat-done' && !this.watched && e.message.text) void d.push?.send(userId, { category: 'replies', title: 'JARVIS replied', body: e.message.text.replace(/[#*_`]/g, '').slice(0, 200), url: '/app?open=chat' }).catch((err) => d.log('push failed', err))
       },
       speech: () => null,
       gate,
@@ -314,6 +337,12 @@ export class Workspace {
         if (!res.ok) throw new Error(`Speech recognition failed (${res.status}).`)
         const text = String(((await res.json()) as { text?: string }).text ?? '').trim()
         return { text }
+      },
+      'mac.status': () => this.d.mac?.status(this.userId) ?? { online: false, name: null, access: 'off' },
+      // Only looking, from the interface; actions always go through a tool with an approval.
+      'mac.view': async (tool) => {
+        if (!this.d.mac || REMOTE_TOOLS.find((t) => t.name === tool)?.kind !== 'view') throw new Error('That cannot be viewed from here.')
+        return this.d.mac.request(this.userId, tool, {})
       },
       'calendar.upcoming': () => [],
       'reminders.list': () => [],

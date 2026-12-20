@@ -13,8 +13,15 @@ export function webBridge(account: WebAccount): JarvisBridge {
 
   // Live events: chat streaming, approvals, and data changes made on other devices.
   let retry = 0
+  let live: WebSocket | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let away = false
+  let reconnect = false
   const connect = () => {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`)
+    if (timer) clearTimeout(timer)
+    timer = null
+    if (live || away) return
+    const ws = (live = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`))
     ws.onopen = async () => {
       try {
         ws.send(JSON.stringify({ type: 'auth', token: await account.token(), web: true, app: 'jarvis' }))
@@ -27,6 +34,9 @@ export function webBridge(account: WebAccount): JarvisBridge {
       if (msg.type === 'ready') {
         retry = 0
         account.connected = true
+        // An answer may have finished while this device was away: start from what the server has now.
+        if (reconnect) dispatch({ type: 'assistant-state', state: 'idle' })
+        reconnect = true
         account.changed()
         // Anything missed while disconnected: refresh the lists.
         for (const entity of ['conversations', 'tasks', 'notes', 'memories', 'projects', 'notifications', 'reports'] as const) dispatch({ type: 'data-changed', entity })
@@ -34,14 +44,30 @@ export function webBridge(account: WebAccount): JarvisBridge {
       else if (msg.type === 'account-deleted') void account.signOut()
     }
     ws.onclose = (e) => {
+      if (live !== ws) return
+      live = null
       account.connected = false
       account.changed()
       if (e.code === 4401 || e.code === 4403) return void account.signOut()
       retry = Math.min(retry + 1, 6)
-      setTimeout(connect, 1000 * 2 ** retry)
+      if (!away) timer = setTimeout(connect, 1000 * 2 ** retry)
     }
   }
   connect()
+  // A phone freezes an app in the background but leaves its connection looking open. Close it properly,
+  // so the server knows to send a notification instead, and come back at once when the app is opened.
+  const back = () => {
+    away = false
+    retry = 0
+    connect()
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return back()
+    if (!matchMedia('(pointer: coarse)').matches) return
+    away = true
+    live?.close()
+  })
+  addEventListener('online', back)
 
   const local: Record<string, (...a: never[]) => unknown> = {
     'account.status': () => account.status(),

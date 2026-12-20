@@ -30,6 +30,8 @@ The server creates its own tables in a separate `jarvis` schema the first time i
 
 ## 2. Deploy
 
+The short way: fill in `server/.env.production` and run `npm run deploy`. [docs/MOBILE.md](../docs/MOBILE.md) has the steps and the iPhone checklist. What follows is the same by hand.
+
 Build the deployable files on your Mac:
 
 ```sh

@@ -90,6 +90,8 @@ export interface Settings {
   hotkey: string // global push-to-talk / summon shortcut (Electron accelerator)
   /** Override for the JARVIS account server ('' = the built-in one). Per device, never synced. */
   account: { serverUrl: string }
+  /** What this Mac lets your other signed-in devices do. Per device, set only here, never synced. */
+  remote: { access: import('./mobile').MacAccess }
   /** JARVIS Vision (per device): which model sees, and live-narration cadence (0 = off). */
   vision: { model: string; liveSeconds: number }
   /** Browser automation on this Mac (per device; never synced from the website). */
@@ -591,6 +593,7 @@ export type MainEvent =
   | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' | 'evolution' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'comms' | 'devusage' }
   | { type: 'tools-design-ops'; projectId: number; ops: unknown[] }
   | { type: 'account-status'; status: AccountStatus }
+  | { type: 'mac-status'; status: import('./mobile').MacStatus }
   | { type: 'google-status'; status: GoogleStatus }
   | { type: 'google-calendar-status'; status: GoogleStatus }
   | { type: 'show-mail'; messageId?: string; threadId?: string }

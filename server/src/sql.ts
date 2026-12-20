@@ -8,9 +8,18 @@ export interface Sql {
   close(): Promise<void>
 }
 
-export async function pgSql(connectionString: string): Promise<Sql> {
+/** With the provider's CA certificate the server's identity is checked too; without it the link is only encrypted. */
+export function tlsFor(connectionString: string, ca?: string): { ca?: string; rejectUnauthorized: boolean } | undefined {
+  if (/@(?:localhost|127\.0\.0\.1)[:/]/.test(connectionString)) return undefined
+  const pem = ca?.replace(/\\n/g, '\n').trim()
+  return pem ? { ca: pem, rejectUnauthorized: true } : { rejectUnauthorized: false }
+}
+
+export async function pgSql(connectionString: string, ca?: string): Promise<Sql> {
   const { default: pg } = await import('pg')
-  const pool = new pg.Pool({ connectionString, max: 8, ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false } })
+  const pool = new pg.Pool({ connectionString, max: 8, ssl: tlsFor(connectionString, ca), connectionTimeoutMillis: 15_000 })
+  // An idle connection dropped by the database must not take the server down; the pool replaces it.
+  pool.on('error', (e) => console.error('[jarvis-server] idle database connection lost:', e.message))
   const query: Query = async (text, params) => (await pool.query(text, params as unknown[])).rows
   return {
     query,

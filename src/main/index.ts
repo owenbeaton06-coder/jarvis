@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, protocol, session, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { join } from 'node:path'
 import { RPC_METHODS, TEST_ONLY_RPC, type RpcMethod } from '@shared/api'
 import type { MainEvent } from '@shared/types'
@@ -7,6 +8,8 @@ import { JarvisApp, resolvePaths } from './app'
 import { Companion } from './desktop/companion'
 
 app.setName('JARVIS')
+// Node gives each address only 250 ms to connect, so on slow Wi-Fi every request failed as "unreachable".
+setDefaultAutoSelectFamilyAttemptTimeout(3000)
 // Test/isolation hook: run against a separate data directory (used by the e2e suite).
 if (process.env.JARVIS_USER_DATA) app.setPath('userData', process.env.JARVIS_USER_DATA)
 // ARCHIVE CENTRE media (thumbnails, photos, streamed video). Registered before ready; served only

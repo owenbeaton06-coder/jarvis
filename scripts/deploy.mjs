@@ -1,5 +1,5 @@
 // Puts the JARVIS server and web app online (Fly.io + your Supabase project), then checks the live site.
-//   npm run deploy                 build, send secrets, deploy, check
+//   npm run deploy                 send secrets, build and deploy, check (Fly.io)
 //   npm run deploy -- --check URL  only check a running site
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -79,12 +79,13 @@ async function main() {
   const { FLY_APP: app, ...secrets } = env
   const site = (secrets.PUBLIC_URL ||= `https://${app}.fly.dev`)
   const run = (cmd, args, input) => execFileSync(cmd, args, { stdio: [input ? 'pipe' : 'inherit', 'inherit', 'inherit'], input })
-  run('npm', ['run', 'build:deploy'])
   if (spawnSync('fly', ['status', '--app', app]).status !== 0) run('fly', ['apps', 'create', app])
   // Through standard input, so no secret appears in the process list or shell history.
   run('fly', ['secrets', 'import', '--stage', '--app', app], Object.entries(secrets).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('\n'))
   const version = `${JSON.parse(readFileSync('package.json', 'utf8')).version}+${execFileSync('git', ['rev-parse', '--short', 'HEAD']).toString().trim()}`
   run('fly', ['deploy', '--app', app, '--ha=false', '--env', `JARVIS_VERSION=${version}`])
+  const host = new URL(site).hostname
+  if (!host.endsWith('.fly.dev')) run('fly', ['certs', 'add', host, '--app', app]) // prints the DNS records to add
   console.log(`\nChecking ${site}`)
   const ok = await report(site)
   console.log(ok ? `\nJARVIS is live: ${site}\nOpen it in Safari on your iPhone, then Share → Add to Home Screen.` : '\nDeployed, but something above needs attention.')

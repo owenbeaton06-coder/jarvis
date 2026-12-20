@@ -1,8 +1,15 @@
+# Only what the image is built from. Everything else (keys, data, builds, the Mac app) stays out.
 *
-!Dockerfile
+!package.json
+!package-lock.json
+!vite.web.config.ts
+!tsconfig*.json
+!src
+!scripts/fetch-models.mjs
 !server/package.json
 !server/package-lock.json
-!server/dist
-!out/web
-!resources/models/multi-qa-minilm-l6.onnx
-!resources/models/minilm-vocab.txt
+!server/build.mjs
+!server/src
+**/.env*
+**/*.db*
+**/.DS_Store

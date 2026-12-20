@@ -4,7 +4,8 @@
 // company news and alerts. Every figure shows where it came from and how fresh it is; what the plan or
 // provider does not supply is shown as unavailable with the reason. JARVIS never trades.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Bell, BookOpen, Compass, Eye, EyeOff, FileUp, FlaskConical, GitBranch, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, Undo2, Wallet } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Bell, BookOpen, Compass, Eye, EyeOff, FileUp, FlaskConical, GitBranch, KeyRound, Loader2, Newspaper, Pencil, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, Undo2, Wallet , Gauge } from 'lucide-react'
+import { AlertsCentre, BriefCentre, Dashboard, DataHealth, ManualTrade } from './tickr/Desk'
 import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, ListingIssue, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
 import { CLASSIFICATION_LABEL, REC_DISCLAIMER } from '@shared/finance/market'
 import type { FinAccount, FinHolding } from '@shared/finance/types'
@@ -16,14 +17,17 @@ import { CompanyLogo, SessionPulse, SimBadge, Ticker, TickRWordmark } from './ti
 import { PaperLab, ReliabilityCentre, StrategyPerformance, TradingJournal } from './tickr/PaperLab'
 import { SIMULATED } from '@shared/finance/paper'
 
-type Sub = 'overview' | 'discovery' | 'watchlists' | 'research' | 'recommendations' | 'investments' | 'lab' | 'journal' | 'reliability' | 'strategies' | 'news' | 'alerts' | 'setup'
+type Sub = 'overview' | 'discovery' | 'watchlists' | 'research' | 'recommendations' | 'investments' | 'lab' | 'journal' | 'reliability' | 'strategies' | 'news' | 'alerts' | 'setup' | 'dashboard' | 'brief' | 'alerts'
 const NAV: { id: Sub; label: string; icon: ReactNode; group: 'market' | 'lab' }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: <Gauge size={13} />, group: 'market' },
+  { id: 'brief', label: 'AI Briefing', icon: <Sparkles size={13} />, group: 'market' },
+  { id: 'alerts', label: 'Alerts Centre', icon: <Bell size={13} />, group: 'market' },
   { id: 'overview', label: 'Market Overview', icon: <Activity size={13} />, group: 'market' },
   { id: 'discovery', label: 'Stock Discovery', icon: <Compass size={13} />, group: 'market' },
   { id: 'watchlists', label: 'Watchlists', icon: <Eye size={13} />, group: 'market' },
   { id: 'research', label: 'AI Research', icon: <Sparkles size={13} />, group: 'market' },
   { id: 'recommendations', label: 'Recommendations', icon: <BarChart3 size={13} />, group: 'market' },
-  { id: 'investments', label: 'Investments Integration', icon: <Wallet size={13} />, group: 'market' },
+  { id: 'investments', label: 'Portfolio', icon: <Wallet size={13} />, group: 'market' },
   { id: 'lab', label: 'Paper Trading Lab', icon: <FlaskConical size={13} />, group: 'lab' },
   { id: 'journal', label: 'Trading Journal', icon: <BookOpen size={13} />, group: 'lab' },
   { id: 'reliability', label: 'Reliability Centre', icon: <ShieldCheck size={13} />, group: 'lab' },
@@ -82,11 +86,11 @@ const Na = ({ u }: { u: { message: string } }) => <p className="text-[12.5px] te
 
 export function TickR({ tick }: { tick: number }) {
   const focus = useStore((s) => s.tickrFocus)
-  const [sub, setSub] = useState<Sub>('overview')
+  const [sub, setSub] = useState<Sub>('dashboard')
   const [status, setStatus] = useState<MarketStatus | null>(null)
   const [open, setOpen] = useState<{ symbol: string; exchange: string } | null>(null)
   const [decision, setDecision] = useState<string | null>(null)
-  const [invTab, setInvTab] = useState<'portfolio' | 'news' | 'alerts'>('portfolio')
+  const [invTab, setInvTab] = useState<'portfolio' | 'news'>('portfolio')
   const [sess, setSess] = useState<{ us: { open: boolean; reason: string }; tsx: { open: boolean; reason: string } } | null>(null)
   useEffect(() => void call('tickr.status').then(setStatus), [tick])
   useEffect(() => void call('paper.overview').then((o) => setSess({ us: o.session, tsx: o.tsx }), () => undefined), [tick, sub])
@@ -117,7 +121,7 @@ export function TickR({ tick }: { tick: number }) {
         <nav aria-label="TickR" className="space-y-0.5">
           {NAV.map((n, i) => (
             <div key={n.id}>
-              {i === 6 && <div className="mx-2 mt-3 mb-1.5 flex items-center gap-1.5 border-t border-white/[0.06] pt-2.5 text-[9px] tracking-[0.2em] text-[#cbb8ff]/80 uppercase">Simulation</div>}
+              {n.id === 'lab' && <div className="mx-2 mt-3 mb-1.5 flex items-center gap-1.5 border-t border-white/[0.06] pt-2.5 text-[9px] tracking-[0.2em] text-[#cbb8ff]/80 uppercase">Simulation</div>}
               <button onClick={() => setSub(n.id)} aria-current={sub === n.id ? 'page' : undefined} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] transition ${sub === n.id ? (n.group === 'lab' ? 'bg-[#b49cff]/12 text-[#d9ccff]' : 'bg-[#1fb5ff]/12 text-[#9fd8ff]') : 'text-muted hover:bg-white/[0.04] hover:text-ink'}`}>
                 {n.icon}
                 {n.label}
@@ -133,13 +137,13 @@ export function TickR({ tick }: { tick: number }) {
             </div>
           )}
           <button onClick={() => setSub('setup')} className={`flex items-center gap-1.5 text-[11px] ${sub === 'setup' ? 'text-[#9fd8ff]' : 'text-faint hover:text-ink'}`}>
-            <KeyRound size={11} /> Data source
+            <KeyRound size={11} /> Settings & data health
           </button>
         </div>
       </aside>
       <div className="min-w-0 flex-1 space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-[12px] tracking-[0.24em] text-ink uppercase">{NAV.find((n) => n.id === sub)?.label ?? (sub === 'setup' ? 'Data source' : '')}</h2>
+          <h2 className="font-display text-[12px] tracking-[0.24em] text-ink uppercase">{NAV.find((n) => n.id === sub)?.label ?? (sub === 'setup' ? 'Settings & Data Health' : '')}</h2>
           {lab && <SimBadge />}
           {status && (
             <span className="ml-auto text-[10.5px] text-faint">
@@ -151,7 +155,17 @@ export function TickR({ tick }: { tick: number }) {
         </div>
         {status?.lastError && !lab && <p className="flex items-center gap-1.5 text-[12px] text-amber">{status.lastError}</p>}
         {sub === 'setup' ? (
-          <Setup status={status} onChange={setStatus} />
+          <DataHealth tick={tick} status={status}>
+            <Setup status={status} onChange={setStatus} />
+          </DataHealth>
+        ) : sub === 'dashboard' ? (
+          <Dashboard tick={tick} status={status} onOpen={openCompany} go={(to) => setSub(to === 'health' ? 'setup' : to)} />
+        ) : sub === 'brief' ? (
+          <BriefCentre tick={tick} />
+        ) : sub === 'alerts' ? (
+          <AlertsCentre tick={tick}>
+            <Alerts />
+          </AlertsCentre>
         ) : sub === 'overview' ? (
           <MarketOverview tick={tick} onOpen={openCompany} go={setSub} openDecision={openDecision} />
         ) : sub === 'discovery' ? (
@@ -165,17 +179,20 @@ export function TickR({ tick }: { tick: number }) {
         ) : sub === 'investments' ? (
           <div className="space-y-3">
             <nav className="flex gap-1" aria-label="Investments">
-              {(['portfolio', 'news', 'alerts'] as const).map((t) => (
+              {(['portfolio', 'news'] as const).map((t) => (
                 <button key={t} onClick={() => setInvTab(t)} aria-pressed={invTab === t} className={`rounded-sm px-2 py-0.5 text-[11.5px] capitalize ${invTab === t ? 'bg-[#1fb5ff]/12 text-[#9fd8ff]' : 'text-muted hover:text-ink'}`}>
                   {t}
                 </button>
               ))}
             </nav>
             <p className="text-[11.5px] text-faint">Your real holdings from Financial Intelligence → Investments (one ledger, one source of truth). Completely separate from the simulated Paper Trading Lab.</p>
-            {invTab === 'portfolio' ? <PortfolioView tick={tick} onOpen={openCompany} /> : invTab === 'news' ? <NewsView tick={tick} status={status} /> : <Alerts />}
+            {invTab === 'portfolio' ? <PortfolioView tick={tick} onOpen={openCompany} /> : <NewsView tick={tick} status={status} />}
           </div>
         ) : sub === 'lab' ? (
-          <PaperLab openDecision={openDecision} />
+          <div className="space-y-3">
+            <ManualTrade onDone={() => undefined} />
+            <PaperLab openDecision={openDecision} />
+          </div>
         ) : sub === 'journal' ? (
           <TradingJournal focus={decision} setFocus={setDecision} />
         ) : sub === 'reliability' ? (

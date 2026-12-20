@@ -28,7 +28,7 @@ const TABS: [Tab, string][] = [
   ['reports', 'Reports'],
   ['activity', 'Activity']
 ]
-const US = ['NYSE', 'NASDAQ']
+const US = ['NYSE', 'NASDAQ', 'OTC']
 const KINDS: AccountKind[] = ['chequing', 'savings', 'credit_card', 'line_of_credit', 'loan', 'mortgage', 'investment', 'tfsa', 'rrsp', 'fhsa', 'resp', 'cash', 'other']
 const m = (minor: number, ccy = 'CAD') => format({ minor, currency: ccy })
 const toMinor = (s: string, ccy = 'CAD') => parseAmount(s, ccy)
@@ -697,7 +697,7 @@ function SubscriptionsTab({ ov }: { ov: Overview }) {
 function InvestmentsTab({ tick }: { tick: number }) {
   const [pf, setPf] = useState<Portfolio | null>(null)
   const [accounts, setAccounts] = useState<FinAccount[]>([])
-  const [h, setH] = useState({ accountId: '' as number | '', symbol: '', exchange: 'TSX', quantity: '', cost: '', assetClass: 'stock' as 'stock' | 'etf' | 'fund' | 'bond' | 'other' })
+  const [h, setH] = useState({ accountId: '' as number | '', symbol: '', exchange: '', quantity: '', cost: '', assetClass: 'stock' as 'stock' | 'etf' | 'fund' | 'bond' | 'other' })
   const [q, setQ] = useState({ symbol: '', exchange: 'TSX', price: '', currency: 'CAD', asOf: new Date().toISOString().slice(0, 10) })
   const [mkt, setMkt] = useState<MarketStatus | null>(null)
   useEffect(() => void call('tickr.status').then(setMkt), [tick])
@@ -728,8 +728,9 @@ function InvestmentsTab({ tick }: { tick: number }) {
               ))}
             </select>
             <input className="hud-input !w-24" placeholder="Symbol" value={h.symbol} onChange={(e) => setH({ ...h, symbol: e.target.value.toUpperCase() })} />
-            <select className="hud-input !w-24" value={h.exchange} onChange={(e) => setH({ ...h, exchange: e.target.value })}>
-              {['TSX', 'TSXV', 'NEO', 'NYSE', 'NASDAQ'].map((x) => (
+            <select className="hud-input !w-24" value={h.exchange} onChange={(e) => setH({ ...h, exchange: e.target.value })} aria-label="Exchange">
+              <option value="" disabled>Exchange…</option>
+              {['NASDAQ', 'NYSE', 'OTC', 'TSX', 'TSXV', 'NEO'].map((x) => (
                 <option key={x}>{x}</option>
               ))}
             </select>
@@ -744,11 +745,12 @@ function InvestmentsTab({ tick }: { tick: number }) {
             <input className="hud-input !w-32" placeholder={`Total cost (${US.includes(h.exchange) ? 'USD' : 'CAD'})`} value={h.cost} onChange={(e) => setH({ ...h, cost: e.target.value })} />
             <button
               className="hud-btn primary"
-              disabled={!h.accountId || !h.symbol || !h.quantity}
+              disabled={!h.accountId || !h.symbol || !h.exchange || !h.quantity}
               onClick={async () => {
                 try {
                   const qtyMicro = parseMicro(h.quantity)
                   if (qtyMicro < 0) throw new Error('Quantity must be positive.')
+                  if (h.assetClass !== 'fund' && h.assetClass !== 'bond' && qtyMicro % 1_000_000 !== 0) throw new Error('Enter whole shares only.')
                   await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: qtyMicro, cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), 'Holding saved')
                   setH({ ...h, symbol: '', quantity: '', cost: '' })
                 } catch (e) {
@@ -771,7 +773,7 @@ function InvestmentsTab({ tick }: { tick: number }) {
         <div className="flex flex-wrap gap-1.5">
           <input className="hud-input !w-24" placeholder="Symbol" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value.toUpperCase() })} />
           <select className="hud-input !w-24" value={q.exchange} onChange={(e) => setQ({ ...q, exchange: e.target.value })}>
-            {['TSX', 'TSXV', 'NEO', 'NYSE', 'NASDAQ'].map((x) => (
+            {['NASDAQ', 'NYSE', 'OTC', 'TSX', 'TSXV', 'NEO'].map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>

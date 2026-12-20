@@ -86,7 +86,15 @@ export class TwelveData {
     this.spend(credits)
   }
 
-  private async get<T>(endpoint: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<T> {
+  private inflight = new Map<string, Promise<unknown>>()
+  private get<T>(endpoint: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<T> {
+    const id = `${endpoint}:${JSON.stringify(params)}`
+    let p = this.inflight.get(id) as Promise<T> | undefined
+    if (!p) this.inflight.set(id, (p = this.send<T>(endpoint, params, signal).finally(() => this.inflight.delete(id))))
+    return p
+  }
+
+  private async send<T>(endpoint: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<T> {
     const key = this.d.key()
     if (!key) throw new MarketError('no-key', 'Add a Twelve Data API key (free at twelvedata.com) in Financial Intelligence → TickR to get market data.')
     await this.budget(CREDITS[endpoint] ?? 5, signal)
@@ -95,8 +103,12 @@ export class TwelveData {
     q.set('apikey', key)
     const url = `${this.d.base ?? 'https://api.twelvedata.com'}/${endpoint}?${q}`
     let res: Response
+    const once = () => (this.d.fetch ?? fetch)(url, { signal: signal ?? AbortSignal.timeout(20_000), headers: { 'User-Agent': 'JARVIS-TickR/1.0' } })
+    const pause = () => new Promise((r) => setTimeout(r, 600))
     try {
-      res = await (this.d.fetch ?? fetch)(url, { signal: signal ?? AbortSignal.timeout(20_000), headers: { 'User-Agent': 'JARVIS-TickR/1.0' } })
+      // One retry after a short pause for a dropped connection or a server error.
+      res = await once().catch(async (e) => (signal?.aborted ? Promise.reject(e) : (await pause(), once())))
+      if (res.status >= 500) (await pause(), (res = await once()))
     } catch (e) {
       throw new MarketError('error', `Twelve Data could not be reached (${e instanceof Error ? e.message : String(e)}).`)
     }

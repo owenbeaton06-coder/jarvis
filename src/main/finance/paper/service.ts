@@ -373,6 +373,49 @@ export class PaperTradingService {
   }
 
   /** Watch every open position: mark, trail the stop, record daily updates, exit when the rules say so. */
+  /** A simulated trade the user places themselves. Recorded once with its thesis and never rewritten. */
+  async manualEntry(o: { symbol: string; exchange: string; shares: number; target: number; stop: number; thesis: string }): Promise<string> {
+    this.setup()
+    const account = this.mainAccount()
+    if (!account) throw new Error('No paper account yet.')
+    const symbol = o.symbol.trim().toUpperCase()
+    const exchange = o.exchange.trim().toUpperCase()
+    if (!Number.isInteger(o.shares) || o.shares <= 0) throw new Error('Enter whole shares.')
+    if (o.thesis.trim().length < 10) throw new Error('Write down why (at least a sentence).')
+    if (positionsOf(this.ledger(account.id)).get(`${symbol}:${exchange}`)?.qtyMicro) throw new Error(`You already hold ${symbol} in the lab. Close it first.`)
+    if (this.openOrders(account.id).some((x) => x.symbol === symbol && x.exchange === exchange)) throw new Error(`There is already an open order for ${symbol}.`)
+    const q = await this.price(symbol, exchange)
+    if (!q) throw new Error(`No current price for ${symbol}, so nothing was traded.`)
+    const entry = Math.round(q.price * MICRO)
+    const stop = Math.round(o.stop * MICRO), target = Math.round(o.target * MICRO)
+    if (!(stop > 0 && stop < entry && target > entry)) throw new Error(`The stop must be below and the target above the current price (${q.price.toFixed(2)}).`)
+    if (entry * o.shares > this.state(account.id).cashMicro) throw new Error('Not enough virtual cash.')
+    const a = this.latestAssessment(symbol, exchange)
+    const id = randomUUID()
+    this.d.db
+      .prepare("INSERT INTO paper_decisions (id, account_id, kind, symbol, exchange, company, at, market_price_micro, entry_micro, target_micro, stop_micro, qty_micro, thesis, evidence, bull, bear, risks, strategy_id, strategy_version, sources, market, reasons) VALUES (?, ?, 'entry', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 0, ?, ?, ?)")
+      .run(id, account.id, symbol, exchange, q.name, this.iso(), entry, entry, target, stop, o.shares * MICRO, o.thesis.trim().slice(0, 2000), JSON.stringify(a?.factors.slice(0, 12) ?? []), JSON.stringify(a?.bull.slice(0, 4) ?? []), JSON.stringify(a?.bear.slice(0, 4) ?? []), JSON.stringify(a?.risks.slice(0, 4) ?? []), JSON.stringify([{ what: 'price', source: q.source, asOf: q.asOf }]), JSON.stringify({ manual: true, classification: a?.classification ?? null }), JSON.stringify(['Placed by you']))
+    this.placeOrder(account.id, id, 'buy', symbol, exchange, o.shares * MICRO, 'Your entry')
+    const order = this.openOrders(account.id).find((x) => x.decisionId === id)
+    const why = order ? await this.tryFill(account.id, order) : null
+    this.changed()
+    return why ? `Order placed, not filled yet: ${why}` : `Bought ${o.shares} ${symbol} (simulated).`
+  }
+
+  async manualExit(decisionId: string): Promise<string> {
+    const d = this.decision(decisionId)
+    if (!d) throw new Error('No such position.')
+    const pos = positionsOf(this.ledger(d.accountId)).get(`${d.symbol}:${d.exchange}`)
+    if (!pos?.qtyMicro || pos.decisionId !== decisionId) throw new Error('That position is already closed.')
+    if (this.openOrders(d.accountId).some((o) => o.decisionId === decisionId && o.side === 'sell')) throw new Error('A sell order is already open.')
+    this.event(decisionId, 'exit-signal', { reason: 'Closed by you' })
+    this.placeOrder(d.accountId, decisionId, 'sell', d.symbol, d.exchange, pos.qtyMicro, 'Closed by you')
+    const order = this.openOrders(d.accountId).find((o) => o.decisionId === decisionId && o.side === 'sell')
+    const why = order ? await this.tryFill(d.accountId, order) : null
+    this.changed()
+    return why ? `Sell order placed, not filled yet: ${why}` : `Sold ${d.symbol} (simulated).`
+  }
+
   private async monitor(accountId: number, strategy: StrategyVersion): Promise<string[]> {
     const notes: string[] = []
     const pending = new Set(this.openOrders(accountId).filter((o) => o.side === 'sell').map((o) => o.decisionId))
@@ -405,7 +448,9 @@ export class PaperTradingService {
         const changed = latest && latest.asOf && latest.asOf > d.at && latest.classification !== (d.market.classification as string | undefined) ? `TickR assessment now ${latest.classification.replace('-', ' ').toUpperCase()} (score ${latest.score}), was ${String(d.market.classification ?? '?')}` : null
         this.event(d.id, 'update', { markMicro: mark, unrealizedMicro: Math.round((mark * p.qtyMicro) / MICRO) - p.costMicro, maxMicro: Math.max(mark, ...marks), minMicro: Math.min(mark, ...marks), stopMicro: lv.stopMicro, targetMicro: lv.targetMicro, assessmentChange: changed, thesisStatus: changed ? 'changed — see assessment' : 'unchanged' }, px)
       }
-      const x = exitSignal({ markMicro: mark, stopMicro: lv.stopMicro, targetMicro: lv.targetMicro, openedAt: p.openedAt, at: this.now(), assessment: latest, p: params })
+      // Your own trades close only at your stop or target, never on the strategy's other rules.
+      const manual = d.strategyId === 'manual'
+      const x = exitSignal({ markMicro: mark, stopMicro: lv.stopMicro, targetMicro: lv.targetMicro, openedAt: manual ? this.iso() : p.openedAt, at: this.now(), assessment: manual ? null : latest, p: params })
       if (x.exit) {
         this.event(d.id, 'exit-signal', { reason: x.reason }, px)
         this.placeOrder(accountId, d.id, 'sell', p.symbol, p.exchange, p.qtyMicro, x.reason)

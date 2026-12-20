@@ -203,6 +203,14 @@ export interface Recommendation {
 
 export const REC_DISCLAIMER = 'Informational and educational only — not personalised financial advice. Not a prediction; JARVIS never buys or sells for you.'
 
+export interface Brief {
+  generatedAt: string
+  sections: { title: string; lines: { text: string; evidence: string; asOf: string | null }[] }[]
+  /** AI narrative, only when asked for. */
+  ai: string | null
+  note: string | null
+}
+
 export interface PortfolioIntel {
   currency: string
   total: number
@@ -280,10 +288,12 @@ export interface AlertSettings {
   earnings: boolean
   classificationChanges: boolean
   news: boolean
+  /** Price levels the user wants to hear about (each fires once). */
+  levels: { symbol: string; exchange: string; op: 'above' | 'below'; price: number }[]
   /** Symbols whose alerts are switched off. */
   muted: string[]
 }
-export const DEFAULT_ALERTS: AlertSettings = { enabled: true, priceMovePct: 5, portfolioMovePct: 2, concentrationPct: 20, earnings: true, classificationChanges: true, news: false, muted: [] }
+export const DEFAULT_ALERTS: AlertSettings = { enabled: true, priceMovePct: 5, portfolioMovePct: 2, concentrationPct: 20, earnings: true, classificationChanges: true, news: false, levels: [], muted: [] }
 
 export interface MarketStatus {
   /** Any market data source is configured. */

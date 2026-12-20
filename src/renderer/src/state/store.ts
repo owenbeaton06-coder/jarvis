@@ -303,6 +303,8 @@ const get = useStore.getState
 let toastId = 0
 
 export function toast(text: string, level: Toast['level'] = 'info'): void {
+  // The website runs the Mac app's screen: background loads of Mac-only parts fail quietly there.
+  if (window.jarvis?.platform === 'web' && /(failed to load|unavailable): .*(Mac app|not on the website)/.test(text)) return
   const id = ++toastId
   set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, level, text }] }))
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === 'error' ? 9000 : 5000)
@@ -612,7 +614,10 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
 }
 
 export async function setMode(mode: OperatingMode): Promise<void> {
-  await updateSettings({ mode })
+  // The website keeps its own mode (the account's setting belongs to the Mac).
+  const s = get().settings
+  if (window.jarvis.platform === 'web' && s) set({ settings: { ...s, mode } })
+  else await updateSettings({ mode })
   if (mode === 'intelligence') set({ deckTab: 'intel' })
 }
 

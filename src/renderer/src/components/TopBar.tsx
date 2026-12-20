@@ -54,7 +54,7 @@ export function TopBar() {
   const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
 
   return (
-    <header className="drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4 pl-[88px] pr-4">
+    <header className={`drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4 pr-4 ${window.jarvis.platform === 'web' ? 'pl-5' : 'pl-[88px]'}`}>
       <div className="flex min-w-0 items-baseline gap-3 overflow-hidden">
         <h1 className="font-display text-[19px] font-bold tracking-[0.42em] text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
       </div>

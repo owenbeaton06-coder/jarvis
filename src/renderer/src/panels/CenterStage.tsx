@@ -4,6 +4,7 @@ import { HoloCore } from '../hud/HoloCore'
 import { PlaybackBar } from '../components/PlaybackBar'
 import { load, send, toast, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
+import { tapCore } from '../audio/webVoice'
 import type { ReportKind } from '@shared/types'
 
 const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Processing', speaking: 'Speaking', executing: 'Executing', error: 'Attention' } as const
@@ -36,6 +37,8 @@ export function CenterStage({ compact = false, holo = false }: { compact?: boole
             : (activity ?? 'Working')
 
   const talk = async () => {
+    // In a browser the microphone is the browser's own (the Mac's voice engine is not there).
+    if (window.jarvis.platform === 'web') return void tapCore()
     try {
       if (assistant === 'speaking') return void call('voice.stopSpeaking')
       if (!voice.micOn) await call('voice.start')

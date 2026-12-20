@@ -1,0 +1,25 @@
+# JARVIS on Render's free plan (docs/DEPLOY.md). Render builds the Dockerfile from your private GitHub repository.
+services:
+  - type: web
+    name: jarvis
+    runtime: docker
+    plan: free
+    region: virginia
+    healthCheckPath: /api/health
+    # A push to GitHub never changes the live site by itself; you press Deploy.
+    autoDeployTrigger: "off"
+    envVars:
+      # Asked for once when you create the service; never stored in this file.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: OWEN_OWNER_EMAILS
+        sync: false
+      # Made by Render. Copy it somewhere safe: without it, saved API keys cannot be read.
+      - key: JARVIS_MASTER_KEY
+        generateValue: true

@@ -50,15 +50,19 @@ const Offline = () => (
 
 async function boot() {
   let config: WebConfig
+  // A free server sleeps when nobody uses it and takes up to a minute to start.
+  const slow = setTimeout(() => root.render(<><Boot /><p className="fixed inset-x-0 bottom-[18%] text-center text-[15px] text-muted" role="status">Waking JARVIS… this can take a minute.</p></>), 4000)
   try {
     const res = await fetch('/api/config')
     if (!res.ok) throw new Error(String(res.status))
     config = (await res.json()) as WebConfig
   } catch {
+    clearTimeout(slow)
     root.render(<Offline />)
     addEventListener('online', () => location.reload(), { once: true })
     return
   }
+  clearTimeout(slow)
   const account = new WebAccount(config)
   const path = location.pathname.replace(/\/$/, '') || '/'
   // A recovery link signs the browser in temporarily, solely to set a new password.

@@ -36,7 +36,7 @@ async function main() {
   const supabaseAnonKey = need('SUPABASE_ANON_KEY')
   const box = new SecretBox(need('JARVIS_MASTER_KEY'))
   const dbUrl = need('DATABASE_URL')
-  const sql = dbUrl.startsWith('pglite:') ? await pgliteSql(dbUrl.slice(7) || undefined) : await pgSql(dbUrl)
+  const sql = dbUrl.startsWith('pglite:') ? await pgliteSql(dbUrl.slice(7) || undefined) : await pgSql(dbUrl, process.env.DATABASE_CA)
   await migrate(sql)
   const emails = (k: string) => new Set((process.env[k] ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
   // Owners administer Owen Corp and never pay (complimentary Ultra). Keep Supabase's "Confirm email" on.
@@ -51,8 +51,8 @@ async function main() {
   const comped = new Set([...emails('JARVIS_COMPED_EMAILS'), ...owners])
   const commerce = new Commerce(sql, loadPlans(), comped)
   const operator = { groq: env('JARVIS_OPERATOR_GROQ_KEY') ?? undefined, tavily: env('JARVIS_OPERATOR_TAVILY_KEY') ?? undefined }
-  const siteUrl = (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, '')
-  const version = process.env.JARVIS_VERSION ?? '0.1.0'
+  const siteUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT ?? 8787}`).replace(/\/$/, '')
+  const version = process.env.JARVIS_VERSION ?? process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? '0.1.0'
   const push = new PushService(sql, box, siteUrl.startsWith('https:') ? siteUrl : 'mailto:jarvis@localhost.invalid', log)
   hub.onNotification = (userId, n) => void push.send(userId, { category: pushCategory(n.kind), title: n.title, body: n.body, url: '/app?open=alerts', tag: n.kind }).catch((e) => log('push failed', e))
   const mac = new MacLinks((userId) => bus.publish(userId, { type: 'event', event: { type: 'mac-status', status: mac.status(userId) } }))

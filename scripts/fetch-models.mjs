@@ -27,7 +27,9 @@ const MINILM = 'https://huggingface.co/Xenova/multi-qa-MiniLM-L6-cos-v1/resolve/
 models.push({ file: 'multi-qa-minilm-l6.onnx', url: `${MINILM}/onnx/model_quantized.onnx` }, { file: 'minilm-vocab.txt', url: `${MINILM}/vocab.txt` })
 if (process.argv.includes('--max')) models.push({ file: 'ggml-large-v3-turbo-q5_0.bin', url: `${WHISPER}/ggml-large-v3-turbo-q5_0.bin` })
 
-for (const m of models) {
+// The web server only needs the memory-search model.
+const wanted = process.argv.includes('--server') ? models.filter((m) => /minilm/.test(m.file)) : models
+for (const m of wanted) {
   const dest = join(root, m.file)
   if (existsSync(dest) && statSync(dest).size > 0) {
     console.log(`✓ ${m.file} (already present)`)

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { call } from '../lib/rpc'
 // Home screen System Status: thermal pressure, CPU, memory, battery and time remaining, live from the
 // main-process monitor with short sparklines. Opens System Intelligence. Temperatures are not shown
 // because this Mac exposes no temperature sensor through public interfaces; thermal pressure is the
@@ -6,7 +8,7 @@ import type { ReactNode } from 'react'
 import { BatteryCharging, BatteryMedium, Clock, Cpu, Database, Thermometer } from 'lucide-react'
 import { THERMAL_LEVELS } from '@shared/system'
 import { Spark } from '../components/Spark'
-import { useStore } from '../state/store'
+import { load, useStore } from '../state/store'
 import { openSystem } from './HomeTiles'
 
 const COLORS = { heat: '#4fb3ff', cpu: '#4fb3ff', mem: '#a46ee8', bat: '#3ddc84', time: '#4fb3ff' }
@@ -35,7 +37,18 @@ function Row({ icon, color, label, value, unit, bar, spark, max }: { icon: React
 }
 
 /** `from`: on the website, when the Mac last sent these readings (they are the Mac's, not this device's). */
-export function SystemStatus({ className = '', from }: { className?: string; from?: string | null }) {
+export function SystemStatus({ className = '', from: given }: { className?: string; from?: string | null }) {
+  // On the website these are the Mac's readings: refresh them, and say when the Mac sent them.
+  const web = window.jarvis.platform === 'web'
+  const [sent, setSent] = useState<string | null>(null)
+  useEffect(() => {
+    if (!web) return
+    const get = () => (void call('mirror.at').then(setSent, () => undefined), void load.system())
+    get()
+    const t = setInterval(get, 60_000)
+    return () => clearInterval(t)
+  }, [web])
+  const from = given !== undefined ? given : web ? sent : undefined
   const s = useStore((st) => st.system)
   const hist = useStore((st) => st.history)
   const paused = useStore((st) => st.settings?.monitor.paused)

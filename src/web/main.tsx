@@ -12,7 +12,8 @@ const root = createRoot(document.getElementById('root')!)
 
 // Phones (upright or sideways) get their own interface; each is only downloaded where it is used.
 const PHONE = matchMedia('(max-width: 767px), (max-height: 500px) and (pointer: coarse)')
-const Desktop = lazy(() => import('@renderer/WebApp').then((m) => ({ default: m.WebApp })))
+// The desktop website is the Mac app's own screen; parts that need the Mac show what they can.
+const Desktop = lazy(() => import('./DesktopApp').then((m) => ({ default: m.DesktopApp })))
 const Phone = lazy(() => import('./mobile/MobileApp').then((m) => ({ default: m.MobileApp })))
 const Boot = () => <div className="boot" role="status" aria-label="Starting JARVIS"><img src="/favicon.svg" alt="" /></div>
 

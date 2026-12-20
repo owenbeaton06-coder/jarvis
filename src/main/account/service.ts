@@ -8,6 +8,7 @@ import type { AccountDetails, AccountStatus, BillingStatus, PlanInfo, Settings }
 import type { SecretVault } from '../secrets'
 import { SyncEngine } from '../sync/engine'
 import type Database from 'better-sqlite3'
+import type { RemoteRequests } from './remote'
 
 interface Session {
   access_token: string
@@ -58,6 +59,8 @@ export class AccountService {
       log: (msg: string, err?: unknown) => void
       /** Whether the app may only be used signed in (always, except in automated tests). */
       requireLogin?: () => boolean
+      /** Requests from the user's other devices. */
+      remote?: RemoteRequests
     }
   ) {
     this.engine = new SyncEngine(d.db, this.transport(), { onApplied: d.onApplied, log: d.log })
@@ -492,7 +495,7 @@ export class AccountService {
     this.socket = ws
     ws.onopen = async () => {
       try {
-        ws.send(JSON.stringify({ type: 'auth', token: await this.token(), deviceId: this.engine.deviceId, app: 'jarvis' }))
+        ws.send(JSON.stringify({ type: 'auth', token: await this.token(), deviceId: this.engine.deviceId, app: 'jarvis', ...(this.device() && this.d.remote ? { mac: { ...this.device(), name: hostname().replace(/\.local$/, '').slice(0, 100) || 'Mac', access: this.d.settings().remote.access } } : {}) }))
       } catch {
         ws.close()
       }
@@ -504,6 +507,7 @@ export class AccountService {
         if (msg.type === 'secrets') void this.syncKeys().then(() => this.changed())
         if (msg.type === 'account-deleted') void this.signedOutRemotely()
         if (msg.type === 'entitlements') void this.syncNow()
+        if (msg.type === 'mac-request') void this.d.remote?.handle(msg).then((r) => r && ws.readyState === 1 && ws.send(JSON.stringify(r)), (e) => this.d.log('remote request failed', e))
       } catch {
         /* ignore malformed */
       }
@@ -514,6 +518,11 @@ export class AccountService {
       if (!this.stopped && this.session) setTimeout(() => this.connect(), Math.min(60_000, 2_000 * 2 ** this.retry))
     }
     ws.onerror = () => undefined
+  }
+
+  /** The "Your other devices" setting changed on this Mac: tell the server now. */
+  remoteAccessChanged(): void {
+    if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ type: 'mac-access', access: this.d.settings().remote.access }))
   }
 
   private hasLocalData(): boolean {

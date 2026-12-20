@@ -4,7 +4,8 @@ import { shortName } from '@shared/weather'
 import { Panel } from '../components/Panel'
 import { PlaceSearch, removePlace, usePlaces, viewPlace, WeatherIcon } from './places'
 
-export function ClockWeather() {
+/** `weatherOnly` leaves out the clock (a phone already shows one). */
+export function ClockWeather({ weatherOnly }: { weatherOnly?: boolean }) {
   const [now, setNow] = useState(new Date())
   const { places, active } = usePlaces()
   const [adding, setAdding] = useState(false)
@@ -17,8 +18,8 @@ export function ClockWeather() {
   const ss = String(now.getSeconds()).padStart(2, '0')
 
   return (
-    <Panel title="Chronometer" code="01">
-      <div className="flex items-end justify-between">
+    <Panel title={weatherOnly ? 'Weather' : 'Chronometer'} code={weatherOnly ? undefined : '01'}>
+      <div className={weatherOnly ? 'hidden' : 'flex items-end justify-between'}>
         <div>
           <div className="data text-[44px] leading-none font-light text-ink glow-text">
             {hh}
@@ -27,7 +28,7 @@ export function ClockWeather() {
           <div className="mt-1.5 font-display text-[10.5px] tracking-[0.2em] text-muted uppercase">{now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
         </div>
       </div>
-      <div className="mt-3.5 border-t border-[rgba(var(--accent-rgb),0.1)] pt-3">
+      <div className={weatherOnly ? '' : 'mt-3.5 border-t border-[rgba(var(--accent-rgb),0.1)] pt-3'}>
         {adding || !active ? (
           <div className="min-h-[92px]" data-testid="chrono-search">
             <PlaceSearch autoFocus={adding} onCancel={() => setAdding(false)} onAdded={(key) => (viewPlace(key), setAdding(false))} />

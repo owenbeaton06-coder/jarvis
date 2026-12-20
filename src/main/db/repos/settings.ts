@@ -87,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   micOnLaunch: true,
   launchAtLogin: false,
   hotkey: 'Alt+Space',
+  remote: { access: 'off' },
   account: { serverUrl: '' }, // '' = the server built into this copy of JARVIS
   briefing: { enabled: false, time: '07:30', notify: true, voice: false },
   browser: { mode: 'ask', browser: 'safari' },

@@ -1,0 +1,63 @@
+/* The phone interface. Everything is scoped to [data-mobile], so the desktop is untouched. */
+:root[data-mobile], :root[data-mobile] body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+[data-mobile] button, [data-mobile] a { touch-action: manipulation; }
+[data-mobile] .hud-btn { min-height: 42px; }
+/* Below 16px, iOS zooms the page when a field is focused. */
+[data-mobile] input, [data-mobile] textarea, [data-mobile] select { font-size: 16px !important; }
+[data-mobile] .backdrop::after { display: none; }
+[data-mobile] .hud-panel { backdrop-filter: none; }
+/* Controls that appear on hover are always there on touch. */
+@media (hover: none) {
+  [data-mobile] .group button, [data-mobile] .msg-actions { opacity: 1 !important; }
+  [data-mobile] .msg-actions { gap: 4px; flex-wrap: wrap; }
+  [data-mobile] .msg-actions button { min-height: 36px; padding: 0 8px; font-size: 12px; }
+}
+/* Full-screen overlays (settings, workspaces, briefing) keep clear of the notch and home bar. */
+[data-mobile] .fixed.inset-0 > .hud-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); height: var(--vvh, 100dvh); align-self: flex-start; border: 0; }
+[data-mobile] button[title='Close (Esc)'] { padding: 12px; margin: -12px; }
+
+.m-root { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: 'head' 'main' 'nav'; }
+.m-head { grid-area: head; padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+.m-main { grid-area: main; min-width: 0; min-height: 0; overflow: hidden; position: relative; isolation: isolate; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.m-nav { grid-area: nav; position: relative; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); align-items: end; padding: 0 6px env(safe-area-inset-bottom); background: linear-gradient(to bottom, rgba(3, 8, 14, 0.72), rgba(2, 5, 9, 0.98)); border-top: 1px solid rgba(var(--accent-rgb), 0.16); }
+.m-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; font-family: var(--font-display); font-size: 8.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-muted); }
+.m-nav button[aria-current] { color: var(--accent); }
+.m-nav .m-talk { justify-content: flex-end; padding-bottom: 8px; }
+.m-talk span { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 58px; height: 58px; margin-top: -20px; border-radius: 50%; color: #fff; border: 1.5px solid rgba(var(--accent-rgb), 0.85); background: radial-gradient(circle at 50% 35%, rgba(var(--accent-rgb), 0.75), rgba(var(--accent-rgb), 0.16) 70%), #050b13; box-shadow: 0 0 26px -4px rgba(var(--accent-rgb), 0.8); transition: transform 0.12s; }
+.m-talk:active span { transform: scale(0.93); }
+.m-talk[data-live] span { border-color: var(--color-crimson); background: radial-gradient(circle at 50% 35%, rgba(255, 77, 94, 0.8), rgba(255, 77, 94, 0.18) 70%), #12060a; box-shadow: 0 0 26px -2px rgba(255, 77, 94, 0.8); }
+.m-card { border: 1px solid rgba(var(--accent-rgb), 0.14); border-radius: 16px; background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.07), rgba(4, 10, 18, 0.72) 55%); }
+.m-row { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 54px; padding: 8px 14px; text-align: left; }
+.m-row + .m-row { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.m-row:active { background: rgba(var(--accent-rgb), 0.1); }
+.m-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 14px 20px; }
+.m-fill > * { width: 100%; min-width: 0; height: 100%; border-radius: 0; border-left: 0; border-right: 0; }
+.m-sheet { position: absolute; inset: 0; z-index: 20; background: #03070b; animation: m-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes m-in { from { transform: translateX(28%); opacity: 0; } }
+.m-switch { width: 48px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); position: relative; flex-shrink: 0; transition: background 0.18s; }
+.m-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
+.m-switch[data-on] { background: var(--accent); }
+.m-switch[data-on]::after { transform: translateX(20px); }
+/* Sideways: the tabs become a rail, so the keyboard-height screen keeps its space. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .m-root { grid-template: auto minmax(0, 1fr) / calc(68px + env(safe-area-inset-left)) minmax(0, 1fr); grid-template-areas: 'nav head' 'nav main'; }
+  .m-head { padding-left: 12px; }
+  .m-main { padding-left: 0; }
+  .m-nav { grid-template-columns: 1fr; grid-auto-rows: 1fr; align-items: center; padding: 4px 0 4px env(safe-area-inset-left); border-top: 0; border-right: 1px solid rgba(var(--accent-rgb), 0.16); }
+  .m-nav button { min-height: 0; }
+  .m-talk span { width: 46px; height: 46px; margin-top: 0; }
+  .m-voice { flex-direction: row !important; }
+}
+@media (prefers-reduced-motion: reduce) { .m-sheet { animation: none; } }
+
+.m-talk.m-flat span { width: 34px; height: 34px; margin-top: 0; box-shadow: none; }
+.m-talk.m-flat span svg { width: 18px; height: 18px; }
+/* Desktop rows that are too tight for a phone. */
+[data-mobile] .banner { flex-wrap: wrap; }
+[data-mobile] .banner > .flex-1 { flex-basis: 75%; }
+[data-mobile] .m-fill .flex:has(> .relative.flex-1 > input) { flex-wrap: wrap; }
+[data-mobile] .m-fill .relative.flex-1:has(> input) { flex-basis: 100%; }
+[data-mobile] .m-intel > section > header > div:first-child { display: none; }
+[data-mobile] .m-intel > section > header { padding: 4px 8px; }
+[data-mobile] .m-intel > section > header nav { flex: 1; }
+[data-mobile] .m-intel > section > header nav button { flex: 1 0 auto; min-height: 40px; font-size: 11px; }

@@ -1,0 +1,54 @@
+// Shared by the phone app, the server and the Mac: push notification categories and the Mac link.
+import { z } from 'zod'
+
+// ---------------- notifications ----------------
+export const PUSH_CATEGORIES = ['alerts', 'automations', 'reminders', 'system', 'intelligence', 'replies'] as const
+export type PushCategory = (typeof PUSH_CATEGORIES)[number]
+export const PUSH_INFO: Record<PushCategory, { label: string; hint: string }> = {
+  alerts: { label: 'Important alerts', hint: 'Anything JARVIS marks as needing you' },
+  automations: { label: 'Automations', hint: 'Background jobs and missions that finish or fail' },
+  reminders: { label: 'Reminders', hint: 'Tasks and deadlines that are due' },
+  system: { label: 'System warnings', hint: 'Battery, storage, sync and connection problems' },
+  intelligence: { label: 'Intelligence updates', hint: 'Markets, hockey, research and discoveries' },
+  replies: { label: 'Replies while you’re away', hint: 'When an answer finishes after you leave the app' }
+}
+export const DEFAULT_PUSH: PushCategory[] = ['alerts', 'automations', 'reminders', 'system', 'replies']
+/** The category of a JARVIS notification, from its kind. */
+export function pushCategory(kind: string): PushCategory {
+  if (/task|remind|deadline|goal|habit|performance|calendar|event/.test(kind)) return 'reminders'
+  if (/job|automation|mission|workforce|workflow|agent|briefing|studio|render/.test(kind)) return 'automations'
+  if (/battery|system|monitor|storage|sync|thermal|server|provider|voice/.test(kind)) return 'system'
+  if (/market|tickr|trad|finance|hockey|research|science|discover|knowledge|strategy|news|web|engineering|improvement|chess|devusage/.test(kind)) return 'intelligence'
+  return 'alerts'
+}
+export interface PushStatus { publicKey: string; subscribed: boolean; categories: PushCategory[] }
+
+// ---------------- the Mac link ----------------
+/** What this Mac lets your other signed-in devices do. Set on the Mac only; never synced. */
+export const MAC_ACCESS = ['off', 'view', 'actions'] as const
+export type MacAccess = (typeof MAC_ACCESS)[number]
+export interface MacStatus { online: boolean; name: string | null; access: MacAccess }
+
+interface RemoteTool { name: string; kind: 'view' | 'action'; category: string; title: string; description: string; schema: z.ZodType<Record<string, unknown>> }
+const none = z.object({})
+/**
+ * Everything another device can ask a Mac to do. Deliberately short: no shell, no file changes, no
+ * messages, calls, payments or settings. Actions are approved by the user each time, on the asking device.
+ */
+export const REMOTE_TOOLS: RemoteTool[] = [
+  { name: 'system_status', kind: 'view', category: 'system', title: 'Check the Mac', description: 'live readings of the Mac: battery, CPU, memory, storage, network, open apps', schema: none },
+  { name: 'calendar_list', kind: 'view', category: 'calendar', title: 'Read the Mac’s calendar', description: 'events from the Mac’s calendar; ISO start and end (default: the next days)', schema: z.object({ start: z.string().max(40).optional(), end: z.string().max(40).optional() }) },
+  { name: 'reminders_list', kind: 'view', category: 'calendar', title: 'Read the Mac’s reminders', description: 'open reminders from Apple Reminders', schema: none },
+  { name: 'library_search', kind: 'view', category: 'files', title: 'Search the Mac’s documents', description: 'search the documents on the Mac that the user indexed', schema: z.object({ query: z.string().min(1).max(300) }) },
+  { name: 'open_app', kind: 'action', category: 'desktop', title: 'Open an app on the Mac', description: 'open an application by name', schema: z.object({ name: z.string().regex(/^[\p{L}\p{N} .+&'-]{1,80}$/u) }) },
+  { name: 'open_url', kind: 'action', category: 'desktop', title: 'Open a website on the Mac', description: 'open an http(s) address in the Mac’s browser', schema: z.object({ url: z.string().url().max(2000).regex(/^https?:\/\//i) }) },
+  { name: 'media_control', kind: 'action', category: 'desktop', title: 'Control music on the Mac', description: 'play, pause or skip in Spotify or Music', schema: z.object({ app: z.enum(['Spotify', 'Music']).default('Spotify'), action: z.enum(['play', 'pause', 'playpause', 'next', 'previous', 'status']) }) },
+  { name: 'run_script', kind: 'action', category: 'desktop', title: 'Run one of your scripts on the Mac', description: 'run a script the user saved in Settings on the Mac, by its name', schema: z.object({ name: z.string().min(1).max(100) }) },
+  { name: 'reminders_create', kind: 'action', category: 'calendar', title: 'Add a reminder on the Mac', description: 'create an Apple reminder, with an optional ISO date-time alert', schema: z.object({ title: z.string().min(1).max(300), dueAt: z.string().max(40).optional() }) }
+] as RemoteTool[]
+export const remoteTool = (name: string) => REMOTE_TOOLS.find((t) => t.name === name) ?? null
+
+export const macRequestSchema = z.object({ type: z.literal('mac-request'), id: z.string().uuid(), tool: z.string().max(60), input: z.record(z.string(), z.unknown()), expiresAt: z.number() })
+export type MacRequest = z.infer<typeof macRequestSchema>
+export const macResultSchema = z.object({ type: z.literal('mac-result'), id: z.string().uuid(), ok: z.boolean(), text: z.string().max(60_000) })
+export const macAccessSchema = z.object({ type: z.literal('mac-access'), access: z.enum(MAC_ACCESS) })

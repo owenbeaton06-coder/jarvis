@@ -27,6 +27,7 @@ import { workerMessages } from './comms/imessage'
 import { DevUsageService } from './devusage/service'
 import { ArchiveIntel } from './archive/intel'
 import { PlaceIndex } from './integrations/places'
+import { RemoteRequests } from './account/remote'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -1319,7 +1320,8 @@ export class JarvisApp {
       onApplied: (entities) => this.syncApplied(entities),
       onKeys: () => void this.providers.refresh(),
       log: this.log,
-      requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1'
+      requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1',
+      remote: new RemoteRequests({ access: () => this.settings.remote.access, registry: () => this.registry, locked: () => this.locked })
     })
     this.migrateToGroqFish()
     this.migrateToJarvisVoice()
@@ -3135,6 +3137,7 @@ export class JarvisApp {
         if (before.hotkey !== next.hotkey) this.registerHotkey(this.hotkeyHandler)
         if (patch.briefing) this.ensureBriefingJob()
         if (patch.autonomy) void this.jobs.tick()
+        if (patch.remote) this.account.remoteAccessChanged()
         if (patch.monitor) this.monitor.reconfigure()
         if (patch.companion || patch.transparency || patch.awareness) {
           this.companion?.apply(before, next)
@@ -3519,6 +3522,10 @@ export class JarvisApp {
       'plugins.sync': (id) => this.plugins.sync(z.enum(PLUGIN_IDS).parse(id)),
       'branches.list': () => this.branches.list(),
       'branches.detail': (id) => this.branches.detail(z.enum(BRANCH_IDS).parse(id)),
+      'mac.status': () => ({ online: true, name: null, access: this.settings.remote.access }),
+      'mac.view': () => {
+        throw new Error('This is the Mac.')
+      },
       'arc.overview': () => this.arcIntel.overview(),
       'arc.search': (q, f) => this.arcIntel.search(z.string().min(2).max(300).parse(q), arcFilter.parse(f ?? {})),
       'arc.ask': (q, f) => this.arcIntel.ask(z.string().min(2).max(300).parse(q), arcFilter.parse(f ?? {})),

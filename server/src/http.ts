@@ -16,6 +16,8 @@ import type { Commerce } from './commerce'
 import { demoRoutes, type DemoOptions } from './demo'
 import { releaseRoutes } from './releases'
 import { owenRoutes, type Owen } from './owen'
+import { MAC_ACCESS } from '../../src/shared/mobile'
+import { mobileRoutes, publicMobileRoutes, type MobileDeps } from './mobile'
 
 export interface Workspaces {
   /** A typed RPC from the web app, run in the user's workspace. */
@@ -43,6 +45,8 @@ export interface ServerDeps {
   releasesDir?: string
   /** The Owen Corp control plane (identity, registry, audit). */
   owen?: Owen
+  /** Push, the Mac link and error monitoring. */
+  mobile?: MobileDeps
   webRoot?: string
   log?: boolean
 }
@@ -74,7 +78,11 @@ export async function buildServer(d: ServerDeps) {
   app.setErrorHandler((err, _req, reply) => {
     const status = err instanceof AuthError ? 401 : err instanceof LimitError ? 402 : (err as { statusCode?: number }).statusCode ?? (err instanceof z.ZodError ? 400 : 500)
     // Internal details stay in the server log; clients get a plain message without data.
-    if (status >= 500) app.log.error(err)
+    if (status >= 500) {
+      app.log.error(err)
+      const e = err instanceof Error ? err : new Error(String(err))
+      void d.mobile?.errors?.record('server', { message: e.message, stack: e.stack, where: `${_req.method} ${_req.routeOptions?.url ?? ''}` }).catch(() => undefined)
+    }
     const message = err instanceof z.ZodError ? 'The request was not valid.' : status >= 500 ? 'Something went wrong on the JARVIS server.' : err instanceof Error ? err.message : 'Request failed.'
     reply.status(status).send({ error: message })
   })
@@ -104,13 +112,17 @@ export async function buildServer(d: ServerDeps) {
       config: d.config,
       // Disconnecting JARVIS also revokes its Macs, so they can no longer sync or read keys.
       onDisconnect: async (userId, appId) => {
-        if (appId === 'jarvis') for (const dev of await d.hub.devices(userId)) await d.hub.revokeDevice(userId, dev.id)
+        if (appId === 'jarvis') for (const dev of await d.hub.devices(userId)) {
+          await d.hub.revokeDevice(userId, dev.id)
+          d.mobile?.mac?.drop(userId, dev.id)
+        }
       }
     })
   const billingDeps = d.commerce ? { ...(d.billing ?? { stripe: null, webhookSecret: null, siteUrl: d.config.siteUrl, log: () => undefined }), commerce: d.commerce, hub: d.hub, bus } : null
   if (billingDeps) publicBillingRoutes(app, billingDeps)
   if (d.demo) demoRoutes(app, d.demo)
   if (d.releasesDir) releaseRoutes(app, d.releasesDir)
+  if (d.mobile) publicMobileRoutes(app, d.mobile)
 
   app.get('/api/config', async () => ({ supabaseUrl: d.config.supabaseUrl, supabaseAnonKey: d.config.supabaseAnonKey, siteUrl: d.config.siteUrl }))
 
@@ -118,6 +130,7 @@ export async function buildServer(d: ServerDeps) {
     api.addHook('preHandler', authenticate)
 
     if (billingDeps) billingRoutes(api, billingDeps)
+    if (d.mobile) mobileRoutes(api, d.mobile)
 
     /** Mac ⇄ account sync is a plan feature (the website's own workspace always syncs in-process). */
     const requireSync = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -189,7 +202,10 @@ export async function buildServer(d: ServerDeps) {
     api.delete('/api/devices/:id', async (req) => {
       const id = z.string().uuid().parse((req.params as { id: string }).id)
       const ok = await d.hub.revokeDevice(req.user.userId, id)
-      if (ok) void audit(req, 'device.revoked', id)
+      if (ok) {
+        d.mobile?.mac?.drop(req.user.userId, id)
+        void audit(req, 'device.revoked', id)
+      }
       return { ok }
     })
 
@@ -251,17 +267,30 @@ export async function buildServer(d: ServerDeps) {
   app.register(async (ws) => {
     ws.get('/api/ws', { websocket: true }, (socket) => {
       let cleanup: (() => void)[] = []
+      let mac: { receive: (msg: unknown) => void; close: () => void } | null = null
       const timer = setTimeout(() => socket.close(4401, 'auth timeout'), 10_000)
       socket.on('message', async (raw: Buffer) => {
-        if (cleanup.length) return // only the auth message is accepted from clients
+        // After authenticating, only a verified Mac may send anything: its answers to requests.
+        if (cleanup.length) {
+          try {
+            mac?.receive(JSON.parse(raw.toString()))
+          } catch {
+            /* ignore malformed */
+          }
+          return
+        }
         try {
-          const m = z.object({ type: z.literal('auth'), token: z.string().max(8000), deviceId: z.string().max(80).nullable().optional(), web: z.boolean().optional(), app: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/).optional() }).parse(JSON.parse(raw.toString()))
+          const m = z.object({ type: z.literal('auth'), token: z.string().max(8000), deviceId: z.string().max(80).nullable().optional(), web: z.boolean().optional(), mac: z.object({ id: z.string().max(80), secret: z.string().max(200), name: z.string().max(100), access: z.enum(MAC_ACCESS) }).optional(), app: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/).optional() }).parse(JSON.parse(raw.toString()))
           const user = await d.verifier.verify(m.token)
           if (d.owen && !(await d.owen.accounts.access(user, typeof m.app === 'string' ? m.app : 'jarvis')).ok) return socket.close(4403, 'application disconnected')
           clearTimeout(timer)
           const send = (msg: unknown) => socket.readyState === 1 && socket.send(JSON.stringify(msg))
           cleanup.push(bus.add(user.userId, { deviceId: m.deviceId ?? null, send }))
           if (m.web && d.workspaces) cleanup.push(d.workspaces.subscribe(user.userId, (event) => send({ type: 'event', event })))
+          if (m.mac && d.mobile?.mac && (await d.hub.verifyDevice(user.userId, m.mac.id, m.mac.secret)) && socket.readyState === 1) {
+            mac = d.mobile.mac.attach(user.userId, { deviceId: m.mac.id, name: m.mac.name, access: m.mac.access, send })
+            cleanup.push(mac.close)
+          }
           send({ type: 'ready', rev: await d.hub.revision(user.userId) })
         } catch {
           socket.close(4401, 'unauthorized')
@@ -277,9 +306,16 @@ export async function buildServer(d: ServerDeps) {
 
   // The web app (single-page): static files, with index.html for client-side routes.
   if (d.webRoot && existsSync(d.webRoot)) {
-    await app.register(fastifyStatic, { root: d.webRoot, index: 'index.html', maxAge: '1h' })
+    await app.register(fastifyStatic, {
+      root: d.webRoot,
+      index: 'index.html',
+      cacheControl: false,
+      // Hashed assets never change; the page and the service worker must always be checked for updates.
+      setHeaders: (res, path) => void res.header('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : /\.(html|webmanifest)$|sw\.js$/.test(path) ? 'no-cache' : 'public, max-age=3600')
+    })
     app.setNotFoundHandler((req: FastifyRequest, reply: FastifyReply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/downloads/')) return reply.status(404).send({ error: 'Not found' })
+      // A missing asset must be a 404, never the page (an old version asking for a file that is gone).
+      if (/^\/(?:api|downloads|assets)\//.test(req.url)) return reply.status(404).send({ error: 'Not found' })
       reply.header('Cache-Control', 'no-cache')
       return reply.sendFile('index.html')
     })

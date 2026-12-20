@@ -17,6 +17,23 @@ let stream: MediaStream | null = null
 let audioCtx: AudioContext | null = null
 let stopTimer: number | null = null
 let awaitingReply = false
+let discard = false
+let starting = false
+/** What the recording indicator shows: when it began and how loud you are (0..1). */
+export const meter = { since: 0, level: 0 }
+
+/** iOS only lets a page speak or use audio after a tap, so both are opened inside the tap itself. */
+let primed = false
+function prime(): void {
+  if (!primed && 'speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(' ')
+    u.volume = 0
+    speechSynthesis.speak(u)
+    primed = true
+  }
+  audioCtx ??= new AudioContext()
+  void audioCtx.resume().catch(() => undefined)
+}
 
 export function speakRepliesEnabled(): boolean {
   try {
@@ -38,23 +55,45 @@ export const listening = () => !!recorder
 
 /** The core's tap: interrupt speech, start listening, or finish listening early. */
 export async function tapCore(): Promise<void> {
-  if (speechSynthesis.speaking) return stopSpeaking()
+  if (get().assistant === 'speaking') return stopSpeaking()
   if (recorder) return void recorder.stop()
-  await startListening()
+  if (starting) return
+  starting = true
+  prime()
+  await startListening().finally(() => (starting = false))
 }
+
+/** Stop recording and throw the clip away. */
+export function cancelListening(): void {
+  if (!recorder) return
+  discard = true
+  recorder.stop()
+}
+
+/** Home Screen apps have no site-settings button, so say where the switch is. */
+const blockedHelp = () =>
+  /iPhone|iPad/.test(navigator.userAgent)
+    ? 'Microphone access is off for JARVIS. Turn it on in iPhone Settings → Apps → Safari → Microphone (or close JARVIS and open it again to be asked).'
+    : 'Microphone access was blocked. Allow it in your browser’s site settings to talk to JARVIS.'
 
 async function startListening(): Promise<void> {
   if (!navigator.mediaDevices?.getUserMedia) return toast('This browser cannot record audio. Type instead, or use the Mac app.', 'warn')
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
   } catch (e) {
-    return toast(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your browser’s site settings to talk to JARVIS.' : `Microphone unavailable: ${errText(e)}`, 'warn')
+    releaseMic()
+    return toast(e instanceof DOMException && e.name === 'NotAllowedError' ? blockedHelp() : `Microphone unavailable: ${errText(e)}`, 'warn')
   }
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) ?? ''
+  // A phone call or another app can take the microphone away: finish with what was heard.
+  stream.getAudioTracks()[0]?.addEventListener('ended', () => recorder?.state === 'recording' && recorder.stop())
+  discard = false
+  meter.since = Date.now()
+  meter.level = 0
   const chunks: Blob[] = []
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-  recorder.onstop = () => void finish(new Blob(chunks, { type: recorder?.mimeType || mime || 'audio/webm' }))
+  recorder.onstop = () => (discard ? (releaseMic(), set({ assistant: 'idle' })) : void finish(new Blob(chunks, { type: recorder?.mimeType || mime || 'audio/webm' })))
   recorder.start(250)
   set({ assistant: 'listening', voice: { ...get().voice, micOn: true }, transcript: '', caption: '' })
   watchSilence(stream)
@@ -63,7 +102,7 @@ async function startListening(): Promise<void> {
 
 /** End the recording after a pause in speech (only once you have started talking). */
 function watchSilence(s: MediaStream): void {
-  audioCtx = new AudioContext()
+  audioCtx ??= new AudioContext()
   const analyser = audioCtx.createAnalyser()
   analyser.fftSize = 1024
   audioCtx.createMediaStreamSource(s).connect(analyser)
@@ -77,6 +116,7 @@ function watchSilence(s: MediaStream): void {
     let sum = 0
     for (const v of buf) sum += v * v
     const rms = Math.sqrt(sum / buf.length)
+    meter.level = Math.min(1, rms * 8)
     const now = performance.now()
     if (rms > 0.02) ((heard = true), (quietSince = now))
     if (heard && now - quietSince > SILENCE_MS) return void recorder.stop()
@@ -93,6 +133,8 @@ function releaseMic(): void {
   stream = null
   audioCtx = null
   recorder = null
+  meter.since = 0
+  meter.level = 0
   set({ voice: { ...get().voice, micOn: false } })
 }
 
@@ -164,7 +206,18 @@ export function stopSpeaking(): void {
 /** Speak replies to voice requests (and typed ones too, if "Speak replies" is on). */
 export function startWebVoice(): () => void {
   if ('speechSynthesis' in window) speechSynthesis.getVoices() // loads the voice list
-  return window.jarvis.on((e: MainEvent) => {
+  // iOS stops the microphone and speech when the app goes to the background. Never record unseen, and
+  // never look as if JARVIS is still talking when it was cut off.
+  const hidden = () => {
+    if (!document.hidden) return
+    if (recorder) {
+      cancelListening()
+      toast('Recording stopped because you left the app.', 'info')
+    }
+    if (/iPhone|iPad/.test(navigator.userAgent)) stopSpeaking()
+  }
+  document.addEventListener('visibilitychange', hidden)
+  const off = window.jarvis.on((e: MainEvent) => {
     if (e.type === 'chat-done' && e.message.text && (awaitingReply || speakRepliesEnabled())) {
       awaitingReply = false
       // The workspace reports "idle" when the text is complete; speaking starts right after.
@@ -173,4 +226,8 @@ export function startWebVoice(): () => void {
     if (e.type === 'chat-error') awaitingReply = false
     if (e.type === 'chat-user') stopSpeaking()
   })
+  return () => {
+    off()
+    document.removeEventListener('visibilitychange', hidden)
+  }
 }

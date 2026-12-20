@@ -26,6 +26,8 @@ export interface Device {
 }
 
 export class Hub {
+  /** A notification was created on any device or by the server (used for push). */
+  onNotification: ((userId: string, n: { kind: string; title: string; body: string }) => void) | null = null
   constructor(
     private sql: Sql,
     private box: SecretBox
@@ -35,7 +37,8 @@ export class Hub {
 
   /** Merge a batch of changes from one device. Writes for a user are serialized, so revisions never interleave. */
   async push(userId: string, req: PushRequest): Promise<PushResponse> {
-    return this.sql.tx(async (q) => {
+    const fresh: { kind: string; title: string; body: string }[] = []
+    const out = await this.sql.tx(async (q) => {
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [userId])
       const [cur] = await q<{ rev: string }>('INSERT INTO jarvis.cursors (user_id, rev) VALUES ($1, 0) ON CONFLICT (user_id) DO UPDATE SET rev = jarvis.cursors.rev RETURNING rev', [userId])
       let rev = Number(cur.rev)
@@ -64,6 +67,8 @@ export class Hub {
         const out = mergeChange(existing, c)
         const result = out.next ? await write(c.entity, c.uid, out.next.data, out.next.deleted, out.next.updatedAt) : existing!
         results.push(result)
+        // New, unread and recent: a first sync of old notifications stays quiet.
+        if (c.entity === 'notification' && !existing && !c.deleted && c.data && !c.data.readAt && Date.now() - Date.parse(String(c.data.createdAt)) < 10 * 60_000) fresh.push({ kind: String(c.data.kind), title: String(c.data.title), body: String(c.data.body) })
         if (out.next?.deleted && c.entity === 'conversation') rev = await this.cascade(q, userId, c.uid, rev, c.changedAt)
         if (out.conflicts.length) {
           for (const x of out.conflicts) {
@@ -83,6 +88,10 @@ export class Hub {
       await q('UPDATE jarvis.cursors SET rev = $2 WHERE user_id = $1', [userId, rev])
       return { results, extra, rev }
     })
+    // Only after the change is safely stored; more than three at once become one line.
+    if (fresh.length > 3) this.onNotification?.(userId, { kind: 'alert', title: `${fresh.length} new alerts`, body: fresh.map((n) => n.title).join(' · ') })
+    else for (const n of fresh) this.onNotification?.(userId, n)
+    return out
   }
 
   /** A deleted conversation takes its messages and summary with it. */
@@ -198,7 +207,7 @@ export class Hub {
   /** Erase everything the hub holds for a user (account deletion). */
   async deleteUser(userId: string): Promise<void> {
     await this.sql.tx(async (q) => {
-      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors', 'usage', 'subscriptions']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
+      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors', 'usage', 'subscriptions', 'push_subscriptions']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
     })
   }
 

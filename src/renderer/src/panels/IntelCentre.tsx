@@ -14,8 +14,10 @@ import type { VideoCard } from '@shared/video'
 import { fmtTime as fmtClock } from '@shared/video'
 import { Notifications } from './Notifications'
 
-export function IntelCentre({ className = '' }: { className?: string }) {
-  const tab = useStore((s) => s.deckTab)
+/** `only` limits it to some tabs (the phone app splits them between its sections). */
+export function IntelCentre({ className = '', only, title = 'Intelligence centre' }: { className?: string; only?: DeckTab[]; title?: string }) {
+  const picked = useStore((s) => s.deckTab)
+  const tab = only && !only.includes(picked) ? only[0] : picked
   const nTasks = useStore((s) => s.tasks.length)
   const nNotes = useStore((s) => s.notes.length)
   const nMem = useStore((s) => s.memStats.memories)
@@ -34,13 +36,13 @@ export function IntelCentre({ className = '' }: { className?: string }) {
   ]
   return (
     <Panel
-      title="Intelligence centre"
+      title={title}
       code="04"
       className={`${className ?? ''} ${tab === 'alerts' ? 'surface-notifications' : ''}`}
       bodyClass="min-h-0 flex flex-col"
       right={
         <nav className="flex min-w-0 gap-0.5 overflow-x-auto scroll-thin">
-          {tabs.map((t) => (
+          {tabs.filter((t) => !only || only.includes(t.id)).map((t) => (
             <button key={t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`shrink-0 rounded-sm px-2 py-0.5 font-display text-[9.5px] tracking-[0.16em] uppercase transition ${tab === t.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
               {t.label}
               {t.n !== undefined && (

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Cloud, CloudOff, CreditCard, ExternalLink, Laptop, Loader2, LogOut, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import type { AccountDetails, AccountStatus, BillingStatus, Settings as S } from '@shared/types'
-import { load, toast, useStore } from '../state/store'
+import { load, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { H, Row, Sub } from './Settings'
 
@@ -63,6 +63,28 @@ export function AccountSection({ s }: { s: S }) {
 }
 
 /** Only for developers or self-hosting: which account server this Mac uses. Hidden by default. */
+const REMOTE: [S['remote']['access'], string, string][] = [
+  ['off', 'Off', 'Other devices cannot reach this Mac.'],
+  ['view', 'Look only', 'Mac status, calendar, reminders and searching your indexed documents.'],
+  ['actions', 'Look and act', 'Also open apps and websites, control music, add reminders and run your saved scripts. You approve each action on the other device.']
+]
+function OtherDevices() {
+  const s = useStore((x) => x.settings)
+  if (!s) return null
+  return (
+    <>
+      <Sub>Your other devices</Sub>
+      <div data-testid="remote-access">
+        <p className="mb-2 text-[12.5px] text-muted">What JARVIS on your iPhone or another browser may do on this Mac while it is on and signed in. It can never use the shell, change files, send messages, place calls or change settings. Everything it does appears in this Mac’s activity log.</p>
+        <div className="flex flex-wrap gap-2">
+          {REMOTE.map(([id, label]) => <button key={id} aria-pressed={s.remote.access === id} className={`hud-btn ${s.remote.access === id ? 'primary' : ''}`} onClick={() => void updateSettings({ remote: { access: id } })}>{label}</button>)}
+        </div>
+        <p className="mt-2 text-[12px] text-faint">{REMOTE.find(([id]) => id === s.remote.access)?.[2]}</p>
+      </div>
+    </>
+  )
+}
+
 function AdvancedServer({ s, a }: { s: S; a: AccountStatus }) {
   const [open, setOpen] = useState(!!s.account.serverUrl)
   if (!open)
@@ -232,6 +254,7 @@ function SignedIn({ a }: { a: AccountStatus }) {
       <Profile a={a} />
       <Security a={a} />
 
+      {!isWeb() && <OtherDevices />}
       <Sub>Devices and sessions</Sub>
       {detailsError && <p className="text-[13px] text-amber">{detailsError}</p>}
       {details && (

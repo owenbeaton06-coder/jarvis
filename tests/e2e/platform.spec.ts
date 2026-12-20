@@ -101,7 +101,7 @@ test('signs up on the website and lands in the JARVIS interface', async () => {
   // Mac-only parts are not offered on the website.
   await expect(web.getByText('Diagnostics', { exact: true })).toHaveCount(0)
   await expect(web.getByTitle(/Voice message/)).toHaveCount(1) // voice works on the web too (browser mic)
-  await expect(web.getByRole('button', { name: /^Talk/ })).toBeVisible() // the JARVIS core
+  await expect(web.getByRole('button', { name: 'Talk to JARVIS' })).toBeVisible() // the JARVIS core
   const tools = (await webCall('tools.list')) as { name: string }[]
   expect(tools.map((t) => t.name)).not.toContain('shell_run')
 })

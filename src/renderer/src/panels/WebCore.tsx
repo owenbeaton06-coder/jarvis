@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookOpen, Globe, ListTodo, Mic, Newspaper, Square, Volume2, VolumeX } from 'lucide-react'
-import { Core } from '../hud/Core'
+import { HoloCore } from '../hud/HoloCore'
 import { load, send, useStore } from '../state/store'
 import { call } from '../lib/rpc'
 import { setSpeakReplies, speakRepliesEnabled, stopSpeaking, tapCore } from '../audio/webVoice'
@@ -28,11 +28,11 @@ export function WebCore() {
     assistant === 'error'
       ? (blocked ?? 'Something went wrong — see Comms')
       : assistant === 'idle'
-        ? 'Tap the core to talk, or type in Comms'
+        ? 'Click the core to talk, or type in Chat'
         : assistant === 'listening'
           ? 'Go ahead… I’ll stop listening when you pause'
           : assistant === 'speaking'
-            ? 'Tap the core to interrupt'
+            ? 'Click the core to interrupt'
             : (activity ?? 'Working')
 
   const actions = [
@@ -43,25 +43,16 @@ export function WebCore() {
   ]
 
   return (
-    <div className="hud-panel relative flex min-h-[340px] flex-1 flex-col items-center overflow-hidden">
+    <div className="relative flex min-h-[340px] flex-1 flex-col items-center">
       <div className="relative min-h-[220px] w-full flex-1">
-        <Core
-          state={assistant}
-          mode="standby"
-          cpu={null}
-          mem={null}
-          battery={null}
-          micOn={micOn}
-          wakeFlash={flash}
-          intensity={settings?.appearance.intensity ?? 'medium'}
-          reduceMotion={!!settings?.appearance.reduceMotion}
-          onClick={() => void tapCore()}
-          gauges={false}
-        />
+        <HoloCore state={assistant} mode={settings?.mode === 'voice' ? 'voice' : 'standby'} reduceMotion={!!settings?.appearance.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches} onActivate={() => void tapCore()} />
+        <div className="pointer-events-none absolute inset-x-0 bottom-[2%] flex flex-col items-center">
+          <div className="font-display text-[clamp(18px,2vw,30px)] font-bold tracking-[0.32em] text-[#dff6ff] glow-text">J.A.R.V.I.S.</div>
+        </div>
       </div>
       <div className="flex w-full flex-col items-center gap-1.5 px-3 pb-3">
         <motion.div key={assistant} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className={`font-display text-[13px] tracking-[0.55em] uppercase glow-text ${assistant === 'error' ? 'text-crimson' : ''}`} style={assistant === 'error' ? undefined : { color: 'rgb(var(--mode-rgb))' }}>
-          {STATE_TEXT[assistant]}
+          {assistant === 'idle' ? (blocked ? 'Attention needed' : 'Systems online') : STATE_TEXT[assistant]}
         </motion.div>
         <div className="h-[2px] w-56">{(assistant === 'processing' || assistant === 'executing') && <div className="activity-bar" />}</div>
         <div className="max-w-[92%] text-center text-[12.5px] tracking-wide text-muted">{sub}</div>

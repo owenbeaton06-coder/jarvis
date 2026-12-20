@@ -35,7 +35,7 @@ Prices were looked up on 20 December 2026; check them before paying. AI replies 
 
 ## Publish on Render (free)
 
-1. **GitHub.** Render builds from a repository. It must be **private**. The address is already set on this project; nothing has been pushed from here.
+1. **GitHub.** Render builds from a repository. It must be **private**. An older version is already there; this brings it up to date.
    ```sh
    git push -u origin main
    ```

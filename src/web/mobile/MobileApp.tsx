@@ -8,6 +8,12 @@ import { BriefingPanel } from '@renderer/panels/BriefingPanel'
 import { ClockWeather } from '@renderer/panels/ClockWeather'
 import { Comms } from '@renderer/panels/Comms'
 import { IntelCentre } from '@renderer/panels/IntelCentre'
+import { HomeDeck } from '@renderer/home/HomeDeck'
+import { SystemStatus } from '@renderer/home/SystemStatus'
+import { CenterView } from '@renderer/home/CenterView'
+import { SystemNav } from '@renderer/systems/Systems'
+import { MemoryUniverse } from '@renderer/memory/MemoryUniverse'
+import { ChevronLeft } from 'lucide-react'
 import { Settings } from '@renderer/settings/Settings'
 import { Workspaces } from '@renderer/workspaces/Workspaces'
 import { Toasts } from '@renderer/components/Toasts'
@@ -78,6 +84,9 @@ function Home({ onChat, go }: { onChat: (focus?: boolean) => void; go: (t: Tab, 
         <button className="m-card m-row mt-3" onClick={() => go('more', 'alerts')}><Bell size={18} className="text-amber" /><span className="min-w-0 flex-1"><span className="block truncate text-[15px] text-ink">{alert.title}</span><span className="block truncate text-[12.5px] text-muted">{alert.body}</span></span><ChevronRight size={16} className="text-faint" /></button>
       )}
       <div className="mt-3"><ClockWeather weatherOnly /></div>
+      {/* The Mac app's panels: the ten systems (every feature opens from here) and System Status. */}
+      <div className="mt-3" data-testid="m-systems"><SystemNav /></div>
+      <div className="mt-3"><SystemStatus /></div>
       <div className="m-card mt-3">
         <button className="m-row" onClick={() => (useStore.setState({ deckTab: 'tasks' }), go('intelligence'))}><span className="flex-1 font-display text-[10.5px] tracking-[0.18em] text-accent uppercase">Next up</span><ChevronRight size={16} className="text-faint" /></button>
         {next.map((t) => <div key={t.id} className="flex items-center gap-3 border-t border-white/5 px-4 py-2.5 text-[15px] text-ink/90"><span className="min-w-0 flex-1 truncate">{t.title}</span>{relDue(t.dueAt) && <span className={`shrink-0 text-[12px] ${relDue(t.dueAt)!.overdue ? 'text-amber' : 'text-muted'}`}>{relDue(t.dueAt)!.label}</span>}</div>)}
@@ -98,6 +107,8 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
   const state = useStore((s) => s.assistant)
   const unread = useStore((s) => s.notifications.filter((n) => !n.readAt).length)
   const [tab, setTab] = useState<Tab>('home')
+  const centerView = useStore((s) => s.centerView)
+  const universe = useStore((s) => s.memoryUniverse)
   const [chat, setChat] = useState(false)
   const [page, setPage] = useState<MorePage>(null)
   const main = useRef<HTMLElement>(null)
@@ -141,7 +152,7 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
         <main className="m-main" ref={main}>
           {chat ? <div className="m-fill h-full" data-testid="m-chat"><Comms /></div>
             : tab === 'home' ? <Home onChat={openChat} go={go} />
-            : tab === 'intelligence' ? <div className="m-fill m-intel h-full"><IntelCentre title="" only={['tasks', 'projects', 'notes', 'intel']} /></div>
+            : tab === 'intelligence' ? <div className="m-fill m-deck h-full"><HomeDeck className="h-full" /></div>
             : tab === 'voice' ? <Voice onChat={() => openChat()} />
             : tab === 'memory' ? <div className="m-fill m-intel h-full"><IntelCentre title="" only={['memory', 'activity']} /></div>
             : <More page={page} setPage={setPage} push={push} />}
@@ -154,6 +165,23 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
           ))}
         </nav>
       </div>
+      {/* Every Mac app view, full screen. */}
+      {centerView && (
+        <div className="fixed inset-0 z-30 flex flex-col bg-[#03070b]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }} data-testid="m-view">
+          <div className="flex h-12 shrink-0 items-center px-1">
+            <button className="flex h-11 items-center gap-1 px-2 text-[15px] text-accent" onClick={() => useStore.setState({ centerView: null })}><ChevronLeft size={22} /> Back</button>
+          </div>
+          <div className="m-view min-h-0 flex-1 overflow-auto"><CenterView view={centerView} wide /></div>
+        </div>
+      )}
+      {universe && (
+        <div className="fixed inset-0 z-30 flex flex-col bg-[#03070b]" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+          <div className="flex h-12 shrink-0 items-center px-1">
+            <button className="flex h-11 items-center gap-1 px-2 text-[15px] text-accent" onClick={() => useStore.setState({ memoryUniverse: false })}><ChevronLeft size={22} /> Back</button>
+          </div>
+          <div className="relative min-h-0 flex-1"><MemoryUniverse /></div>
+        </div>
+      )}
       <BriefingPanel />
       <Workspaces />
       <Settings />

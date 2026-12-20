@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react'
 import type { BranchDetail, BranchState } from '@shared/branches'
-import { SYSTEM, SYSTEM_IDS, type ModuleTarget, type SystemId, type SystemModule, type SystemSummary } from '@shared/systems'
+import { SYSTEM, SYSTEM_IDS, type ModuleTarget, type SystemId, type SystemModule, type SystemSummary , summarizeSystems } from '@shared/systems'
 import { Panel } from '../components/Panel'
 import { call, errText } from '../lib/rpc'
 import { openSettings, toast, useStore, type DeckTab, type SettingsSection, type WorkspaceId } from '../state/store'
@@ -19,7 +19,8 @@ export function useSystems(): SystemSummary[] | null {
   useEffect(() => {
     let alive = true
     let pending: ReturnType<typeof setTimeout> | null = null
-    const load = () => void call('systems.list').then((l) => alive && setList(l), () => undefined)
+    // Not reported yet (e.g. the website before the Mac has sent its status): still list every system and module.
+    const load = () => void call('systems.list').then((l) => alive && setList(l), () => alive && setList((cur) => cur ?? summarizeSystems([])))
     const soon = () => {
       if (pending) return
       pending = setTimeout(() => ((pending = null), load()), 400)

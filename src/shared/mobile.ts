@@ -52,3 +52,20 @@ export const macRequestSchema = z.object({ type: z.literal('mac-request'), id: z
 export type MacRequest = z.infer<typeof macRequestSchema>
 export const macResultSchema = z.object({ type: z.literal('mac-result'), id: z.string().uuid(), ok: z.boolean(), text: z.string().max(60_000) })
 export const macAccessSchema = z.object({ type: z.literal('mac-access'), access: z.enum(MAC_ACCESS) })
+
+// ---------------- the Mac's home-screen panels, kept online ----------------
+/** Read-only views a signed-in Mac uploads (when they change) so the website and phone show the same panels. */
+export const MIRRORED: [string, unknown[]][] = [
+  ['systems.list', []],
+  ['finance.overview', []],
+  ['finance.portfolio', []],
+  ['finance.accounts', []],
+  ['jobs.list', []],
+  ['jobs.status', []],
+  ['performance.overview', []],
+  ['performance.recommendations', ['open']],
+  ['chess.summary', []],
+  ['system.snapshot', []]
+]
+export const mirrorKey = (method: string, args: unknown[]): string => `${method}:${JSON.stringify(args)}`
+export const MIRRORED_KEYS = new Set(MIRRORED.map(([m, a]) => mirrorKey(m, a)))

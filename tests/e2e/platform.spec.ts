@@ -107,7 +107,7 @@ test('signs up on the website and lands in the JARVIS interface', async () => {
 })
 
 test('creates a project and a task on the website', async () => {
-  await web.getByRole('button', { name: /^Projects/ }).click()
+  await web.getByRole('tab', { name: 'Projects' }).click()
   await web.getByPlaceholder('New project…').fill('Website relaunch')
   await web.getByPlaceholder('New project…').press('Enter')
   await web.getByPlaceholder('Add a task to this project…').fill('Write the launch post')
@@ -157,7 +157,8 @@ test('the Mac app signs in to the same account and receives everything', async (
 })
 
 test('changes on the Mac appear on the website live', async () => {
-  await web.getByRole('button', { name: /^Notes/ }).click()
+  await web.getByRole('button', { name: 'More sections' }).click()
+  await web.getByRole('menuitem', { name: /^Notes/ }).click()
   await expect(web.getByText('Written on the Mac', { exact: true })).toBeVisible({ timeout: 15000 })
   await macCall('notes.add', { title: 'Live from the Mac', body: 'hello browser' })
   await expect(web.getByText('Live from the Mac')).toBeVisible({ timeout: 15000 })
@@ -165,6 +166,23 @@ test('changes on the Mac appear on the website live', async () => {
   await macCall('settings.update', { userName: 'Owen B', hotkey: 'Alt+K' })
   await expect.poll(async () => ((await webCall('settings.get')) as { userName: string }).userName, { timeout: 15000 }).toBe('Owen B')
   expect(((await webCall('settings.get')) as { hotkey: string }).hotkey).toBe('Alt+Space') // device setting stays on the Mac
+})
+
+test('the website shows the Mac app’s own panels, sent by the Mac', async () => {
+  // The Mac publishes its panels shortly after signing in; the website then shows the same ones.
+  await expect.poll(async () => ((await webCall('systems.list').catch(() => [])) as unknown[]).length, { timeout: 40000 }).toBe(10)
+  expect(await webCall('finance.overview')).toBeTruthy()
+  expect(((await webCall('system.snapshot')) as { cpuLoad: number }).cpuLoad).toBeGreaterThanOrEqual(0)
+  expect(await webCall('mirror.at')).toMatch(/^20\d\d-/)
+  // Read-only: changes still have to be made in the Mac app.
+  await expect(webCall('finance.createAccount', { name: 'x', kind: 'cash', currency: 'CAD' })).rejects.toThrow(/Mac app/)
+  await web.reload()
+  // No AI key in this test account, so Settings opens on load: close it.
+  await expect(web.getByText('System config')).toBeVisible({ timeout: 20000 })
+  await web.keyboard.press('Escape')
+  await expect(web.getByText('Systems', { exact: true }).first()).toBeVisible({ timeout: 20000 })
+  await expect(web.getByText(/Mac · /)).toBeVisible({ timeout: 20000 })
+  await web.screenshot({ path: 'test-results/web-like-mac.png' })
 })
 
 test('a key entered on the Mac is shared with the account but never shown to the browser', async () => {
@@ -187,7 +205,7 @@ test('works at phone size without horizontal scrolling', async () => {
   await web.setViewportSize({ width: 390, height: 844 })
   await expect(web.getByRole('navigation', { name: 'Sections' })).toBeVisible()
   for (const tab of ['Home', 'Intelligence', 'Memory', 'More']) {
-    await web.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: tab }).click()
+    await web.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: tab, exact: true }).click({ timeout: 8000 })
     expect(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   }
   await web.screenshot({ path: 'test-results/web-mobile.png' })

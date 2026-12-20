@@ -12,9 +12,13 @@ import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
 import { openSettings, openWorkspace, useStore } from './state/store'
 import { useWebBoot } from './lib/webBoot'
+import { call } from './lib/rpc'
 import { providerChip } from './lib/status'
 import { WebCore } from './panels/WebCore'
-import { MacPanel } from './panels/MacPanel'
+import { HomeDeck } from './home/HomeDeck'
+import { SystemStatus } from './home/SystemStatus'
+import { SystemNav } from './systems/Systems'
+import { load, toast } from './state/store'
 
 export function WebApp() {
   const ready = useStore((s) => s.ready)
@@ -22,6 +26,22 @@ export function WebApp() {
   const [mode, setMode] = useState<'standby' | 'voice'>(() => (localStorage.getItem('jarvis.web.mode') === 'voice' ? 'voice' : 'standby'))
   useEffect(() => localStorage.setItem('jarvis.web.mode', mode), [mode])
   useWebBoot()
+  // The Mac's panels: its last copy, refreshed when it publishes; System Status shows when that was.
+  const [from, setFrom] = useState<string | null>(null)
+  useEffect(() => {
+    const get = () => (void call('mirror.at').then(setFrom, () => undefined), void load.system())
+    get()
+    const t = setInterval(get, 60_000)
+    const off = window.jarvis.on((e) => e.type === 'data-changed' && e.entity === 'finance' && get())
+    return () => (clearInterval(t), off())
+  }, [])
+  // Workspaces that only exist in the Mac app.
+  const centerView = useStore((s) => s.centerView)
+  useEffect(() => {
+    if (!centerView) return
+    toast('That opens in the JARVIS Mac app.', 'info')
+    useStore.setState({ centerView: null })
+  }, [centerView])
 
   return (
     <div className="backdrop flex h-[100dvh] flex-col">
@@ -30,15 +50,15 @@ export function WebApp() {
         {mode === 'standby' && (
           <aside className="hidden min-h-0 flex-col gap-3 xl:flex">
             <ClockWeather />
-            <TodayCard />
+            <SystemNav className="min-h-0 flex-1" />
           </aside>
         )}
         <section className={`flex min-h-0 flex-col gap-3 ${mode === 'voice' ? 'xl:col-span-2' : ''}`}>
           <WebCore voiceMode={mode === 'voice'} />
-          {mode === 'standby' && <IntelCentre className="block h-[min(470px,45vh)] min-h-0 shrink-0" />}
+          {mode === 'standby' && <HomeDeck className="h-[min(470px,45vh)] shrink-0" />}
         </section>
         <aside className="flex min-h-0 flex-col gap-3">
-          {mode === 'standby' && <MacPanel className="shrink-0" />}
+          {mode === 'standby' && <SystemStatus className="shrink-0" from={from} />}
           <div className="min-h-0 flex-1">
             <Comms />
           </div>

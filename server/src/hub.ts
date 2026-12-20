@@ -130,6 +130,20 @@ export class Hub {
     })
   }
 
+  // ---------------- the Mac's panels ----------------
+
+  async setMirror(userId: string, items: { key: string; data: unknown }[]): Promise<void> {
+    for (const i of items) await this.sql.query('INSERT INTO jarvis.mirror (user_id, key, data, at) VALUES ($1, $2, $3, now()) ON CONFLICT (user_id, key) DO UPDATE SET data = excluded.data, at = now()', [userId, i.key, JSON.stringify(i.data ?? null)])
+  }
+  async mirror(userId: string, key: string): Promise<{ data: unknown; at: string } | null> {
+    const [r] = await this.sql.query<{ data: unknown; at: Date }>('SELECT data, at FROM jarvis.mirror WHERE user_id = $1 AND key = $2', [userId, key])
+    return r ? { data: r.data, at: new Date(r.at).toISOString() } : null
+  }
+  async mirrorAt(userId: string): Promise<string | null> {
+    const [r] = await this.sql.query<{ at: Date | null }>('SELECT max(at) AS at FROM jarvis.mirror WHERE user_id = $1', [userId])
+    return r?.at ? new Date(r.at).toISOString() : null
+  }
+
   // ---------------- keys ----------------
 
   async secretStatus(userId: string): Promise<{ name: SharedSecret; configured: boolean; hint: string | null; updatedAt: string | null }[]> {
@@ -207,7 +221,7 @@ export class Hub {
   /** Erase everything the hub holds for a user (account deletion). */
   async deleteUser(userId: string): Promise<void> {
     await this.sql.tx(async (q) => {
-      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors', 'usage', 'subscriptions', 'push_subscriptions']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
+      for (const t of ['records', 'secrets', 'devices', 'conflicts', 'cursors', 'usage', 'subscriptions', 'push_subscriptions', 'mirror']) await q(`DELETE FROM jarvis.${t} WHERE user_id = $1`, [userId])
     })
   }
 

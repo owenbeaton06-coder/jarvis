@@ -94,6 +94,13 @@ CREATE TABLE IF NOT EXISTS jarvis.push_subscriptions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_user ON jarvis.push_subscriptions (user_id);
+CREATE TABLE IF NOT EXISTS jarvis.mirror (
+  user_id uuid NOT NULL,
+  key text NOT NULL,
+  data jsonb,
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key)
+);
 CREATE TABLE IF NOT EXISTS jarvis.errors (
   fingerprint text PRIMARY KEY,
   source text NOT NULL,
@@ -124,7 +131,7 @@ export async function migrate(sql: Sql): Promise<void> {
 
 /** Defence in depth for Supabase: no API role can touch the jarvis schema. Harmless elsewhere. */
 async function lockDown(sql: Sql): Promise<void> {
-  for (const t of ['cursors', 'records', 'devices', 'secrets', 'conflicts', 'migrations', 'subscriptions', 'usage', 'billing_events', 'server_state', 'push_subscriptions', 'errors']) await sql.query(`ALTER TABLE jarvis.${t} ENABLE ROW LEVEL SECURITY`)
+  for (const t of ['cursors', 'records', 'devices', 'secrets', 'conflicts', 'migrations', 'subscriptions', 'usage', 'billing_events', 'server_state', 'push_subscriptions', 'errors', 'mirror']) await sql.query(`ALTER TABLE jarvis.${t} ENABLE ROW LEVEL SECURITY`)
   const roles = (await sql.query<{ rolname: string }>("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")).map((r) => r.rolname)
   for (const r of roles) {
     await sql.query(`REVOKE ALL ON SCHEMA jarvis FROM ${r}`)

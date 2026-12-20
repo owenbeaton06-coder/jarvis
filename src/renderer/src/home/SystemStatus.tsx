@@ -34,7 +34,8 @@ function Row({ icon, color, label, value, unit, bar, spark, max }: { icon: React
   )
 }
 
-export function SystemStatus({ className = '' }: { className?: string }) {
+/** `from`: on the website, when the Mac last sent these readings (they are the Mac's, not this device's). */
+export function SystemStatus({ className = '', from }: { className?: string; from?: string | null }) {
   const s = useStore((st) => st.system)
   const hist = useStore((st) => st.history)
   const paused = useStore((st) => st.settings?.monitor.paused)
@@ -50,9 +51,9 @@ export function SystemStatus({ className = '' }: { className?: string }) {
           <span className="h-1.5 w-1.5 rotate-45 bg-accent shadow-[0_0_8px_var(--accent)]" />
           <span className="hud-label">System status</span>
         </span>
-        <span className={`flex items-center gap-1.5 font-display text-[10px] tracking-[0.18em] uppercase ${paused ? 'text-amber' : 'text-[#3ddc84]'}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${paused ? 'bg-amber' : 'animate-pulse bg-[#3ddc84]'}`} />
-          {paused ? 'Paused' : 'Live'}
+        <span className={`flex items-center gap-1.5 font-display text-[10px] tracking-[0.18em] uppercase ${paused || from !== undefined ? 'text-amber' : 'text-[#3ddc84]'}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${paused || from !== undefined ? 'bg-amber' : 'animate-pulse bg-[#3ddc84]'}`} />
+          {from !== undefined ? (from ? `Mac · ${new Date(from).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Mac offline') : paused ? 'Paused' : 'Live'}
         </span>
       </button>
       <button className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3 text-left scroll-thin" onClick={openSystem}>

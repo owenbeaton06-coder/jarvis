@@ -23,7 +23,7 @@ import type { SecretBox } from './crypto'
 import type { Hub } from './hub'
 import type { Commerce } from './commerce'
 import { DEFAULT_PLANS, type Entitlements } from './plans'
-import { REMOTE_TOOLS } from '../../src/shared/mobile'
+import { MIRRORED_KEYS, REMOTE_TOOLS, mirrorKey } from '../../src/shared/mobile'
 import { defineTool, type Tool } from '../../src/main/tools/registry'
 import type { MacLinks } from './mac'
 import type { PushService } from './push'
@@ -254,7 +254,15 @@ export class Workspace {
   async call(method: string, args: unknown[]): Promise<unknown> {
     this.lastUsed = Date.now()
     const h = (this.handlers as Record<string, ((...a: unknown[]) => unknown) | undefined>)[method]
-    if (!h) throw new MacOnlyError(macOnlyLabel(method))
+    if (!h) {
+      // The Mac's panels: its last published copy (read-only).
+      if (MIRRORED_KEYS.has(mirrorKey(method, args))) {
+        const m = await this.d.hub.mirror(this.userId, mirrorKey(method, args))
+        if (m) return m.data
+        throw new Error('This comes from the JARVIS Mac app: open it on your Mac once and it will show here.')
+      }
+      throw new MacOnlyError(macOnlyLabel(method))
+    }
     const out = await h(...args)
     this.scheduleSync()
     return out
@@ -338,6 +346,7 @@ export class Workspace {
         const text = String(((await res.json()) as { text?: string }).text ?? '').trim()
         return { text }
       },
+      'mirror.at': () => this.d.hub.mirrorAt(this.userId),
       'mac.status': () => this.d.mac?.status(this.userId) ?? { online: false, name: null, access: 'off' },
       // Only looking, from the interface; actions always go through a tool with an approval.
       'mac.view': async (tool) => {

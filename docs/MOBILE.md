@@ -6,6 +6,8 @@ Status, 20 December 2026: built and tested on this Mac in Chromium at iPhone siz
 
 ## Put it online
 
+The free way, and what it costs, is in [DEPLOY.md](DEPLOY.md). What follows is Fly.io, which never sleeps.
+
 You need two accounts. Create them yourself; JARVIS never needs those passwords.
 
 1. **Supabase** (sign-in and database). Follow step 1 of [server/README.md](../server/README.md). Turn on *Confirm email*.

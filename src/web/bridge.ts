@@ -3,6 +3,9 @@
 import { RPC_METHODS, type JarvisBridge } from '@shared/api'
 import type { MainEvent } from '@shared/types'
 import type { WebAccount } from './account'
+import type { Location, Settings } from '@shared/types'
+import { placeKey, savedPlaces } from '@shared/weather'
+import { fetchWeather, geocode } from '@shared/openMeteo'
 
 const allowed = new Set<string>(RPC_METHODS)
 
@@ -70,7 +73,25 @@ export function webBridge(account: WebAccount): JarvisBridge {
   })
   addEventListener('online', back)
 
+  // Weather comes straight from Open-Meteo to this browser: shared hosting addresses are rate-limited by it.
+  const settings = async () => (await account.api<{ result: Settings }>('POST', '/api/rpc', { method: 'settings.get', args: [] })).result
+  const weatherFor = async (l: Location) => fetchWeather(l)
   const local: Record<string, (...a: never[]) => unknown> = {
+    'weather.places': async () =>
+      Promise.all(
+        savedPlaces(await settings()).map((l) =>
+          weatherFor(l).then(
+            (weather) => ({ key: placeKey(l), weather, error: null }),
+            (e: unknown) => ({ key: placeKey(l), weather: null, error: e instanceof Error ? e.message : String(e) })
+          )
+        )
+      ),
+    'weather.current': async () => {
+      const l = (await settings()).location
+      return l ? weatherFor(l) : null
+    },
+    'weather.geocode': (q: string) => geocode(q),
+    'weather.suggest': (q: string) => (String(q).trim().length < 2 ? [] : geocode(String(q).trim())),
     'account.status': () => account.status(),
     'account.signIn': (e: string, p: string) => account.signIn(e, p),
     'account.signUp': (e: string, p: string, n: string) => account.signUp(e, p, n),

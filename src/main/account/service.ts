@@ -24,10 +24,10 @@ interface ServerConfig {
 }
 
 /**
- * Where JARVIS accounts live. Set JARVIS_SERVER_URL when building a release for the hosted server;
- * until one is deployed, it is the account server running on this Mac (npm run local).
+ * Where JARVIS accounts live: the hosted JARVIS server (docs/DEPLOY.md). JARVIS_SERVER_URL overrides it
+ * (tests, or the local stack: npm run local).
  */
-export const DEFAULT_SERVER = process.env.JARVIS_SERVER_URL || 'http://localhost:8787'
+export const DEFAULT_SERVER = process.env.JARVIS_SERVER_URL || 'https://jarvis-22pu.onrender.com'
 
 export class AccountError extends Error {}
 

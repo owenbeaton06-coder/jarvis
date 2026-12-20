@@ -9,6 +9,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { OBJECTS, type Obj, type Scale } from './data'
 
 export type Mode = 'educational' | 'proportional' | 'cinematic'
+/** A city on the Earth globe. */
+export interface Pin { key: string; text: string; lat: number; lon: number }
 export interface Options { orbits: boolean; labels: boolean; motion: boolean; quality: 'high' | 'low' }
 const TEX = import.meta.glob('../assets/cosmos/*.{jpg,png}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const url = (name: string) => Object.entries(TEX).find(([k]) => k.endsWith(`/${name}.jpg`) || k.endsWith(`/${name}.png`))![1]
@@ -100,7 +102,7 @@ const atmosphere = (r: number, color: string) =>
     })
   )
 
-export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (id: string) => void) {
+export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (id: string) => void, onPin: (key: string) => void) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color('#01030a')
   const camera = new THREE.PerspectiveCamera(48, 1, 0.001, 6000)
@@ -116,11 +118,17 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
   composer.addPass(bloom)
   composer.addPass(new OutputPass())
   scene.add(new THREE.AmbientLight('#8fa8ff', 0.09))
+  // Lights the facing side of the globe while city pins are shown, so night-side cities stay readable.
+  const fill = new THREE.DirectionalLight('#dfe9ff', 1.1)
+  fill.visible = false
+  scene.add(fill, fill.target)
 
   let scale: Scale = 'solar', mode: Mode = 'educational', selected: string | null = null
   let opts: Options = { orbits: true, labels: true, motion: true, quality: 'high' }
   let group = new THREE.Group()
   const bodies = new Map<string, { obj: Obj; node: THREE.Object3D; radius: number; spin?: THREE.Object3D; el: HTMLButtonElement }>()
+  let pins: Pin[] = [], pin: string | null = null
+  let dots: { key: string; mesh: THREE.Mesh; el: HTMLButtonElement }[] = []
   const movers: ((days: number) => void)[] = []
   // Days since J2000, so planets start near today's real positions (circular-orbit approximation).
   let days = (Date.now() - Date.UTC(2000, 0, 1, 12)) / 86_400_000
@@ -285,8 +293,41 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
     marker(cmb, 1.6)
   }
 
-  let flight: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; t: number } | null = null
+  // `turn` rotates the camera around the body instead of cutting through it.
+  let flight: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; t: number; turn?: { off: THREE.Vector3; q: THREE.Quaternion } } | null = null
   let follow: THREE.Vector3 | null = null
+  /** City pins sit on the globe's surface, so they turn with it. */
+  function drawPins() {
+    for (const d of dots) {
+      d.mesh.removeFromParent()
+      d.mesh.geometry.dispose()
+      ;(d.mesh.material as THREE.Material).dispose()
+      d.el.remove()
+    }
+    const earth = bodies.get('earth')
+    dots = !earth?.spin ? [] : pins.map((p) => {
+      const on = p.key === pin
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(earth.radius * (on ? 0.028 : 0.018), 16, 16), new THREE.MeshBasicMaterial({ color: on ? '#ffcf5f' : '#7fd4ff' }))
+      const phi = ((90 - p.lat) * Math.PI) / 180, theta = ((p.lon + 180) * Math.PI) / 180, r = earth.radius * 1.01
+      mesh.position.set(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta))
+      earth.spin!.add(mesh)
+      const el = document.createElement('button')
+      el.textContent = p.text
+      el.className = `cosmos-label cosmos-pin${on ? ' on' : ''}`
+      el.onclick = () => onPin(p.key)
+      labels.appendChild(el)
+      return { key: p.key, mesh, el }
+    })
+  }
+  /** Bring the chosen city round to the front of the globe. */
+  function facePin() {
+    const b = bodies.get('earth'), d = dots.find((x) => x.key === pin)
+    if (selected !== 'earth' || !b || !d) return
+    const dir = d.mesh.getWorldPosition(new THREE.Vector3()).sub(b.node.position).normalize()
+    const off = camera.position.clone().sub(b.node.position)
+    follow = null
+    flight = { from: camera.position.clone(), tFrom: controls.target.clone(), to: dir.clone().multiplyScalar(b.radius * 3.6), t: 0, turn: { off, q: new THREE.Quaternion().setFromUnitVectors(off.clone().normalize(), dir) } }
+  }
   function home() {
     const [p, t] = scale === 'solar' ? [new THREE.Vector3(0, mode === 'proportional' ? 190 : 34, mode === 'proportional' ? 330 : 56), new THREE.Vector3()] : scale === 'galaxy' ? [new THREE.Vector3(10, 62, 80), new THREE.Vector3(8, 0, 0)] : [new THREE.Vector3(20, 45, 115), new THREE.Vector3()]
     camera.position.copy(p)
@@ -310,6 +351,8 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
     if (scale === 'solar') solar()
     else if (scale === 'galaxy') galaxy()
     else universe()
+    dots = []
+    drawPins()
     resize()
   }
   function focus(id: string | null) {
@@ -350,7 +393,11 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
         flight.t = Math.min(1, flight.t + dt / 1.6)
         const k = flight.t < 0.5 ? 4 * flight.t ** 3 : 1 - (-2 * flight.t + 2) ** 3 / 2
         controls.target.lerpVectors(flight.tFrom, at, k)
-        camera.position.lerpVectors(flight.from, at.clone().add(flight.to), k)
+        if (flight.turn) {
+          const { off, q } = flight.turn
+          const len = off.length() + (flight.to.length() - off.length()) * k
+          camera.position.copy(off).normalize().applyQuaternion(new THREE.Quaternion().slerp(q, k)).multiplyScalar(len).add(at)
+        } else camera.position.lerpVectors(flight.from, at.clone().add(flight.to), k)
         if (flight.t === 1) flight = null
       } else if (follow) {
         camera.position.add(v.copy(at).sub(follow))
@@ -361,8 +408,30 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
     controls.autoRotate = mode === 'cinematic' && opts.motion
     controls.autoRotateSpeed = 0.25
     controls.update()
+    fill.visible = dots.length > 0
+    fill.position.copy(camera.position)
+    fill.target.position.copy(controls.target)
     const w = host.clientWidth, h = host.clientHeight
     const shown: [number, number][] = []
+    // Cities first: each facing one is always labelled, nudged down where names would collide.
+    const centre = bodies.get('earth')?.node.position
+    for (const d of dots) {
+      d.mesh.getWorldPosition(v)
+      const facing = !!centre && v.clone().sub(centre).dot(camera.position.clone().sub(v)) > 0
+      v.project(camera)
+      const x = ((v.x + 1) / 2) * w
+      let y = ((1 - v.y) / 2) * h
+      const visible = opts.labels && facing && v.z < 1 && x > 0 && x < w && y > 0 && y < h
+      if (visible) {
+        for (let hit = true; hit; ) {
+          hit = shown.some(([px, py]) => Math.abs(px - x) < 140 && Math.abs(py - y) < 18)
+          if (hit) y += 18
+        }
+        shown.push([x, y])
+      }
+      d.el.style.display = visible ? '' : 'none'
+      d.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, 8px)`
+    }
     const order = [...bodies.entries()].sort((a, z) => (a[0] === selected ? -1 : z[0] === selected ? 1 : (z[1].obj.r ?? 0) - (a[1].obj.r ?? 0)))
     for (const [, body] of order) {
       v.copy(body.node.position).project(camera)
@@ -395,15 +464,21 @@ export function createScene(host: HTMLElement, labels: HTMLElement, onSelect: (i
   home()
   raf = requestAnimationFrame(tick)
   return {
-    set(next: { scale: Scale; mode: Mode; options: Options; selected: string | null }) {
+    set(next: { scale: Scale; mode: Mode; options: Options; selected: string | null; pins: Pin[]; pin: string | null }) {
       const rebuild = next.scale !== scale || next.mode !== mode || next.options.orbits !== opts.orbits || next.options.quality !== opts.quality
       const moved = next.scale !== scale || next.mode !== mode
+      const repin = JSON.stringify(next.pins) !== JSON.stringify(pins) || next.pin !== pin
+      const turn = next.pins.length > 0 && (next.pin !== pin || !pins.length || next.selected !== selected || moved)
+      pins = next.pins
+      pin = next.pin
       scale = next.scale
       mode = next.mode
       opts = next.options
       if (rebuild) build()
+      else if (repin) drawPins()
       if (moved) (home(), (selected = null))
       if (next.selected !== selected) focus(next.selected)
+      if (turn) facePin()
     },
     dispose() {
       cancelAnimationFrame(raf)

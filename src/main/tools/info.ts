@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { defineTool, type Tool, type ToolContext } from './registry'
 import { Tavily } from '../integrations/tavily'
 import { fetchWeather } from '../integrations/weather'
+import { placeKey, savedPlaces } from '@shared/weather'
 import { fetchHeadlines } from '../integrations/news'
 import { systemSnapshot } from '../integrations/system'
 import type { CalendarEvent, Reminder } from '@shared/types'
@@ -109,10 +110,21 @@ async function mapLimit<T, R>(items: T[], limit: number, f: (t: T) => Promise<R>
 const isoInput = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be an ISO-8601 date-time')
 
 async function weatherText(ctx: ToolContext): Promise<string> {
-  const loc = ctx.settings().location
-  if (!loc) return 'Weather unavailable: no location is set (Settings > General).'
-  const w = await fetchWeather(loc)
-  return `${w.location}: ${Math.round(w.temperature)}°C (feels ${Math.round(w.apparent)}°C), ${w.description}, humidity ${w.humidity}%, wind ${Math.round(w.windSpeed)} km/h. Today high ${Math.round(w.high)}°C / low ${Math.round(w.low)}°C, ${w.precipProbability}% chance of precipitation.`
+  const s = ctx.settings()
+  const places = savedPlaces(s)
+  if (!places.length) return 'Weather unavailable: no city is saved (Settings > System).'
+  const lines = await Promise.all(
+    places.map(async (loc) => {
+      const tag = s.location && placeKey(loc) === placeKey(s.location) ? ' (home)' : ''
+      try {
+        const w = await fetchWeather(loc)
+        return `${w.location}${tag}: ${Math.round(w.temperature)}°C (feels ${Math.round(w.apparent)}°C), ${w.description}, humidity ${w.humidity}%, wind ${Math.round(w.windSpeed)} km/h. Today high ${Math.round(w.high)}°C / low ${Math.round(w.low)}°C, ${w.precipProbability}% chance of precipitation.`
+      } catch (e) {
+        return `${loc.name}${tag}: unavailable (${e instanceof Error ? e.message : String(e)}).`
+      }
+    })
+  )
+  return lines.join('\n')
 }
 
 export const infoTools: Tool[] = [
@@ -195,7 +207,7 @@ export const infoTools: Tool[] = [
   }),
   defineTool({
     name: 'weather_get',
-    description: "Current conditions and today's forecast for the user's location (Open-Meteo).",
+    description: "Current conditions and today's forecast for every city the user has saved, home marked (Open-Meteo). Unless they ask about another city, answer for home.",
     schema: z.object({}),
     risk: 'safe',
     describe: () => ({ title: 'Weather', detail: '' }),

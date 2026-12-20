@@ -1,3 +1,4 @@
+import type { PlaceWeather } from '@shared/weather'
 import { create } from 'zustand'
 import type {
   ActivityEntry,
@@ -89,7 +90,9 @@ interface State {
   intelProgress: { reportId: number; text: string } | null
   system: SystemSnapshot | null
   history: MetricPoint[]
-  weather: Weather | null
+  weather: PlaceWeather[]
+  /** The city being viewed (its key); home when null. */
+  weatherPlace: string | null
   weatherError: string | null
   news: NewsItem[]
   newsError: string | null
@@ -222,7 +225,8 @@ export const useStore = create<State>(() => ({
   intelProgress: null,
   system: null,
   history: [],
-  weather: null,
+  weather: [],
+  weatherPlace: localStorage.getItem('weather.place'),
   weatherError: null,
   news: [],
   newsError: null,
@@ -375,7 +379,7 @@ export const load = {
   },
   async weather() {
     try {
-      set({ weather: await call('weather.current'), weatherError: null })
+      set({ weather: await call('weather.places'), weatherError: null })
     } catch (e) {
       set({ weatherError: errText(e) })
     }

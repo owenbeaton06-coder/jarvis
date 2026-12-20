@@ -1,4 +1,6 @@
 // JARVIS server entry point. Configuration comes from the environment only; secrets are never logged.
+import { setDefaultResultOrder } from 'node:dns'
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setFeedFetcher } from '../../src/main/integrations/news'
@@ -21,6 +23,10 @@ import { PushService } from './push'
 import { pushCategory } from '../../src/shared/mobile'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
+// Small hosting plans are slow to connect: Node's 250 ms per address made every outgoing request
+// (AI providers, weather) fail as "unreachable". IPv4 first, and time enough to connect.
+setDefaultAutoSelectFamilyAttemptTimeout(3000)
+setDefaultResultOrder('ipv4first')
 
 function need(name: string): string {
   const v = process.env[name]?.trim()

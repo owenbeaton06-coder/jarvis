@@ -34,7 +34,7 @@ export function WebApp() {
           </aside>
         )}
         <section className={`flex min-h-0 flex-col gap-3 ${mode === 'voice' ? 'xl:col-span-2' : ''}`}>
-          <WebCore />
+          <WebCore voiceMode={mode === 'voice'} />
           {mode === 'standby' && <IntelCentre className="block h-[min(470px,45vh)] min-h-0 shrink-0" />}
         </section>
         <aside className="flex min-h-0 flex-col gap-3">

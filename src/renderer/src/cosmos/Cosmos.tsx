@@ -4,10 +4,13 @@ import { send, useStore } from '../state/store'
 import { BASIS, OBJECTS, SOURCES, TIMELINE, UNCERTAINTY, type Obj, type Scale } from './data'
 import { CASES, TOPICS, type Tag } from './library'
 import { createScene, type Mode, type Options } from './scene'
+import { shortName } from '@shared/weather'
+import { usePlaces, viewPlace } from '../panels/places'
+import { EarthWeather } from './EarthWeather'
 import './cosmos.css'
 
-type View = 'universe' | 'galaxy' | 'solar' | 'explore' | 'learning' | 'investigations' | 'missions' | 'map' | 'timeline'
-const NAV: [View, string][] = [['universe', 'Universe'], ['galaxy', 'Milky Way'], ['solar', 'Solar System'], ['explore', 'Explore'], ['learning', 'Learning'], ['investigations', 'Investigations'], ['missions', 'Missions'], ['map', 'Knowledge Map'], ['timeline', 'Timeline']]
+type View = 'universe' | 'galaxy' | 'solar' | 'explore' | 'learning' | 'investigations' | 'missions' | 'map' | 'timeline' | 'weather'
+const NAV: [View, string][] = [['universe', 'Universe'], ['galaxy', 'Milky Way'], ['solar', 'Solar System'], ['weather', 'Earth Weather'], ['explore', 'Explore'], ['learning', 'Learning'], ['investigations', 'Investigations'], ['missions', 'Missions'], ['map', 'Knowledge Map'], ['timeline', 'Timeline']]
 const byId = new Map(OBJECTS.map((o) => [o.id, o]))
 const TAG: Record<Tag, string> = { Verified: '#4ade9a', Supported: '#5fb8ff', Unconfirmed: '#ffcf5f', Speculation: '#b79cff', False: '#ff6b6b' }
 const stored = <T,>(k: string, d: T): T => {
@@ -270,7 +273,9 @@ export function Cosmos() {
   const [failed, setFailed] = useState(false)
   const chat = useStore((s) => s.cosmosChat)
   const o = selected ? byId.get(selected) : null
-  const show3d = view === 'solar' || view === 'galaxy' || view === 'universe'
+  const show3d = view === 'solar' || view === 'galaxy' || view === 'universe' || view === 'weather'
+  const { places, active } = usePlaces()
+  const pins = useMemo(() => (view === 'weather' ? places.map((p) => ({ key: p.key, text: `${shortName(p.place)}${p.weather ? ` ${Math.round(p.weather.temperature)}°` : ''}`, lat: p.place.latitude, lon: p.place.longitude })) : []), [view, JSON.stringify(places.map((p) => [p.key, p.weather?.temperature]))])
   // Typed chat messages also carry what is selected.
   useEffect(() => {
     useStore.setState({ cosmosContext: o ? `${o.name} (${o.cls})` : null })
@@ -285,10 +290,11 @@ export function Cosmos() {
     setQ('')
   }
   const selectRef = useRef(select)
-  selectRef.current = select
+  // Clicking the globe while reading the weather keeps the weather open.
+  selectRef.current = (id) => (view === 'weather' && id === 'earth' ? undefined : select(id))
   useEffect(() => {
     try {
-      scene.current = createScene(host.current!, labels.current!, (id) => selectRef.current(id))
+      scene.current = createScene(host.current!, labels.current!, (id) => selectRef.current(id), viewPlace)
     } catch {
       setFailed(true)
     }
@@ -299,9 +305,9 @@ export function Cosmos() {
     }
   }, [])
   useEffect(() => {
-    scene.current?.set({ scale, mode, options, selected })
+    scene.current?.set({ scale, mode, options, selected, pins, pin: active?.key ?? null })
     localStorage.setItem('cosmos.options', JSON.stringify(options))
-  }, [scale, mode, options, selected])
+  }, [scale, mode, options, selected, pins, active?.key])
   const found = useMemo(() => (q.trim() ? OBJECTS.filter((x) => `${x.name} ${x.cls}`.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : []), [q])
   const missions = useMemo(() => OBJECTS.flatMap((x) => (x.missions ?? []).map((m) => ({ o: x, m }))).sort((a, b) => a.m[1].localeCompare(b.m[1])), [])
   const toggle = (k: 'orbits' | 'labels' | 'motion') => setOptions({ ...options, [k]: !options[k] })
@@ -311,7 +317,7 @@ export function Cosmos() {
       <header className="z-30 flex flex-wrap items-center gap-1 border-b border-white/[0.07] px-3 py-2">
         <span className="mr-3 font-display text-[13px] tracking-[0.5em] text-white">COSMOS</span>
         {NAV.map(([id, name]) => (
-          <button key={id} data-testid={`cosmos-nav-${id}`} onClick={() => { setView(id); if (id === 'solar' || id === 'galaxy' || id === 'universe') { setScale(id); setSelected(null) } }} className={`rounded px-2 py-1 text-[11px] tracking-[0.08em] ${view === id ? 'bg-[#7fd4ff]/12 text-white' : 'text-muted hover:text-white'}`}>
+          <button key={id} data-testid={`cosmos-nav-${id}`} onClick={() => { setView(id); if (id === 'solar' || id === 'galaxy' || id === 'universe') { setScale(id); setSelected(null) } if (id === 'weather') { setScale('solar'); setMode('educational'); setSelected('earth') } }} className={`rounded px-2 py-1 text-[11px] tracking-[0.08em] ${view === id ? 'bg-[#7fd4ff]/12 text-white' : 'text-muted hover:text-white'}`}>
             {name}
           </button>
         ))}
@@ -342,15 +348,16 @@ export function Cosmos() {
                 <button key={k} className={`hud-btn !py-1 !text-[10.5px] ${options[k] ? '' : 'opacity-40'}`} onClick={() => toggle(k)}>{k}</button>
               ))}
               <button className="hud-btn !py-1 !text-[10.5px]" onClick={() => setOptions({ ...options, quality: options.quality === 'high' ? 'low' : 'high' })}>Quality: {options.quality}</button>
-              {selected && <button className="hud-btn !py-1 !text-[10.5px]" onClick={() => setSelected(null)}>Release view</button>}
+              {selected && view !== 'weather' && <button className="hud-btn !py-1 !text-[10.5px]" onClick={() => setSelected(null)}>Release view</button>}
             </div>
             <div className="pointer-events-none absolute top-2 left-3 z-10 max-w-[52%] text-[10.5px] text-[#8fb4d8]" data-testid="cosmos-notice">
-              {view === 'solar' ? (mode === 'proportional' ? 'Sizes and distances are to one scale, so planets are tiny: use the labels to travel. Orbits are simplified to circles; time is sped up.' : 'Not to scale: sizes and distances are compressed and time is sped up. Positions are approximate.') : view === 'galaxy' ? 'A model of the Milky Way. Star positions are statistical; marker positions are schematic.' : 'A statistical model of large-scale structure; not a map. Positions are schematic.'}
+              {view === 'weather' ? 'Live weather from Open-Meteo. Pins are at real positions; the light and clouds on this globe are not live.' : view === 'solar' ? (mode === 'proportional' ? 'Sizes and distances are to one scale, so planets are tiny: use the labels to travel. Orbits are simplified to circles; time is sped up.' : 'Not to scale: sizes and distances are compressed and time is sped up. Positions are approximate.') : view === 'galaxy' ? 'A model of the Milky Way. Star positions are statistical; marker positions are schematic.' : 'A statistical model of large-scale structure; not a map. Positions are schematic.'}
             </div>
             <div className="pointer-events-none absolute right-3 bottom-1 z-0 text-[9px] text-white/30">Textures: Solar System Scope, CC BY 4.0</div>
           </>
         )}
-        {show3d && o && <Profile o={o} key={o.id} onClose={() => setSelected(null)} onTopic={(t) => (setTopic(t), setView('learning'))} compare={() => undefined} />}
+        {view === 'weather' && <EarthWeather />}
+        {show3d && view !== 'weather' && o && <Profile o={o} key={o.id} onClose={() => setSelected(null)} onTopic={(t) => (setTopic(t), setView('learning'))} compare={() => undefined} />}
         {!show3d && (
           <div className="cosmos-sheet absolute inset-0 z-20 overflow-hidden">
             {view === 'learning' && <Learning topic={topic} setTopic={setTopic} />}

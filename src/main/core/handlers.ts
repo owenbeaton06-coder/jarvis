@@ -2,7 +2,8 @@
 // per-user workspaces behind the website. Platform-specific methods (voice, files, macOS
 // integrations, account sign-in) are added by each host.
 import type { Rpc, RpcMethod } from '@shared/api'
-import type { MainEvent, Settings } from '@shared/types'
+import type { Location, MainEvent, Settings, Weather } from '@shared/types'
+import { placeKey, savedPlaces } from '@shared/weather'
 import type { Repos } from '../db'
 import type { IntelService } from '../intel'
 import type { ProviderManager } from '../llm/manager'
@@ -32,7 +33,15 @@ type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
 export function coreHandlers(c: Core) {
   const r = c.repos
   const changed = (entity: Entity) => c.emit({ type: 'data-changed', entity })
-  let weatherCache: { at: number; key: string; data: Awaited<ReturnType<typeof fetchWeather>> } | null = null
+  const weatherCache = new Map<string, { at: number; data: Weather }>()
+  const weatherFor = async (loc: Location): Promise<Weather> => {
+    const key = placeKey(loc)
+    const hit = weatherCache.get(key)
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
+    const data = await fetchWeather(loc)
+    weatherCache.set(key, { at: Date.now(), data })
+    return data
+  }
   let newsCache: { at: number; data: Awaited<ReturnType<typeof fetchHeadlines>> } | null = null
   const h = {
     'settings.get': () => c.settings(),
@@ -205,13 +214,18 @@ export function coreHandlers(c: Core) {
 
     'weather.current': async () => {
       const loc = c.settings().location
-      if (!loc) return null
-      const key = `${loc.latitude},${loc.longitude}`
-      if (weatherCache && weatherCache.key === key && Date.now() - weatherCache.at < 10 * 60 * 1000) return weatherCache.data
-      const data = await fetchWeather(loc)
-      weatherCache = { at: Date.now(), key, data }
-      return data
+      return loc ? weatherFor(loc) : null
     },
+    // One city failing never hides the others.
+    'weather.places': () =>
+      Promise.all(
+        savedPlaces(c.settings()).map((l) =>
+          weatherFor(l).then(
+            (weather) => ({ key: placeKey(l), weather, error: null }),
+            (e: unknown) => ({ key: placeKey(l), weather: null, error: e instanceof Error ? e.message : String(e) })
+          )
+        )
+      ),
     'weather.geocode': (q) => geocode(q),
     'news.headlines': async () => {
       if (newsCache && Date.now() - newsCache.at < 15 * 60 * 1000) return newsCache.data

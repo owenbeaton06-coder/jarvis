@@ -2,9 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
 import type { PronunciationView, VoiceEngineView, VoiceProfileId } from '@shared/api'
-import type { GoogleStatus, Location, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
+import type { GoogleStatus, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
 import { call, errText } from '../lib/rpc'
+import { makeHome, PlaceSearch, removePlace, usePlaces } from '../panels/places'
 import { listMicrophones } from '../audio/capture'
 import { providerChip } from '../lib/status'
 import { DiagnosticsSection } from './Diagnostics'
@@ -684,8 +685,7 @@ const CATEGORY_LABEL: Record<string, string> = { memory: 'Memory', productivity:
 function System({ s }: { s: S }) {
   const tools = useStore((st) => st.tools)
   const integ = useStore((st) => st.integrations)
-  const [q, setQ] = useState('')
-  const [results, setResults] = useState<Location[]>([])
+  const { places } = usePlaces()
   const [feeds, setFeeds] = useState(s.newsFeeds.join('\n'))
   const [script, setScript] = useState({ name: '', command: '', cwd: '', description: '' })
   const setPerm = (name: string, mode: PermissionMode) => updateSettings({ permissions: { ...s.permissions, [name]: mode } })
@@ -696,13 +696,6 @@ function System({ s }: { s: S }) {
     }, {})
   )
   const RISK = { safe: 'text-ok border-ok/40', confirm: 'text-amber border-amber/40', 'always-confirm': 'text-crimson border-crimson/40' }
-  const search = async () => {
-    try {
-      setResults(await call('weather.geocode', q))
-    } catch (e) {
-      toast(errText(e), 'error')
-    }
-  }
   const n = s.notifications
   return (
     <>
@@ -718,32 +711,24 @@ function System({ s }: { s: S }) {
           <MacAccessCard which="reminders" />
         </div>
       </Row>
-      <Row label="Location" hint="For weather and local time (Open-Meteo, no key).">
-        <div className="text-[14px] text-ink">{s.location ? `${s.location.name} · ${s.location.timezone}` : 'Not set'}</div>
-        <div className="mt-2 flex gap-2">
-          <input className="hud-input w-72" placeholder="Search city…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
-          <button className="hud-btn" onClick={search}>
-            Search
-          </button>
+      <Row label="Locations" hint="Saved cities for weather (Open-Meteo, no key). Home also sets local time for your calendar and briefing.">
+        <div className="w-[28rem] max-w-full" data-testid="saved-places">
+          {places.map((p) => (
+            <div key={p.key} className="flex items-center gap-2 border-b border-white/[0.06] py-1.5 text-[13.5px]">
+              <span className="min-w-0 truncate text-ink">{p.place.name}</span>
+              <span className="ml-auto" />
+              {p.home ? (
+                <span className="text-[11.5px] text-accent">Home</span>
+              ) : (
+                <>
+                  <button className="hud-btn !py-0.5 !text-[11px]" onClick={() => void makeHome(p.place)}>Make home</button>
+                  <button className="text-faint hover:text-ink" aria-label={`Remove ${p.place.name}`} onClick={() => void removePlace(p.key)}><X size={13} /></button>
+                </>
+              )}
+            </div>
+          ))}
+          <div className="mt-2"><PlaceSearch /></div>
         </div>
-        {results.length > 0 && (
-          <div className="mt-2 w-[28rem] rounded-sm border border-[rgba(var(--accent-rgb),0.15)]">
-            {results.map((r) => (
-              <button
-                key={`${r.latitude},${r.longitude}`}
-                className="block w-full px-3 py-1.5 text-left text-[13.5px] hover:bg-accent-soft"
-                onClick={async () => {
-                  await updateSettings({ location: r })
-                  setResults([])
-                  setQ('')
-                  void load.weather()
-                }}
-              >
-                {r.name} <span className="text-faint">· {r.timezone}</span>
-              </button>
-            ))}
-          </div>
-        )}
       </Row>
       <Row label="News feeds" hint="RSS/Atom URLs, one per line.">
         <textarea className="hud-input data h-24 w-full text-[12.5px]" value={feeds} onChange={(e) => setFeeds(e.target.value)} onBlur={() => updateSettings({ newsFeeds: feeds.split('\n').map((x) => x.trim()).filter(Boolean) })} />

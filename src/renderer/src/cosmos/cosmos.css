@@ -2,3 +2,5 @@
 .cosmos-sheet { background: radial-gradient(ellipse at 50% 0%, rgba(16, 34, 66, 0.96), rgba(1, 3, 10, 0.98) 70%); }
 .cosmos-label { position: absolute; left: 0; top: 0; pointer-events: auto; white-space: nowrap; font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #cfe6ff; text-shadow: 0 0 6px #000, 0 0 3px #000; opacity: 0.85; }
 .cosmos-label:hover { color: #fff; opacity: 1; }
+.cosmos-pin { color: #fff; opacity: 1; font-size: 11.5px; letter-spacing: 0.04em; text-transform: none; }
+.cosmos-pin.on { color: #ffcf5f; }

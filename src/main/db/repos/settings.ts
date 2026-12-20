@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customModel: '',
   mode: 'standby',
   location: null,
+  places: [],
   voice: {
     tts: 'jarvis',
     macVoice: 'Daniel',

@@ -1,24 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, MapPin, Moon, Sun, Wind } from 'lucide-react'
+import { Droplets, MapPin, Wind } from 'lucide-react'
+import { shortName } from '@shared/weather'
 import { Panel } from '../components/Panel'
-import { openSettings, useStore } from '../state/store'
-
-function WeatherIcon({ code, isDay, size = 26 }: { code: number; isDay: boolean; size?: number }) {
-  const p = { size, strokeWidth: 1.4 }
-  if (code === 0) return isDay ? <Sun {...p} /> : <Moon {...p} />
-  if (code <= 2) return <CloudSun {...p} />
-  if (code === 3) return <Cloud {...p} />
-  if (code <= 48) return <CloudFog {...p} />
-  if (code <= 67 || (code >= 80 && code <= 82)) return <CloudRain {...p} />
-  if (code <= 77 || code === 85 || code === 86) return <CloudSnow {...p} />
-  return <CloudLightning {...p} />
-}
+import { openSettings } from '../state/store'
+import { usePlaces, viewPlace, WeatherIcon } from './places'
 
 export function ClockWeather() {
   const [now, setNow] = useState(new Date())
-  const weather = useStore((s) => s.weather)
-  const weatherError = useStore((s) => s.weatherError)
-  const location = useStore((s) => s.settings?.location)
+  const { places, active } = usePlaces()
+  const weather = active?.weather
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(t)
@@ -38,7 +28,16 @@ export function ClockWeather() {
         </div>
       </div>
       <div className="mt-3.5 border-t border-[rgba(var(--accent-rgb),0.1)] pt-3">
-        {!location ? (
+        {places.length > 1 && (
+          <div className="mb-2.5 flex flex-wrap gap-1" role="group" aria-label="Weather city" data-testid="weather-switcher">
+            {places.map((p) => (
+              <button key={p.key} onClick={() => viewPlace(p.key)} aria-pressed={p.key === active?.key} title={p.place.name} className={`rounded-sm px-1.5 py-0.5 text-[11px] ${p.key === active?.key ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
+                {shortName(p.place)}
+              </button>
+            ))}
+          </div>
+        )}
+        {!active ? (
           <button className="flex items-center gap-2 text-sm text-muted hover:text-accent" onClick={() => openSettings('system')}>
             <MapPin size={14} /> Set your location for live weather
           </button>
@@ -53,7 +52,7 @@ export function ClockWeather() {
                   <span className="data text-2xl text-ink">{Math.round(weather.temperature)}°</span>
                   <span className="text-sm text-muted capitalize">{weather.description}</span>
                 </div>
-                <div className="truncate text-[11px] tracking-wide text-faint uppercase">{weather.location.split(',')[0]}</div>
+                <div className="truncate text-[11px] tracking-wide text-faint uppercase">{shortName(active.place)}</div>
               </div>
               <div className="data text-right text-[11px] leading-5 text-muted">
                 <div>H {Math.round(weather.high)}° · L {Math.round(weather.low)}°</div>
@@ -73,8 +72,8 @@ export function ClockWeather() {
               ))}
             </div>
           </div>
-        ) : weatherError ? (
-          <div className="text-sm text-amber">Weather unavailable: {weatherError}</div>
+        ) : active.error ? (
+          <div className="text-sm text-amber">Weather unavailable: {active.error}</div>
         ) : (
           <div className="text-sm text-muted">Acquiring weather…</div>
         )}

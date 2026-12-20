@@ -31,7 +31,10 @@ export interface Settings {
   customBaseUrl: string
   customModel: string
   mode: OperatingMode
+  /** Home city: local time, calendar, briefing and the default weather. */
   location: Location | null
+  /** Saved weather cities (see savedPlaces, which always includes home). */
+  places: Location[]
   voice: {
     tts: TtsEngine
     macVoice: string

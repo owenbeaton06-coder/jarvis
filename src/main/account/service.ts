@@ -156,6 +156,7 @@ export class AccountService {
   }
 
   async signUp(email: string, password: string, name: string): Promise<{ confirmEmail: boolean }> {
+    email = email.trim() // pasted or autofilled addresses often carry a space
     const c = await this.cfg()
     const j = await this.auth(`signup?redirect_to=${encodeURIComponent(`${c.siteUrl}/app?confirmed=1`)}`, { email, password, data: { name: name.trim() } })
     if (!j.access_token) return { confirmEmail: true }
@@ -164,6 +165,7 @@ export class AccountService {
   }
 
   async signIn(email: string, password: string): Promise<AccountStatus> {
+    email = email.trim() // pasted or autofilled addresses often carry a space
     const s = this.toSession(await this.auth('token?grant_type=password', { email, password }))
     await this.finishSignIn(s, password)
     return this.status()
@@ -214,6 +216,7 @@ export class AccountService {
   }
 
   async resetPassword(email: string): Promise<void> {
+    email = email.trim() // pasted or autofilled addresses often carry a space
     const c = await this.cfg()
     await this.auth(`recover?redirect_to=${encodeURIComponent(`${c.siteUrl}/reset`)}`, { email })
   }

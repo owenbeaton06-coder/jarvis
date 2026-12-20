@@ -71,7 +71,7 @@ export async function buildServer(d: ServerDeps) {
     reply.header('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)')
     reply.header(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ${supabaseOrigin} wss: ws:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
+      `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ${supabaseOrigin} https://api.open-meteo.com https://geocoding-api.open-meteo.com wss: ws:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
     )
   })
 

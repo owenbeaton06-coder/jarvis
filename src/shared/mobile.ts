@@ -69,3 +69,17 @@ export const MIRRORED: [string, unknown[]][] = [
 ]
 export const mirrorKey = (method: string, args: unknown[]): string => `${method}:${JSON.stringify(args)}`
 export const MIRRORED_KEYS = new Set(MIRRORED.map(([m, a]) => mirrorKey(m, a)))
+
+// ---------------- reading any Mac screen's data from another device ----------------
+/** Never read from another device: credentials, account, settings, device controls, voice, the app shell. */
+const PRIVATE_NS = new Set(['secrets', 'account', 'settings', 'voice', 'app', 'companion', 'appearance', 'plugins', 'diagnostics', 'billing', 'mac', 'mirror'])
+/** Anything that changes something. Only reading goes through this path. */
+const WRITE_VERB = /^(add|create|update|delete|remove|save|set|run|start|stop|send|place|cancel|approve|reject|decide|promote|import|upload|move|rename|record|undo|redo|commit|enter|install|connect|disconnect|reset|refresh|sync|configure|generate|compose|edit|render|export|restore|purge|backup|verify|retention|watch|unwatch|follow|claim|toggle|apply|ask|analy[sz]e|research|investigate|cycle|evaluate|play|speak|open|close|focus|control|request|launch|kill|trash|write|post|submit|link|unlink|confirm|resolve|retry|pause|resume|duplicate|mark|clear|archive|reopen|deploy|rollback|propose|assess|scout|monitor|adapt|suggest|test|reveal|drag|expand|dismiss|choose|pick|grant|revoke|forget|pin|unpin|learn|teach|train|scan|check|fix|undoTrade|recordTrade|commitHoldings|previewHoldings)/i
+export function readableFromAnotherDevice(method: string): boolean {
+  const dot = method.indexOf('.')
+  if (dot < 1) return false
+  const ns = method.slice(0, dot), verb = method.slice(method.lastIndexOf('.') + 1)
+  return !PRIVATE_NS.has(ns) && !method.startsWith('system.control') && !WRITE_VERB.test(verb)
+}
+export const macRpcSchema = z.object({ type: z.literal('mac-rpc'), id: z.string().uuid(), method: z.string().max(80), args: z.array(z.unknown()).max(10) })
+export const macRpcResultSchema = z.object({ type: z.literal('mac-rpc-result'), id: z.string().uuid(), ok: z.boolean(), data: z.unknown().optional(), error: z.string().max(4000).optional() })

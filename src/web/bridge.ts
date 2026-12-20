@@ -76,6 +76,7 @@ export function webBridge(account: WebAccount): JarvisBridge {
   // Weather comes straight from Open-Meteo to this browser: shared hosting addresses are rate-limited by it.
   const settings = async () => (await account.api<{ result: Settings }>('POST', '/api/rpc', { method: 'settings.get', args: [] })).result
   const weatherFor = async (l: Location) => fetchWeather(l)
+  const copies = new Set<string>()
   const local: Record<string, (...a: never[]) => unknown> = {
     'weather.places': async () =>
       Promise.all(
@@ -125,7 +126,11 @@ export function webBridge(account: WebAccount): JarvisBridge {
       if (!allowed.has(method)) throw new Error(`Unknown method ${method}`)
       const l = local[method]
       if (l) return (await (l as (...a: unknown[]) => unknown)(...args)) as never
-      const { result } = await account.api<{ result: unknown }>('POST', '/api/rpc', { method, args })
+      const { result, from } = await account.api<{ result: unknown; from?: string }>('POST', '/api/rpc', { method, args })
+      if (from && !copies.has(method.split('.')[0])) {
+        copies.add(method.split('.')[0])
+        void import('@renderer/state/store').then(({ toast }) => toast(`Your Mac isn't reachable, so this is its copy from ${new Date(from).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`, 'info'))
+      }
       return result as never
     },
     on: (listener) => {

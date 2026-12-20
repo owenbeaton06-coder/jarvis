@@ -178,6 +178,29 @@ describe('the Mac link', () => {
     expect(mac.status(A).online).toBe(false)
     silent.close()
   })
+  it('reads any Mac screen when allowed, never changes anything, and answers only its own question', async () => {
+    let link: { receive: (m: unknown) => void; close: () => void } | null = null
+    const asked: unknown[] = []
+    link = mac.attach(A, {
+      deviceId: 'r',
+      name: 'Mac',
+      access: 'view',
+      send: (m) => {
+        asked.push(m)
+        const q = m as { id: string; method: string }
+        queueMicrotask(() => link!.receive({ type: 'mac-rpc-result', id: q.id, ok: true, data: { from: q.method } }))
+      }
+    })
+    await expect(mac.read(A, 'hockey.dashboard', [])).resolves.toEqual({ from: 'hockey.dashboard' })
+    await expect(mac.read(A, 'finance.deleteAccount', ['x'])).rejects.toThrow('cannot be read')
+    await expect(mac.read(A, 'secrets.list', [])).rejects.toThrow('cannot be read')
+    await expect(mac.read(B, 'hockey.dashboard', [])).rejects.toThrow('not connected')
+    expect(asked).toHaveLength(1)
+    link.close()
+    const off = mac.attach(A, { deviceId: 'o', name: 'Mac', access: 'off', send: () => undefined })
+    await expect(mac.read(A, 'hockey.dashboard', [])).rejects.toThrow('does not share')
+    off.close()
+  })
   it('only a socket with a valid device credential becomes the Mac', async () => {
     const dev = await hub.registerDevice(A, 'Studio', 'darwin')
     const connect = async (m: object) => {

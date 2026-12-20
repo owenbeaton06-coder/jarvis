@@ -1322,7 +1322,7 @@ export class JarvisApp {
       onKeys: () => void this.providers.refresh(),
       log: this.log,
       requireLogin: () => process.env.JARVIS_TEST_NO_LOGIN !== '1',
-      remote: new RemoteRequests({ access: () => this.settings.remote.access, registry: () => this.registry, locked: () => this.locked })
+      remote: new RemoteRequests({ access: () => this.settings.remote.access, registry: () => this.registry, locked: () => this.locked, rpc: async (method, args) => (this.handlers() as unknown as Record<string, (...a: unknown[]) => unknown>)[method](...args) })
     })
     // The website and phone show this Mac's panels: publish changes each minute while signed in.
     const mirror = () =>

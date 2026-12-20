@@ -511,6 +511,7 @@ export class AccountService {
         if (msg.type === 'secrets') void this.syncKeys().then(() => this.changed())
         if (msg.type === 'account-deleted') void this.signedOutRemotely()
         if (msg.type === 'entitlements') void this.syncNow()
+        if (msg.type === 'mac-rpc') void this.d.remote?.handleRpc(msg).then((r) => r && ws.readyState === 1 && ws.send(JSON.stringify(r)), (e) => this.d.log('remote read failed', e))
         if (msg.type === 'mac-request') void this.d.remote?.handle(msg).then((r) => r && ws.readyState === 1 && ws.send(JSON.stringify(r)), (e) => this.d.log('remote request failed', e))
       } catch {
         /* ignore malformed */

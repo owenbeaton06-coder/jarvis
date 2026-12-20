@@ -20,7 +20,20 @@ test('Weather: several saved cities, the switcher and all of them on the COSMOS 
   await p.setViewportSize({ width: 1500, height: 940 })
   await p.waitForSelector('text=J.A.R.V.I.S.')
   if (await p.getByText('System config').isVisible()) await p.keyboard.press('Escape')
-  // Live Open-Meteo, as the app uses it. Places are saved through the real search box.
+  // Fixed Open-Meteo replies, in its real shape, so the test does not depend on the connection.
+  await app.evaluate(() => {
+    const real = globalThis.fetch
+    globalThis.fetch = (async (input: string, init?: RequestInit) => {
+      const u = String(input)
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 })
+      if (u.includes('geocoding-api.open-meteo.com')) return json({ results: [{ name: 'Paris', admin1: 'Île-de-France', country: 'France', latitude: 48.85341, longitude: 2.3488, timezone: 'Europe/Paris' }] })
+      if (u.includes('api.open-meteo.com')) {
+        const time = Array.from({ length: 48 }, (_, i) => `2026-12-${19 + Math.floor(i / 24)}T${String(i % 24).padStart(2, '0')}:00`)
+        return json({ current: { time: '2026-12-19T10:15', temperature_2m: 3.4, relative_humidity_2m: 60, apparent_temperature: 1, is_day: 1, weather_code: 61, wind_speed_10m: 12 }, hourly: { time, temperature_2m: time.map((_, i) => i % 9), weather_code: time.map(() => 3) }, daily: { temperature_2m_max: [6, 5], temperature_2m_min: [-2, 0], precipitation_probability_max: [40, 10] } })
+      }
+      return real(input, init)
+    }) as typeof fetch
+  })
   const places = [['Toronto', 43.70011, -79.4163, 'America/Toronto'], ['New York', 40.71427, -74.00597, 'America/New_York'], ['Tokyo', 35.6895, 139.69171, 'Asia/Tokyo']].map(([name, latitude, longitude, timezone]) => ({ name, latitude, longitude, timezone }))
   await p.evaluate((l) => (window as any).jarvis.call('settings.update', { location: l[0], places: l }), places)
   await p.reload()
@@ -46,11 +59,7 @@ test('Weather: several saved cities, the switcher and all of them on the COSMOS 
   await expect(pin('Toronto')).toBeHidden()
   await p.screenshot({ path: 'test-results/weather-tokyo.png' })
   await p.getByLabel('Add a city').fill('Paris')
-  // The public search service can be slow or drop a request; ask again as a person would.
-  await expect(async () => {
-    await p.getByRole('button', { name: 'Search', exact: true }).click({ timeout: 16000 })
-    await expect(p.getByTestId('place-results')).toBeVisible({ timeout: 16000 })
-  }).toPass({ timeout: 50000 })
+  await p.getByRole('button', { name: 'Search', exact: true }).click()
   await p.getByTestId('place-results').getByRole('button').first().click()
   await expect(cities).toHaveCount(4)
   await p.getByRole('button', { name: 'Remove New York' }).click()
@@ -60,6 +69,9 @@ test('Weather: several saved cities, the switcher and all of them on the COSMOS 
   await p.getByRole('button', { name: /^Home$/ }).first().click()
   await p.screenshot({ path: 'test-results/weather-home.png' })
   const sw = p.getByTestId('weather-switcher')
+  // All saved cities show their temperature together, without choosing one.
+  await expect(sw.getByRole('button')).toHaveCount(3)
+  for (const city of ['Toronto', 'Tokyo', 'Paris']) await expect(sw.getByRole('button', { name: city })).toContainText('°', { timeout: 20000 })
   await sw.getByRole('button', { name: 'Tokyo' }).click()
   await expect(sw.getByRole('button', { name: 'Tokyo' })).toHaveAttribute('aria-pressed', 'true')
   await p.screenshot({ path: 'test-results/weather-home.png' })

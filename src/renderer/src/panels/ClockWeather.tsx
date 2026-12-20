@@ -8,7 +8,6 @@ import { usePlaces, viewPlace, WeatherIcon } from './places'
 export function ClockWeather() {
   const [now, setNow] = useState(new Date())
   const { places, active } = usePlaces()
-  const weather = active?.weather
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(t)
@@ -28,54 +27,48 @@ export function ClockWeather() {
         </div>
       </div>
       <div className="mt-3.5 border-t border-[rgba(var(--accent-rgb),0.1)] pt-3">
-        {places.length > 1 && (
-          <div className="mb-2.5 flex flex-wrap gap-1" role="group" aria-label="Weather city" data-testid="weather-switcher">
-            {places.map((p) => (
-              <button key={p.key} onClick={() => viewPlace(p.key)} aria-pressed={p.key === active?.key} title={p.place.name} className={`rounded-sm px-1.5 py-0.5 text-[11px] ${p.key === active?.key ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
-                {shortName(p.place)}
-              </button>
-            ))}
-          </div>
-        )}
-        {!active ? (
+        {!places.length ? (
           <button className="flex items-center gap-2 text-sm text-muted hover:text-accent" onClick={() => openSettings('system')}>
             <MapPin size={14} /> Set your location for live weather
           </button>
-        ) : weather ? (
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="text-accent">
-                <WeatherIcon code={weather.code} isDay={weather.isDay} />
-              </div>
-              <div className="flex-1">
-                <div className="flex items-baseline gap-2">
-                  <span className="data text-2xl text-ink">{Math.round(weather.temperature)}°</span>
-                  <span className="text-sm text-muted capitalize">{weather.description}</span>
-                </div>
-                <div className="truncate text-[11px] tracking-wide text-faint uppercase">{shortName(active.place)}</div>
-              </div>
-              <div className="data text-right text-[11px] leading-5 text-muted">
-                <div>H {Math.round(weather.high)}° · L {Math.round(weather.low)}°</div>
-                <div className="flex items-center justify-end gap-2">
-                  <span className="flex items-center gap-0.5"><Droplets size={10} />{weather.precipProbability}%</span>
-                  <span className="flex items-center gap-0.5"><Wind size={10} />{Math.round(weather.windSpeed)}</span>
-                </div>
-              </div>
-            </div>
-            <div className="mt-2.5 flex justify-between">
-              {weather.hourly.filter((_, i) => i % 2 === 0).slice(0, 6).map((h) => (
-                <div key={h.time} className="flex flex-col items-center gap-0.5 text-muted">
-                  <span className="data text-[10px]">{new Date(h.time).getHours()}h</span>
-                  <WeatherIcon code={h.code} isDay={true} size={13} />
-                  <span className="data text-[11px] text-ink">{Math.round(h.temperature)}°</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : active.error ? (
-          <div className="text-sm text-amber">Weather unavailable: {active.error}</div>
         ) : (
-          <div className="text-sm text-muted">Acquiring weather…</div>
+          // Every city at once, in a fixed order; the chosen one opens in place with its details.
+          <div className="-mr-2 max-h-[300px] space-y-0.5 overflow-y-auto pr-2 scroll-thin" role="group" aria-label="Weather cities" data-testid="weather-switcher">
+            {places.map((p) => {
+              const on = p.key === active?.key
+              const w = p.weather
+              return (
+                <div key={p.key} className={places.length > 1 && on ? 'rounded-sm bg-accent-soft/50 pb-2' : ''}>
+                  <button onClick={() => viewPlace(p.key)} aria-pressed={on} title={p.place.name} className="flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left hover:bg-accent-soft">
+                    <span className="w-5 shrink-0 text-accent">{w && <WeatherIcon code={w.code} isDay={w.isDay} size={on ? 20 : 16} />}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{shortName(p.place)}</span>
+                    <span className="data text-[11px] text-faint">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: p.place.timezone })}</span>
+                    <span className={`data w-10 text-right text-ink ${on ? 'text-xl' : 'text-[14px]'}`}>{w ? `${Math.round(w.temperature)}°` : '—'}</span>
+                  </button>
+                  {!w && <div className={`px-1.5 text-[11.5px] ${p.error ? 'text-amber' : 'text-muted'}`}>{p.error ? `Unavailable: ${p.error}` : 'Acquiring weather…'}</div>}
+                  {on && w && (
+                    <div className="px-1.5">
+                      <div className="data flex items-center gap-2 text-[11px] text-muted">
+                        <span className="min-w-0 flex-1 truncate font-sans capitalize">{w.description}</span>
+                        <span>H {Math.round(w.high)}° L {Math.round(w.low)}°</span>
+                        <span className="flex items-center gap-0.5"><Droplets size={10} />{w.precipProbability}%</span>
+                        <span className="flex items-center gap-0.5"><Wind size={10} />{Math.round(w.windSpeed)}</span>
+                      </div>
+                      <div className="mt-2 flex justify-between">
+                        {w.hourly.filter((_, i) => i % 2 === 0).slice(0, 6).map((h) => (
+                          <div key={h.time} className="flex flex-col items-center gap-0.5 text-muted">
+                            <span className="data text-[10px]">{new Date(h.time).getHours()}h</span>
+                            <WeatherIcon code={h.code} isDay={true} size={13} />
+                            <span className="data text-[11px] text-ink">{Math.round(h.temperature)}°</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         )}
       </div>
     </Panel>

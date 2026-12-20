@@ -56,7 +56,7 @@ export async function makeHome(l: Location) {
   if (s) await updateSettings({ location: l, places: savedPlaces(s) }).catch((e) => toast(errText(e), 'error'))
 }
 
-export function PlaceSearch({ onAdded }: { onAdded?: (key: string) => void }) {
+export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: string) => void; autoFocus?: boolean; onCancel?: () => void }) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState<Location[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -69,7 +69,7 @@ export function PlaceSearch({ onAdded }: { onAdded?: (key: string) => void }) {
   return (
     <div>
       <div className="flex gap-2">
-        <input className="hud-input min-w-0 flex-1" placeholder="Add a city…" aria-label="Add a city" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+        <input className="hud-input min-w-0 flex-1" placeholder="City or town…" aria-label="Add a city" autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' ? search() : e.key === 'Escape' && onCancel?.())} />
         <button className="hud-btn" onClick={search} disabled={busy}>{busy ? 'Searching…' : 'Search'}</button>
       </div>
       {results && (

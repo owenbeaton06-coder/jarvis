@@ -11,7 +11,7 @@ const CODES: Record<number, string> = {
 export const describeWeatherCode = (c: number): string => CODES[c] ?? 'unknown conditions'
 
 export async function geocode(q: string): Promise<Location[]> {
-  const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(15000) })
+  const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(15000) })
   if (!res.ok) throw new Error(`Geocoding failed (${res.status})`)
   const j = (await res.json()) as { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number; timezone: string }[] }
   return (j.results ?? []).map((r) => ({

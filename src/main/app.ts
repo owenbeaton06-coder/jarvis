@@ -26,6 +26,7 @@ import createMessagesWorker from './comms/messages.worker?nodeWorker'
 import { workerMessages } from './comms/imessage'
 import { DevUsageService } from './devusage/service'
 import { ArchiveIntel } from './archive/intel'
+import { PlaceIndex } from './integrations/places'
 import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
@@ -2458,8 +2459,9 @@ export class JarvisApp {
   }
 
   private get core(): Core {
-    return { repos: this.repos, memory: this.memory, orchestrator: this.orchestrator, registry: this.registry, intel: this.intel, providers: this.providers, settings: () => this.settings, emit: (e) => this.emit(e) }
+    return { repos: this.repos, memory: this.memory, orchestrator: this.orchestrator, registry: this.registry, intel: this.intel, providers: this.providers, settings: () => this.settings, emit: (e) => this.emit(e), placeIndex: this.placeIndex }
   }
+  private placeIndex = new PlaceIndex(electronApp.isPackaged ? join(process.resourcesPath, 'places.tsv.gz') : join(__dirname, '..', '..', 'resources', 'places.tsv.gz'))
 
   get settings(): Settings {
     return this.repos.settings.get()

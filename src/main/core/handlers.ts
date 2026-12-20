@@ -12,6 +12,7 @@ import type { MemoryService } from '../memory/service'
 import type { ToolRegistry } from '../tools/registry'
 import { fetchWeather, geocode } from '../integrations/weather'
 import { memoryUniverse } from '../memory/universe'
+import type { PlaceIndex } from '../integrations/places'
 import { fetchHeadlines } from '../integrations/news'
 import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
 
@@ -26,6 +27,8 @@ export interface Core {
   providers: ProviderManager
   settings: () => Settings
   emit: (e: MainEvent) => void
+  /** On-device place list (desktop app); without it suggestions come from the online lookup. */
+  placeIndex?: PlaceIndex
 }
 
 type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
@@ -226,6 +229,11 @@ export function coreHandlers(c: Core) {
           )
         )
       ),
+    'weather.suggest': async (q) => {
+      const text = String(q).trim().slice(0, 80)
+      if (text.length < 2) return []
+      return c.placeIndex?.suggest(text, c.settings().location) ?? geocode(text)
+    },
     'weather.geocode': (q) => geocode(q),
     'news.headlines': async () => {
       if (newsCache && Date.now() - newsCache.at < 15 * 60 * 1000) return newsCache.data

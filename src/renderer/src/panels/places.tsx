@@ -1,8 +1,8 @@
 // Saved weather cities: the shared list, the city you are viewing, and the search box that adds one.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Moon, Sun } from 'lucide-react'
 import type { Location } from '@shared/types'
-import { placeKey, savedPlaces, withPlace } from '@shared/weather'
+import { placeKey, samePlace, savedPlaces, withPlace } from '@shared/weather'
 import { call, errText } from '../lib/rpc'
 import { load, toast, updateSettings, useStore } from '../state/store'
 
@@ -37,14 +37,18 @@ export function usePlaces() {
   return { places, active: places.find((p) => p.key === picked) ?? places.find((p) => p.home) ?? places[0] ?? null }
 }
 
-export async function addPlace(l: Location) {
+/** Saves the place and returns its key (the existing one if it was already saved). */
+export async function addPlace(l: Location): Promise<string | null> {
   const s = useStore.getState().settings
-  if (!s) return
+  if (!s) return null
   try {
-    await updateSettings(withPlace(s, l))
-    await load.weather()
+    const next = withPlace(s, l)
+    await updateSettings(next)
+    void load.weather()
+    return placeKey(next.places.find((p) => samePlace(p, l)) ?? l)
   } catch (e) {
     toast(errText(e), 'warn')
+    return null
   }
 }
 export async function removePlace(key: string) {
@@ -56,30 +60,75 @@ export async function makeHome(l: Location) {
   if (s) await updateSettings({ location: l, places: savedPlaces(s) }).catch((e) => toast(errText(e), 'error'))
 }
 
+/** Type-ahead: suggestions appear as you type, arrows and Enter choose, Escape closes. */
 export function PlaceSearch({ onAdded, autoFocus, onCancel }: { onAdded?: (key: string) => void; autoFocus?: boolean; onCancel?: () => void }) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState<Location[] | null>(null)
+  const [at, setAt] = useState(0)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setResults(null), [q])
-  const search = () => {
-    if (!q.trim() || busy) return
+  const turn = useRef(0)
+  const text = q.trim()
+  // Only the newest request may fill the list, so a slow reply never replaces a later one.
+  const run = (method: 'weather.suggest' | 'weather.geocode') => {
+    const mine = ++turn.current
     setBusy(true)
-    void call('weather.geocode', q.trim()).then(setResults, (e) => toast(errText(e), 'error')).finally(() => setBusy(false))
+    void call(method, text)
+      .then((r) => mine === turn.current && (setResults(r), setAt(0)), (e) => mine === turn.current && toast(errText(e), 'error'))
+      .finally(() => mine === turn.current && setBusy(false))
   }
+  useEffect(() => {
+    if (text.length < 2) {
+      turn.current++
+      setResults(null)
+      setBusy(false)
+      return
+    }
+    const t = setTimeout(() => run('weather.suggest'), 100)
+    return () => clearTimeout(t)
+  }, [text])
+  const pick = (l: Location) => void addPlace(l).then((key) => key && (setQ(''), onAdded?.(key)))
+  // The last row looks the text up online, for places the built-in list does not have.
+  const rows = results?.length ?? 0
+  const choose = (i: number) => (results && i < rows ? pick(results[i]) : run('weather.geocode'))
   return (
-    <div>
-      <div className="flex gap-2">
-        <input className="hud-input min-w-0 flex-1" placeholder="City or town…" aria-label="Add a city" autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' ? search() : e.key === 'Escape' && onCancel?.())} />
-        <button className="hud-btn" onClick={search} disabled={busy}>{busy ? 'Searching…' : 'Search'}</button>
-      </div>
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && (turn.current++, setBusy(false), setResults(null))}>
+      <input
+        className="hud-input w-full"
+        placeholder="City or town…"
+        aria-label="Add a city"
+        role="combobox"
+        aria-expanded={!!results}
+        aria-controls="place-results"
+        aria-activedescendant={results ? `place-${at}` : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        autoFocus={autoFocus}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onFocus={() => text.length >= 2 && !results && run('weather.suggest')}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            if (results) setAt((at + (e.key === 'ArrowDown' ? 1 : rows)) % (rows + 1))
+          } else if (e.key === 'Enter' && results) choose(at)
+          else if (e.key === 'Escape') (setQ(''), onCancel?.())
+        }}
+      />
       {results && (
-        <div className="mt-2 rounded-sm border border-[rgba(var(--accent-rgb),0.15)]" data-testid="place-results">
-          {results.map((r) => (
-            <button key={placeKey(r)} className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-accent-soft" onClick={() => void addPlace(r).then(() => (setQ(''), setResults(null), onAdded?.(placeKey(r))))}>
-              {r.name} <span className="text-faint">· {r.timezone}</span>
-            </button>
-          ))}
-          {!results.length && <div className="px-3 py-1.5 text-[13px] text-muted">No city found.</div>}
+        <div id="place-results" role="listbox" className="absolute inset-x-0 top-full z-50 mt-1 max-h-[300px] overflow-y-auto rounded-sm border border-[rgba(var(--accent-rgb),0.35)] bg-[#06101d] shadow-[0_12px_32px_rgba(0,0,0,0.7)] scroll-thin" data-testid="place-results" onMouseDown={(e) => e.preventDefault()}>
+          {results.map((r, i) => {
+            const [name, ...rest] = r.name.split(', ')
+            return (
+              <button key={placeKey(r)} id={`place-${i}`} role="option" aria-selected={at === i} tabIndex={-1} className={`block w-full px-3 py-1.5 text-left ${at === i ? 'bg-accent-soft' : ''}`} onMouseEnter={() => setAt(i)} onClick={() => choose(i)}>
+                <span className="block truncate text-[13px] text-ink">{name}</span>
+                <span className="block truncate text-[11px] text-muted">{rest.join(', ')}</span>
+              </button>
+            )
+          })}
+          {!rows && <div className="px-3 pt-1.5 text-[12.5px] text-muted">No match for “{text}”.</div>}
+          <button id={`place-${rows}`} role="option" aria-selected={at === rows} tabIndex={-1} className={`block w-full border-t border-white/[0.07] px-3 py-1.5 text-left text-[12px] text-accent ${at === rows ? 'bg-accent-soft' : ''}`} onMouseEnter={() => setAt(rows)} onClick={() => choose(rows)}>
+            {busy ? 'Searching…' : 'Not here? Search online'}
+          </button>
         </div>
       )}
     </div>

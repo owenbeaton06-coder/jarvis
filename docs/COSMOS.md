@@ -11,3 +11,5 @@ Curated values come from the model's knowledge of NASA/JPL/ESA/ESO references; t
 ## Earth Weather
 
 Every saved city (up to 12) is listed beside the globe and pinned on it; choosing one turns the globe to it. Data: Open-Meteo, refreshed every 10 minutes. Viewing a city never changes the home city, which also sets local time.
+
+Place names: GeoNames (geonames.org), CC BY 4.0, built by scripts/build-places.py.

@@ -17,7 +17,9 @@ import { Notifications } from './Notifications'
 /** `only` limits it to some tabs (the phone app splits them between its sections). */
 export function IntelCentre({ className = '', only, title = 'Intelligence centre' }: { className?: string; only?: DeckTab[]; title?: string }) {
   const picked = useStore((s) => s.deckTab)
-  const tab = only && !only.includes(picked) ? only[0] : picked
+  // A tab this panel doesn't have (e.g. one the Mac's home deck uses) falls back to the first one.
+  const has = only ?? (['tasks', 'notes', 'projects', 'memory', 'intel', 'alerts', 'activity'] as DeckTab[])
+  const tab = has.includes(picked) ? picked : has[0]
   const nTasks = useStore((s) => s.tasks.length)
   const nNotes = useStore((s) => s.notes.length)
   const nMem = useStore((s) => s.memStats.memories)

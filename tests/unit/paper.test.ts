@@ -323,3 +323,24 @@ describe('paper — the autonomous lab, end to end (controlled clock, simulated 
     expect(shared).not.toMatch(/fetch\(|https?:\/\//)
   })
 })
+
+describe('paper — your own simulated trades', () => {
+  it('buys with a thesis, refuses bad input, holds through the strategy cycle, and sells on request', async () => {
+    const h = harness()
+    const trade = { symbol: 'msft', exchange: '', shares: 3, target: 400, stop: 250, thesis: 'Testing my own idea properly.' }
+    await expect(h.svc.manualEntry({ ...trade, shares: 1.5 })).rejects.toThrow('whole shares')
+    await expect(h.svc.manualEntry({ ...trade, stop: 350 })).rejects.toThrow('stop must be below')
+    expect(await h.svc.manualEntry(trade)).toContain('Bought 3 MSFT')
+    await expect(h.svc.manualEntry(trade)).rejects.toThrow('already hold')
+    const id = h.svc.journal({ outcome: 'open' }).find((r) => r.symbol === 'MSFT')!.id
+    // Weeks later, still between stop and target: the strategy's holding-period rule does not apply.
+    h.setNow('2027-02-08T15:00:00.000Z')
+    await h.svc.cycle()
+    expect(h.svc.journal({ outcome: 'open' }).some((r) => r.id === id)).toBe(true)
+    h.prices.MSFT = 320
+    h.setNow('2027-02-09T15:00:00.000Z')
+    expect(await h.svc.manualExit(id)).toContain('Sold MSFT')
+    expect(h.svc.closedTrade(id)).toMatchObject({ exitReason: 'Closed by you' })
+    await expect(h.svc.manualExit(id)).rejects.toThrow('already closed')
+  })
+})

@@ -168,6 +168,8 @@ test('TickR: dashboard, AI briefing, price levels, your own simulated trade and 
   await page.getByTestId('level-price').fill('1')
   await page.getByTestId('tickr-alerts').getByRole('button', { name: 'Add' }).click()
   await expect(page.getByTestId('tickr-alerts')).toContainText('AAPL above 1')
+  await call('tickr.refresh')
+  await expect.poll(async () => ((await call('tickr.alertLog')) as { title: string }[]).map((l) => l.title)).toContain('AAPL is above 1')
   await nav('Paper Trading Lab').click()
   await page.getByTestId('mt-symbol').fill('AAPL')
   await page.getByTestId('mt-shares').fill('2')

@@ -94,13 +94,6 @@ CREATE TABLE IF NOT EXISTS jarvis.push_subscriptions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_user ON jarvis.push_subscriptions (user_id);
-CREATE TABLE IF NOT EXISTS jarvis.mirror (
-  user_id uuid NOT NULL,
-  key text NOT NULL,
-  data jsonb,
-  at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, key)
-);
 CREATE TABLE IF NOT EXISTS jarvis.errors (
   fingerprint text PRIMARY KEY,
   source text NOT NULL,
@@ -110,6 +103,19 @@ CREATE TABLE IF NOT EXISTS jarvis.errors (
   count integer NOT NULL DEFAULT 1,
   first_seen timestamptz NOT NULL DEFAULT now(),
   last_seen timestamptz NOT NULL DEFAULT now()
+);
+`
+  },
+  {
+    // Its own step: databases that already ran step 3 must still get it.
+    id: 4,
+    sql: `
+CREATE TABLE IF NOT EXISTS jarvis.mirror (
+  user_id uuid NOT NULL,
+  key text NOT NULL,
+  data jsonb,
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key)
 );
 `
   }

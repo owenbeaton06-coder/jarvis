@@ -200,6 +200,15 @@ describe('the Mac link', () => {
 })
 
 describe('the Mac’s panels on the website', () => {
+  it('adds its table to a database set up before it existed (as the live one was)', async () => {
+    const old = await pgliteSql()
+    await migrate(old)
+    await old.query('DROP TABLE jarvis.mirror')
+    await old.query('DELETE FROM jarvis.migrations WHERE id = 4')
+    await migrate(old)
+    expect(await old.query('SELECT count(*)::int AS n FROM jarvis.mirror')).toEqual([{ n: 0 }])
+    await old.close()
+  })
   it('only a registered Mac can publish them, only the allowed ones, and only for its own account', async () => {
     const dev = await hub.registerDevice(A, 'Studio', 'darwin')
     const put = async (u: string, h: Record<string, string>, items: object[]) => app.inject({ method: 'PUT', url: '/api/mirror', headers: { authorization: `Bearer ${await sign(u)}`, ...h }, payload: { items } })

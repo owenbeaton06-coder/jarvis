@@ -121,9 +121,10 @@ export class AccountService {
     if (this.config) return this.config
     let res: Response
     try {
-      res = await fetch(`${this.server}/api/config`, { signal: AbortSignal.timeout(10000) })
+      // A free server that has gone to sleep takes up to a minute to wake.
+      res = await fetch(`${this.server}/api/config`, { signal: AbortSignal.timeout(75_000) })
     } catch {
-      throw new AccountError(`Could not reach the JARVIS server at ${this.server}.`)
+      throw new AccountError(`Could not reach the JARVIS server at ${this.server}. If it has been unused for a while it may still be waking up: try again in a minute.`)
     }
     if (!res.ok) throw new AccountError(`The JARVIS server answered ${res.status}. Check the address in Settings → Account.`)
     this.config = (await res.json()) as ServerConfig

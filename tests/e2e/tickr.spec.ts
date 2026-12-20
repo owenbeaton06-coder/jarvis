@@ -46,8 +46,8 @@ test('TickR: market search, company view, assessment and watchlist (live Twelve 
   await page.getByRole('button', { name: /Full workspace/ }).click()
   await page.getByRole('tab', { name: 'TickR' }).click()
   await expect(page.getByText(/Twelve Data · \w+ plan/)).toBeVisible()
-  // TickR 2.0 opens on the Market Overview; company research has its own section.
-  await expect(page.getByTestId('tickr-overview')).toBeVisible()
+  // TickR opens on the Dashboard; company research has its own section.
+  await expect(page.getByTestId('tickr-dashboard')).toBeVisible()
   await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'AI Research' }).click()
   await page.getByLabel('Search stocks').fill('shopify')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
@@ -87,7 +87,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
   const byd = ((await call('finance.portfolio')) as { holdings: { symbol: string; value: number }[] }).holdings.find((h) => h.symbol === 'BYD')!
   expect(byd.value).toBe(16_796) // 17 × the user's 9.88, not Boyd Group's price
 
-  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Portfolio' }).click()
   const card = page.getByTestId('listing-issue-BYD')
   await expect(card).toContainText(/BYD on TSX is/)
   await expect(card).toContainText(/not counted in your totals/)
@@ -106,7 +106,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
 })
 
 test('TickR: record a sell through the UI; Investments shows the same positions', async () => {
-  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Portfolio' }).click()
   await expect(page.getByText('Positions', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Record a trade' }).first().click()
   const form = page.locator('div', { hasText: 'Record a trade you made at your broker' }).last()
@@ -141,15 +141,43 @@ test('TickR: import holdings from a broker CSV (preview, then commit)', async ()
 
 test('TickR: alerts are configurable; no news is shown without a source; no console errors', async () => {
   await page.getByRole('tab', { name: 'TickR' }).click()
-  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Investments Integration' }).click()
-  await page.getByRole('navigation', { name: 'Investments' }).getByRole('button', { name: 'alerts' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Portfolio' }).click()
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Alerts Centre' }).click()
   const box = page.getByLabel('A holding moves more than (in a day)')
   await box.fill('7.5')
   await box.blur()
   await expect.poll(async () => ((await call('tickr.alerts')) as { priceMovePct: number }).priceMovePct).toBe(7.5)
+  await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'Portfolio' }).click()
   await page.getByRole('navigation', { name: 'Investments' }).getByRole('button', { name: 'news' }).click()
   await expect(page.getByText(/Company news needs a Tavily key/)).toBeVisible()
-  await page.getByRole('button', { name: 'Data source' }).click()
+  await page.getByRole('button', { name: /Settings & data health/ }).click()
   await expect(page.getByText('Financial statements')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('TickR: dashboard, AI briefing, price levels, your own simulated trade and data health', async () => {
+  const nav = (name: string) => page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name })
+  await nav('Dashboard').click()
+  await expect(page.getByTestId('desk-value')).toContainText('$')
+  await page.screenshot({ path: 'test-results/tickr-dashboard.png' })
+  await nav('AI Briefing').click()
+  await expect(page.getByTestId('tickr-brief')).toContainText('Your portfolio')
+  await expect(page.getByTestId('tickr-brief')).toContainText('Evidence:')
+  await nav('Alerts Centre').click()
+  await page.getByTestId('level-symbol').fill('AAPL')
+  await page.getByTestId('level-price').fill('1')
+  await page.getByTestId('tickr-alerts').getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByTestId('tickr-alerts')).toContainText('AAPL above 1')
+  await nav('Paper Trading Lab').click()
+  await page.getByTestId('mt-symbol').fill('AAPL')
+  await page.getByTestId('mt-shares').fill('2')
+  await page.getByTestId('mt-target').fill('100000')
+  await page.getByTestId('mt-stop').fill('1')
+  await page.getByTestId('mt-thesis').fill('End to end check of a simulated trade.')
+  await page.getByTestId('mt-buy').click()
+  // Filled when the market is open, held as a pending order when it is closed; recorded either way.
+  await expect.poll(async () => ((await call('paper.journal', {})) as { symbol: string }[]).some((r) => r.symbol === 'AAPL'), { timeout: 20000 }).toBe(true)
+  await page.getByRole('button', { name: /Settings & data health/ }).click()
+  await expect(page.getByTestId('tickr-health')).toContainText('AAPL')
+  await expect(call('tickr.recordTrade', { accountId: 1, symbol: 'AAPL', exchange: 'NASDAQ', side: 'buy', date: '2026-01-05', quantityMicro: 500_000, priceMicro: 1_000_000 })).rejects.toThrow()
 })

@@ -10,7 +10,7 @@ import { setSpeakReplies, speakRepliesEnabled, stopSpeaking, tapCore } from '../
 
 const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Processing', speaking: 'Speaking', executing: 'Executing', error: 'Attention' } as const
 
-export function WebCore() {
+export function WebCore({ voiceMode = false }: { voiceMode?: boolean }) {
   const assistant = useStore((s) => s.assistant)
   const micOn = useStore((s) => s.voice.micOn)
   const transcript = useStore((s) => s.transcript)
@@ -65,7 +65,7 @@ export function WebCore() {
             )}
           </AnimatePresence>
         </div>
-        <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
+        <div className={`mt-0.5 flex-wrap items-center justify-center gap-1.5 ${settings?.mode === 'voice' || voiceMode ? 'flex' : 'hidden'}`}>
           <button className={`hud-btn flex items-center gap-1.5 ${micOn ? 'primary' : ''}`} onClick={() => void tapCore()} title="Talk to JARVIS (microphone is on only while listening)">
             <Mic size={14} /> {micOn ? 'Listening…' : 'Talk'}
           </button>

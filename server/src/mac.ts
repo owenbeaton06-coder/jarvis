@@ -2,14 +2,14 @@
 // answer. A Mac is reachable only over a socket that proved its device credential, and it decides for
 // itself what to allow. If it cannot be reached the request fails; nothing is ever assumed to have run.
 import { randomUUID } from 'node:crypto'
-import { macAccessSchema, macResultSchema, remoteTool, type MacAccess, type MacStatus } from '../../src/shared/mobile'
+import { macAccessSchema, macResultSchema, macRpcResultSchema, readableFromAnotherDevice, remoteTool, type MacAccess, type MacStatus } from '../../src/shared/mobile'
 
 interface Link {
   deviceId: string
   name: string
   access: MacAccess
   send(msg: unknown): void
-  pending: Map<string, { done: (r: { ok: boolean; text: string }) => void; fail: (e: Error) => void }>
+  pending: Map<string, { done: (r: { ok: boolean; text: string; data?: unknown }) => void; fail: (e: Error) => void }>
 }
 export class MacLinkError extends Error {
   readonly statusCode = 409
@@ -31,6 +31,11 @@ export class MacLinks {
         const r = macResultSchema.safeParse(msg)
         if (r.success) {
           link.pending.get(r.data.id)?.done(r.data)
+          return
+        }
+        const q = macRpcResultSchema.safeParse(msg)
+        if (q.success) {
+          link.pending.get(q.data.id)?.done({ ok: q.data.ok, text: q.data.error ?? '', data: q.data.data })
           return
         }
         const a = macAccessSchema.safeParse(msg)
@@ -60,6 +65,27 @@ export class MacLinks {
   status(userId: string): MacStatus {
     const l = this.links.get(userId)?.at(-1)
     return { online: !!l, name: l?.name ?? null, access: l?.access ?? 'off' }
+  }
+
+  /** Read a Mac screen's data (the Mac checks again what it allows). */
+  async read(userId: string, method: string, args: unknown[]): Promise<unknown> {
+    if (!readableFromAnotherDevice(method)) throw new MacLinkError('That cannot be read from your Mac on another device.')
+    const l = this.links.get(userId)?.at(-1)
+    if (!l) throw new MacLinkError('Your Mac is not connected.')
+    if (l.access === 'off') throw new MacLinkError('Your Mac does not share its screens with other devices (JARVIS on the Mac: Settings → Account → Your other devices).')
+    const id = randomUUID()
+    const r = await new Promise<{ ok: boolean; text: string; data?: unknown }>((resolve, reject) => {
+      const timer = setTimeout(() => end(() => reject(new MacLinkError('Your Mac did not answer in time.'))), Math.min(this.timeoutMs, 25_000))
+      const end = (f: () => void) => {
+        clearTimeout(timer)
+        l.pending.delete(id)
+        f()
+      }
+      l.pending.set(id, { done: (x) => end(() => resolve(x)), fail: (e) => end(() => reject(e)) })
+      l.send({ type: 'mac-rpc', id, method, args })
+    })
+    if (!r.ok) throw new MacLinkError(r.text || 'Your Mac could not show that.')
+    return r.data
   }
 
   async request(userId: string, tool: string, input: unknown): Promise<string> {

@@ -23,7 +23,7 @@ import type { SecretBox } from './crypto'
 import type { Hub } from './hub'
 import type { Commerce } from './commerce'
 import { DEFAULT_PLANS, type Entitlements } from './plans'
-import { MIRRORED_KEYS, REMOTE_TOOLS, mirrorKey } from '../../src/shared/mobile'
+import { MIRRORED_KEYS, REMOTE_TOOLS, mirrorKey, readableFromAnotherDevice } from '../../src/shared/mobile'
 import { defineTool, type Tool } from '../../src/main/tools/registry'
 import type { MacLinks } from './mac'
 import type { PushService } from './push'
@@ -260,6 +260,19 @@ export class Workspace {
         const m = await this.d.hub.mirror(this.userId, mirrorKey(method, args))
         if (m) return m.data
         throw new Error('This comes from the JARVIS Mac app: open it on your Mac once and it will show here.')
+      }
+      // Any other Mac screen: ask the Mac now and keep a copy; when it can't be reached, show the copy.
+      if (this.d.mac && readableFromAnotherDevice(method)) {
+        const key = mirrorKey(method, args)
+        try {
+          const data = await this.d.mac.read(this.userId, method, args)
+          if (JSON.stringify(data ?? null).length < 2_000_000) void this.d.hub.setMirror(this.userId, [{ key, data }]).then(() => this.d.hub.keepMirror(this.userId)).catch(() => undefined)
+          return data
+        } catch (e) {
+          const copy = await this.d.hub.mirror(this.userId, key)
+          if (copy) return { __macCopyFrom: copy.at, value: copy.data }
+          throw new Error(`This comes from the JARVIS Mac app. ${e instanceof Error ? e.message : ''} Open JARVIS on your Mac, with Settings → Account → Your other devices set to Look only, and it will show here.`.replace(/\s+/g, ' '))
+        }
       }
       throw new MacOnlyError(macOnlyLabel(method))
     }

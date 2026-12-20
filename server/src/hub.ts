@@ -135,6 +135,10 @@ export class Hub {
   async setMirror(userId: string, items: { key: string; data: unknown }[]): Promise<void> {
     for (const i of items) await this.sql.query('INSERT INTO jarvis.mirror (user_id, key, data, at) VALUES ($1, $2, $3, now()) ON CONFLICT (user_id, key) DO UPDATE SET data = excluded.data, at = now()', [userId, i.key, JSON.stringify(i.data ?? null)])
   }
+  /** Keep the newest copies only (each Mac screen the phone opened). */
+  async keepMirror(userId: string, max = 400): Promise<void> {
+    await this.sql.query('DELETE FROM jarvis.mirror WHERE user_id = $1 AND key NOT IN (SELECT key FROM jarvis.mirror WHERE user_id = $1 ORDER BY at DESC LIMIT $2)', [userId, max])
+  }
   async mirror(userId: string, key: string): Promise<{ data: unknown; at: string } | null> {
     const [r] = await this.sql.query<{ data: unknown; at: Date }>('SELECT data, at FROM jarvis.mirror WHERE user_id = $1 AND key = $2', [userId, key])
     return r ? { data: r.data, at: new Date(r.at).toISOString() } : null

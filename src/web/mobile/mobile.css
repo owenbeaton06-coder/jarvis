@@ -66,3 +66,24 @@
 .m-deck > section { height: 100%; border-radius: 0; border-left: 0; border-right: 0; }
 .m-view > section { min-height: 100%; border: 0; border-radius: 0; }
 .m-view > section > * { min-width: 0; }
+
+/* ---- Every Mac screen, reflowed for an iPhone (inside .m-view only; the Mac app is untouched). ---- */
+/* Side-by-side layouts stack: menus first, then content. */
+.m-view .flex:has(> aside), .m-view .flex:has(> nav[class*='w-[']), .m-view .flex:has(> div > nav[aria-label]) { flex-direction: column !important; }
+.m-view aside, .m-view nav { width: auto !important; min-width: 0 !important; max-width: 100% !important; flex-shrink: 0; }
+/* A side menu becomes a bar you swipe across. */
+.m-view aside > nav, .m-view nav[aria-label]:not([aria-label='Sections']) { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; overflow-x: auto; gap: 4px; padding-bottom: 4px; scrollbar-width: none; }
+.m-view aside > nav > *, .m-view nav[aria-label] > * { flex-shrink: 0; width: auto !important; white-space: nowrap; }
+.m-view aside > nav > div:not(:has(button)), .m-view aside > nav > p { display: none; }
+.m-view aside { border-right: 0 !important; border-bottom: 1px solid rgba(var(--accent-rgb), 0.12); }
+/* Columns become one; tiles wrap two to a row. */
+.m-view [class*='grid-cols-'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)) !important; }
+.m-view [class*='col-span-'] { grid-column: auto !important; }
+.m-view [class*='w-['] { max-width: 100%; }
+.m-view [class*='min-w-['] { min-width: 0 !important; }
+/* Wide tables and charts scroll sideways instead of squashing. */
+.m-view table { display: block; overflow-x: auto; max-width: 100%; }
+.m-view canvas, .m-view svg { max-width: 100%; }
+.m-view section, .m-view main { min-width: 0; }
+/* The screen's top menu (Home / Intelligence / Financial …) swipes sideways on a phone. */
+.m-view > * > div:first-child:has(> button), .m-view [role='tablist'] { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }

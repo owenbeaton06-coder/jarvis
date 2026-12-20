@@ -59,7 +59,7 @@ export async function buildServer(d: ServerDeps) {
   const bus = d.bus ?? new Bus()
 
   await app.register(rateLimit, { max: 600, timeWindow: '1 minute' })
-  await app.register(websocket, { options: { maxPayload: 1024 * 1024 } })
+  await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } })
 
   // Security headers for every response (API and web app).
   const supabaseOrigin = new URL(d.config.supabaseUrl).origin
@@ -260,7 +260,10 @@ export async function buildServer(d: ServerDeps) {
       const tz = req.headers['x-timezone']
       const timezone = typeof tz === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) ? tz : undefined
       try {
-        return { result: (await d.workspaces.call(req.user, b.method, b.args, timezone)) ?? null }
+        const out = await d.workspaces.call(req.user, b.method, b.args, timezone)
+        // A copy of a Mac screen, from when the Mac was last reachable: say so.
+        if (out && typeof out === 'object' && '__macCopyFrom' in out) return { result: (out as unknown as { value: unknown }).value ?? null, from: (out as unknown as { __macCopyFrom: string }).__macCopyFrom }
+        return { result: out ?? null }
       } catch (e) {
         if (e instanceof AuthError || e instanceof LimitError || e instanceof z.ZodError) throw e
         // JARVIS's own errors are written for the user (the Mac app shows the same ones); pass them on.

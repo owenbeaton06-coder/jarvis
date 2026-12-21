@@ -156,6 +156,10 @@ export function App() {
         e.preventDefault()
         openSettings('providers')
       }
+      if (e.key === 'j' && e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false, featureHub: false })
+      }
       if (e.key === 'k' && e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault()
         useStore.setState((s) => ({ featureHub: !s.featureHub }))

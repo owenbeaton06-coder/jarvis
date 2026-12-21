@@ -2480,7 +2480,37 @@ export class JarvisApp {
   }
 
   private get core(): Core {
-    return { repos: this.repos, memory: this.memory, orchestrator: this.orchestrator, registry: this.registry, intel: this.intel, providers: this.providers, settings: () => this.settings, emit: (e) => this.emit(e), placeIndex: this.placeIndex }
+    return { repos: this.repos, memory: this.memory, orchestrator: this.orchestrator, registry: this.registry, intel: this.intel, providers: this.providers, settings: () => this.settings, emit: (e) => this.emit(e), placeIndex: this.placeIndex, commandSources: this.commandSources() }
+  }
+
+  /** What the Command Centre can read on this Mac — existing services only; nothing ever prompts for access. */
+  private commandSources(): import('./core/command').CommandSources {
+    const h = () => this.handlers() as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+    const access = async (what: 'calendar' | 'reminders') => {
+      const a = await this.native.access().catch(() => null)
+      if (a?.[what] !== 'granted') throw new Error(`${what === 'calendar' ? 'Calendar' : 'Reminders'} access isn't turned on (Settings → System → ${what === 'calendar' ? 'Calendar' : 'Reminders'}).`)
+    }
+    return {
+      mail: async () => {
+        const list = ((await h()['mail.priority'](3)) as import('@shared/types').PriorityMail[]).filter((m) => m.unread && m.level !== 'low')
+        const overview = (await h()['mail.overview']().catch(() => null)) as import('@shared/types').MailOverview | null
+        return { list, overview }
+      },
+      calendar: async (days) => {
+        if (this.calendar().id !== 'google') await access('calendar')
+        return (await h()['calendar.upcoming'](days)) as import('@shared/types').CalendarEvent[]
+      },
+      reminders: async () => {
+        await access('reminders')
+        return this.native.reminders(false)
+      },
+      notion: async () => {
+        const c = this.plugins?.notion()
+        if (!c) throw new Error('Notion isn’t connected (Settings → Plugins & Integrations → Notion).')
+        const r = await c.search('', { kind: 'page', limit: 8 })
+        return r.items.map((x) => ({ title: x.title, url: x.url, lastEdited: x.lastEdited }))
+      }
+    }
   }
   private placeIndex = new PlaceIndex(electronApp.isPackaged ? join(process.resourcesPath, 'places.tsv.gz') : join(__dirname, '..', '..', 'resources', 'places.tsv.gz'))
 

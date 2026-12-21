@@ -14,6 +14,7 @@ import { fetchWeather, geocode } from '../integrations/weather'
 import { memoryUniverse } from '../memory/universe'
 import type { PlaceIndex } from '../integrations/places'
 import { fetchHeadlines } from '../integrations/news'
+import { CommandCentre, type CommandSources } from './command'
 import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
 
 export type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
@@ -29,13 +30,20 @@ export interface Core {
   emit: (e: MainEvent) => void
   /** On-device place list (desktop app); without it suggestions come from the online lookup. */
   placeIndex?: PlaceIndex
+  /** Mail, calendar, reminders and Notion for the Command Centre (whatever this host can reach). */
+  commandSources?: CommandSources
 }
+const centres = new WeakMap<object, CommandCentre>()
 
 type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
 
 export function coreHandlers(c: Core) {
   const r = c.repos
   const changed = (entity: Entity) => c.emit({ type: 'data-changed', entity })
+  // One Command Centre per database (handlers are rebuilt per call; its caches must survive).
+  let cc = centres.get(r)
+  if (!cc) centres.set(r, (cc = new CommandCentre(r, c.commandSources ?? {}, changed)))
+  const centre = cc
   const weatherCache = new Map<string, { at: number; data: Weather }>()
   const weatherFor = async (loc: Location): Promise<Weather> => {
     const key = placeKey(loc)
@@ -106,6 +114,15 @@ export function coreHandlers(c: Core) {
     'memory.engine': async () => ({ semantic: await c.memory.semanticAvailable(), error: c.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
     'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
 
+    'command.overview': (o) => centre.overview(o),
+    'command.seen': () => centre.seen(),
+    'command.recommendation': (id, a, h) => centre.recommendation(id, a, h),
+    'command.complete': (id) => centre.complete(id),
+    'command.postpone': (id, d) => centre.postpone(id, d),
+    'command.setLevel': (id, l) => centre.setLevel(id, l),
+    'command.addTask': (t) => centre.addTask(t),
+    'command.addProject': (n) => centre.addProject(n),
+    'command.note': (w) => centre.note(w),
     'tasks.list': (filter) => r.tasks.list(filter ?? 'open'),
     'tasks.add': (t) => {
       const x = r.tasks.add(t)

@@ -170,6 +170,20 @@ test('changes on the Mac appear on the website live', async () => {
   expect(((await webCall('settings.get')) as { hotkey: string }).hotkey).toBe('Alt+Space') // device setting stays on the Mac
 })
 
+test('contacts and their interactions sync both ways, including deletes', async () => {
+  const names = async (c: typeof webCall) => ((await c('contacts.list')) as { name: string }[]).map((x) => x.name)
+  const m = (await macCall('contacts.create', { name: 'Mac Friend', birthday: '--03-09', tags: ['hockey'] })) as { id: number }
+  await macCall('contacts.addInteraction', { contactId: m.id, kind: 'call', occurredAt: '2026-12-01', summary: 'Season plans' })
+  await expect.poll(() => names(webCall), { timeout: 15000 }).toContain('Mac Friend')
+  const onWeb = ((await webCall('contacts.list')) as { id: number; name: string; tags: string[] }[]).find((x) => x.name === 'Mac Friend')!
+  expect(onWeb.tags).toEqual(['hockey'])
+  await expect.poll(async () => ((await webCall('contacts.get', onWeb.id)) as { interactions: { summary: string }[] }).interactions.map((i) => i.summary), { timeout: 15000 }).toEqual(['Season plans'])
+  await webCall('contacts.create', { name: 'Web Friend' })
+  await expect.poll(() => names(macCall), { timeout: 15000 }).toContain('Web Friend')
+  await webCall('contacts.delete', onWeb.id)
+  await expect.poll(() => names(macCall), { timeout: 15000 }).toEqual(['Web Friend'])
+})
+
 test('the website shows the Mac app’s own panels, sent by the Mac', async () => {
   // The Mac publishes its panels shortly after signing in; the website then shows the same ones.
   await expect.poll(async () => ((await webCall('systems.list').catch(() => [])) as unknown[]).length, { timeout: 40000 }).toBe(10)

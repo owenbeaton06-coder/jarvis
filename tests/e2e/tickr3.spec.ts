@@ -1,5 +1,5 @@
 // TickR 3.0 end to end, in a throwaway profile with NO market-data keys: everything runs on the labelled
-// Yahoo Finance fallback (live network). Holdings mirror the real-world problem cases — a CSE penny stock,
+// Yahoo Finance fallback (live network). Made-up holdings covering the hard cases — a CSE listing,
 // an OTC ADR and a NASDAQ stock — and every section is opened and used through the real UI.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
@@ -29,8 +29,8 @@ test.beforeAll(async () => {
   if (await page.getByText('System config').isVisible()) await page.keyboard.press('Escape')
   const acct = (await call('finance.createAccount', { name: 'E2E Investments', kind: 'investment', currency: 'CAD' })) as { id: number }
   await call('finance.saveHolding', { accountId: acct.id, symbol: 'MSFT', exchange: 'NASDAQ', quantityMicro: 5_000_000, cost: 200_000, currency: 'USD', assetClass: 'stock' })
-  await call('finance.saveHolding', { accountId: acct.id, symbol: 'BYDDY', exchange: 'OTC', quantityMicro: 17_000_000, cost: 27_512, currency: 'USD', assetClass: 'stock' })
-  await call('finance.saveHolding', { accountId: acct.id, symbol: 'CACR', exchange: 'CSE', quantityMicro: 12_000_000_000, cost: 13_000, currency: 'CAD', assetClass: 'stock' })
+  await call('finance.saveHolding', { accountId: acct.id, symbol: 'NSRGY', exchange: 'OTC', quantityMicro: 20_000_000, cost: 200_000, currency: 'USD', assetClass: 'stock' })
+  await call('finance.saveHolding', { accountId: acct.id, symbol: 'GTII', exchange: 'CSE', quantityMicro: 100_000_000, cost: 80_000, currency: 'CAD', assetClass: 'stock' })
   await page.getByRole('tab', { name: 'Financial' }).click()
   await page.getByRole('button', { name: /Full workspace/ }).click()
   await page.getByRole('tab', { name: 'TickR' }).click()
@@ -43,7 +43,7 @@ test('Command Centre: keyless prices for CSE/OTC/NASDAQ, provider health, briefi
   await expect(page.getByTestId('tickr-command')).toBeVisible({ timeout: 60_000 })
   await page.getByTestId('quick-refresh').click()
   await expect.poll(async () => ((await call('finance.portfolio')) as { holdings: { symbol: string; value: number | null }[] }).holdings.filter((h) => h.value !== null).length, { timeout: 60_000 }).toBe(3)
-  const q = (await call('tickr.quote', 'CACR', 'CSE')) as { stamp: { source: string; freshness: string } }
+  const q = (await call('tickr.quote', 'GTII', 'CSE')) as { stamp: { source: string; freshness: string } }
   expect(q.stamp).toMatchObject({ source: 'Yahoo Finance' })
   expect(['delayed', 'stale']).toContain(q.stamp.freshness)
   await page.getByTestId('tc-refresh').click()

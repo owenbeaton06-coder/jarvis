@@ -2,7 +2,7 @@
 // Used by the Mac (SyncEngine), the server's per-user workspaces, and the hub that merges changes.
 import { z } from 'zod'
 
-export const SYNC_ENTITIES = ['project', 'conversation', 'message', 'memory', 'episode', 'task', 'note', 'report', 'notification', 'activity', 'setting'] as const
+export const SYNC_ENTITIES = ['project', 'conversation', 'message', 'memory', 'episode', 'task', 'note', 'report', 'notification', 'activity', 'setting', 'contact', 'interaction'] as const
 export type SyncEntity = (typeof SYNC_ENTITIES)[number]
 
 /** Fields whose value is another record's uid (local integer ids never leave a device). */
@@ -13,14 +13,15 @@ export const POINTERS: Partial<Record<SyncEntity, Record<string, SyncEntity>>> =
   episode: { conversationId: 'conversation' },
   task: { projectId: 'project' },
   note: { projectId: 'project' },
-  report: { conversationId: 'conversation' }
+  report: { conversationId: 'conversation' },
+  interaction: { contactId: 'contact' }
 }
 
 /** Records that are written once: no field merge, a second write is a no-op. */
 export const IMMUTABLE = new Set<SyncEntity>(['message'])
 
 /** Parent-first order for applying a batch (pointers resolve against rows applied earlier). */
-export const APPLY_ORDER: SyncEntity[] = ['setting', 'project', 'conversation', 'message', 'episode', 'memory', 'task', 'note', 'report', 'notification', 'activity']
+export const APPLY_ORDER: SyncEntity[] = ['setting', 'project', 'conversation', 'message', 'episode', 'memory', 'task', 'note', 'contact', 'interaction', 'report', 'notification', 'activity']
 
 /**
  * The part of Settings that follows the account. Everything else is per device: microphone,
@@ -52,6 +53,8 @@ export const RECORD_SCHEMAS: Record<SyncEntity, z.ZodType<Record<string, unknown
   report: z.object({ title: str(500), kind: z.enum(['web', 'news', 'company', 'compare', 'document']), query: str(4000), body: str(400_000), citations: str(200_000), status: z.enum(['running', 'done', 'error']), error: opt(4000), conversationId: ptr, createdAt: ts, updatedAt: ts }),
   notification: z.object({ kind: str(40), title: str(300), body: str(4000), level: z.enum(['info', 'warn', 'error']), readAt: z.string().max(40).nullable(), createdAt: ts }),
   activity: z.object({ tool: str(80), args: str(4100), status: z.enum(['ok', 'error', 'denied', 'pending']), approvedBy: z.enum(['auto', 'user']).nullable(), result: opt(4100), createdAt: ts }),
+  contact: z.object({ name: str(200), nickname: str(200), photo: str(400_000), birthday: str(10), phones: str(4000), emails: str(4000), location: str(300), address: str(1000), category: str(60), company: str(200), title: str(200), socials: str(4000), notes: str(40_000), tags: str(4000), dates: str(4000), favorite: z.boolean(), remind: z.boolean(), summary: str(8000), summaryAt: z.string().max(40).nullable(), createdAt: ts, updatedAt: ts }),
+  interaction: z.object({ contactId: z.string().max(80), kind: z.enum(['meeting', 'call', 'message', 'email', 'event', 'other']), occurredAt: ts, summary: str(8000), createdAt: ts }),
   // Settings travel flattened one level ("voice.tts") so the hub can merge them field by field.
   setting: z.record(z.string().max(80), z.unknown()).refine((v) => JSON.stringify(v).length < 200_000, 'settings too large')
 }

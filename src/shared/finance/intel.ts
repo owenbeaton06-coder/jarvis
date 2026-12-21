@@ -29,7 +29,7 @@ export interface AnnualYear {
 
 export interface AnnualFinancials {
   symbol: string
-  /** Reporting currency of the statements (may differ from the trading currency, e.g. CNY for BYDDY). */
+  /** Reporting currency of the statements (may differ from the trading currency, e.g. a US-listed ADR). */
   currency: string | null
   years: AnnualYear[]
   marketCap: number | null

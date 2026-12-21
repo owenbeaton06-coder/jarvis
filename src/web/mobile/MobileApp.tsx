@@ -88,7 +88,7 @@ function Home({ onChat, go }: { onChat: (focus?: boolean) => void; go: (t: Tab, 
       )}
       <div className="mt-3"><ClockWeather weatherOnly /></div>
       {/* The Mac app's panels: the ten systems (every feature opens from here) and System Status. */}
-      <button className="m-row mt-3" onClick={() => useStore.setState({ centerView: 'command' })} data-testid="m-command"><span className="flex-1 font-display text-[10.5px] tracking-[0.18em] text-accent uppercase">Command Centre</span><ChevronRight size={16} className="text-faint" /></button>
+      <button className="m-row mt-3" onClick={() => useStore.setState({ centerView: 'command' })} data-testid="m-command"><span className="flex-1 font-display text-[10.5px] tracking-[0.18em] text-accent uppercase">Command Centre</span><ChevronRight size={16} className="text-faint" /></button><button className="m-row mt-1.5" onClick={() => useStore.setState({ centerView: 'contacts' })} data-testid="m-contacts"><span className="flex-1 font-display text-[10.5px] tracking-[0.18em] text-accent uppercase">Contacts</span><ChevronRight size={16} className="text-faint" /></button>
       <div className="mt-3" data-testid="m-systems"><SystemNav /></div>
       <div className="mt-3"><SystemStatus /></div>
       <div className="m-card mt-3">

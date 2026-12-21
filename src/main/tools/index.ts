@@ -32,6 +32,7 @@ import { sonicTools } from './sonic'
 import { commsTools } from './comms'
 import { devusageTools } from './devusage'
 import { archiveIntelTools } from './archiveIntel'
+import { contactsTools } from './contacts'
 
 type Category = NonNullable<Tool['category']>
 const CATEGORY: Record<string, Category> = {
@@ -49,7 +50,7 @@ const CATEGORY: Record<string, Category> = {
 export const COMMAND_ONLY = new Set(['shell_run', 'run_script', 'file_move', 'file_trash'])
 
 export const ALL_TOOLS: Tool[] = [...coreTools, ...infoTools, ...desktopTools, ...automationTools, ...emailTools, ...browserTools, ...visionTools, ...systemTools, ...visualTools, ...jobTools, ...financeTools,
-  ...tickrTools, ...pluginTools, ...archiveTools, ...studioTools, ...documentTools, ...performanceTools, ...chessTools, ...scienceTools, ...designTools, ...webTools, ...looksTools, ...engineeringTools, ...siiTools, ...videoTools, ...knowledgeTools, ...workforceTools, ...hockeyTools, ...sonicTools, ...commsTools, ...devusageTools, ...archiveIntelTools].map((t) => ({
+  ...tickrTools, ...pluginTools, ...archiveTools, ...studioTools, ...documentTools, ...performanceTools, ...chessTools, ...scienceTools, ...designTools, ...webTools, ...looksTools, ...engineeringTools, ...siiTools, ...videoTools, ...knowledgeTools, ...workforceTools, ...hockeyTools, ...sonicTools, ...commsTools, ...devusageTools, ...archiveIntelTools, ...contactsTools].map((t) => ({
   ...t,
   category: t.category ?? CATEGORY[t.name] ?? 'system',
   modes: COMMAND_ONLY.has(t.name) ? ['command'] : t.modes

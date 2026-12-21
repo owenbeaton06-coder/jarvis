@@ -124,7 +124,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */
@@ -161,6 +161,7 @@ interface State {
   looksTick: number
   /** Bumped when tasks, projects, notifications or activity change (the Command Centre refreshes). */
   commandTick: number
+  contactsTick: number
   /** Software Engineering / Strategic Intelligence deep links (tab[:id]) and change counters. */
   engFocus: string | null
   engTick: number
@@ -284,6 +285,7 @@ export const useStore = create<State>(() => ({
   looksFocus: null,
   looksTick: 0,
   commandTick: 0,
+  contactsTick: 0,
   engFocus: null,
   engTick: 0,
   stratFocus: null,
@@ -551,6 +553,7 @@ export function handleEvent(e: MainEvent): void {
     case 'data-changed':
       if (e.entity === 'looks') set((st) => ({ looksTick: st.looksTick + 1 }))
       if (e.entity === 'tasks' || e.entity === 'projects' || e.entity === 'notifications' || e.entity === 'activity') set((st) => ({ commandTick: st.commandTick + 1 }))
+      if (e.entity === 'contacts') set((st) => ({ contactsTick: st.contactsTick + 1 }))
       if (e.entity === 'engineering') set((st) => ({ engTick: st.engTick + 1 }))
       if (e.entity === 'strategy') set((st) => ({ stratTick: st.stratTick + 1 }))
       if (e.entity === 'autonomy') set((st) => ({ autonomyTick: st.autonomyTick + 1 }))

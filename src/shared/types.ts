@@ -590,7 +590,7 @@ export type MainEvent =
   | { type: 'approval-request'; request: ApprovalRequest }
   | { type: 'approval-resolved'; id: string }
   | { type: 'memory-pending'; count: number }
-  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' | 'evolution' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'comms' | 'devusage' }
+  | { type: 'data-changed'; entity: 'tasks' | 'notes' | 'memories' | 'activity' | 'calendar' | 'reminders' | 'conversations' | 'reports' | 'mail' | 'projects' | 'notifications' | 'settings' | 'finance' | 'branches' | 'documents' | 'performance' | 'chess' | 'science' | 'tools' | 'looks' | 'engineering' | 'strategy' | 'autonomy' | 'evolution' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'comms' | 'devusage' | 'contacts' }
   | { type: 'tools-design-ops'; projectId: number; ops: unknown[] }
   | { type: 'account-status'; status: AccountStatus }
   | { type: 'mac-status'; status: import('./mobile').MacStatus }

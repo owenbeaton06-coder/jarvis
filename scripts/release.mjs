@@ -15,8 +15,12 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const version = pkg.version
 const signed = !!(process.env.CSC_NAME || process.env.CSC_LINK)
 const notarize = signed && !!(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
-const env = { ...process.env }
+// Public builds never carry this Mac's private local signing certificate (see build/afterPack.cjs).
+const env = { ...process.env, JARVIS_RELEASE: '1' }
 delete env.ELECTRON_RUN_AS_NODE
+// --url <base>: the installer's public host (e.g. a GitHub release); writes server/release-manifest.json.
+const urlArg = process.argv.indexOf('--url')
+const urlBase = urlArg > 0 ? process.argv[urlArg + 1]?.replace(/\/$/, '') : null
 
 if (!process.argv.includes('--skip-build')) {
   execFileSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit', env })
@@ -37,6 +41,7 @@ if (!process.argv.includes('--skip-build')) {
 const dmg = readdirSync(join(root, 'dist-release')).find((f) => f.endsWith('.dmg') && f.includes(version))
 if (!dmg) throw new Error(`No DMG for ${version} in dist-release/`)
 const file = `JARVIS-${version}-arm64.dmg`
+verify(join(root, 'dist-release', dmg))
 const outDir = join(root, 'server', 'releases')
 mkdirSync(outDir, { recursive: true })
 copyFileSync(join(root, 'dist-release', dmg), join(outDir, file))
@@ -47,4 +52,32 @@ const manifestPath = join(outDir, 'manifest.json')
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { releases: [] }
 manifest.releases = [entry, ...manifest.releases.filter((r) => r.version !== version)]
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
-console.log(`Published ${file} (${(entry.size / 1e6).toFixed(1)} MB, sha256 ${entry.sha256.slice(0, 12)}…, signed: ${signed}, notarized: ${notarize})`)
+if (urlBase) {
+  const pubPath = join(root, 'server', 'release-manifest.json')
+  const pub = existsSync(pubPath) ? JSON.parse(readFileSync(pubPath, 'utf8')) : { releases: [] }
+  pub.releases = [{ ...entry, url: `${urlBase}/${file}` }, ...pub.releases.filter((r) => !(r.version === version && r.arch === entry.arch))]
+  writeFileSync(pubPath, JSON.stringify(pub, null, 2) + '\n')
+  console.log(`Wrote the published entry (${urlBase}/${file}) to server/release-manifest.json — upload the DMG there before deploying.`)
+}
+console.log(`Built ${file} (${(entry.size / 1e6).toFixed(1)} MB, sha256 ${entry.sha256.slice(0, 12)}…, signed: ${signed}, notarized: ${notarize})`)
+
+/** The DMG must open, contain a validly signed JARVIS.app, and not be signed with this Mac's local certificate. */
+function verify(path) {
+  execFileSync('hdiutil', ['verify', path], { stdio: 'ignore' })
+  const mount = join(root, 'dist-release', 'verify-mount')
+  mkdirSync(mount, { recursive: true })
+  execFileSync('hdiutil', ['attach', path, '-nobrowse', '-readonly', '-mountpoint', mount], { stdio: 'ignore' })
+  try {
+    const app = join(mount, 'JARVIS.app')
+    if (!existsSync(app)) throw new Error('The DMG has no JARVIS.app.')
+    if (!existsSync(join(mount, 'Applications'))) throw new Error('The DMG has no Applications shortcut to drag into.')
+    execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'ignore' })
+    const detail = execFileSync('sh', ['-c', `codesign -dvv "${app}" 2>&1`], { encoding: 'utf8' })
+    if (!signed && /Authority=JARVIS Local Signing/.test(detail)) throw new Error('The public build is signed with this Mac\'s local certificate.')
+    const plist = readFileSync(join(app, 'Contents', 'Info.plist'), 'utf8')
+    if (!plist.includes(`<string>${version}</string>`)) throw new Error(`The app inside the DMG is not version ${version}.`)
+    console.log(`Verified: DMG opens, JARVIS.app ${version} is ${signed ? 'Developer ID' : 'ad-hoc'}-signed and intact.`)
+  } finally {
+    execFileSync('hdiutil', ['detach', mount, '-force'], { stdio: 'ignore' })
+  }
+}

@@ -1,6 +1,6 @@
 // Composition root: builds every service and exposes the RPC handlers.
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, nativeTheme, safeStorage, shell, systemPreferences } from 'electron'
-import { appendFileSync, constants as fsConstants, existsSync, mkdirSync, renameSync, statSync, watch } from 'node:fs'
+import { appendFileSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, renameSync, statSync, watch } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -17,6 +17,7 @@ import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
 import { app as electronApp } from 'electron'
 import { MarketService } from './finance/market/service'
 import { TickrEngine } from './finance/market/engine'
+import { UpdateChecker } from './update'
 import { TickrIntelligence } from './finance/market/intelligence'
 import { marketsOpenOrJustClosed } from './finance/market/hours'
 import type { AppModule } from './modules/types'
@@ -81,7 +82,7 @@ import { phonemizeBritish } from './voice/engine/kokoro'
 import { pronounce, type PronunciationEntry } from './voice/engine/pronunciation'
 import { listMacVoices } from './voice/tts'
 import { contactBookFor, coreHandlers, type Core, type Handlers } from './core/handlers'
-import { AccountService } from './account/service'
+import { AccountService, DEFAULT_SERVER } from './account/service'
 import { DocumentService } from './documents/service'
 import { PerformanceService } from './performance/service'
 import { ChessService } from './chess/service'
@@ -184,6 +185,7 @@ export class JarvisApp {
   readonly notifier: Notifier
   readonly memory: MemoryService
   readonly account: AccountService
+  updates?: UpdateChecker
   readonly library: LibraryService
   readonly archive: ArchiveService
   readonly studio: StudioService
@@ -923,6 +925,19 @@ export class JarvisApp {
       stored: () => this.emit({ type: 'data-changed', entity: 'notifications' }),
       line: (kind, vars) => this.personality.line(kind, vars)
     })
+    // Updates: ask the JARVIS website for a newer macOS release; tell the user once per version.
+    if (!process.env.JARVIS_TEST_NO_LOGIN && electronApp.isPackaged) {
+      const seenFile = join(this.paths.dataDir, 'update-seen.txt')
+      this.updates = new UpdateChecker({
+        current: electronApp.getVersion(),
+        arch: process.arch,
+        server: () => this.account.status().serverUrl ?? DEFAULT_SERVER,
+        notify: (title, body) => this.notifier.notify(title, body, 'system'),
+        seen: { get: () => (existsSync(seenFile) ? readFileSync(seenFile, 'utf8').trim() : null), set: (v) => writeFileSync(seenFile, v) },
+        log: this.log
+      })
+      this.updates.start()
+    }
     // Contacts: birthday and important-date reminders (a week before, the day before, on the day).
     const contactReminders = () => {
       if (this.locked) return
@@ -2275,7 +2290,7 @@ export class JarvisApp {
     return this.account.status().locked
   }
 
-  private static readonly LOCKED_OK = new Set(['account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.resolveChoice', 'account.signOut', 'settings.get', 'app.info', 'app.openExternal'])
+  private static readonly LOCKED_OK = new Set(['account.status', 'account.signIn', 'account.signUp', 'account.resetPassword', 'account.resolveChoice', 'account.signOut', 'settings.get', 'app.info', 'app.update', 'app.openExternal'])
 
   allowedWhileLocked(method: string, args: unknown[]): boolean {
     if (JarvisApp.LOCKED_OK.has(method)) return true
@@ -3618,6 +3633,7 @@ export class JarvisApp {
         if (u.protocol === 'https:' || u.protocol === 'http:') await shell.openExternal(u.toString())
       },
       'app.info': () => ({ version: app.getVersion(), dataDir: this.paths.dataDir, platform: process.platform }),
+      'app.update': (check?: unknown) => (check === true && this.updates ? this.updates.check() : (this.updates?.status() ?? { current: app.getVersion(), latest: null, available: false, checkedAt: null, url: null, notes: [], error: app.isPackaged ? null : 'Update checks run in the installed app.' })),
       ...this.financeHandlers(),
       ...this.archiveHandlers(),
       ...this.studioHandlers(),

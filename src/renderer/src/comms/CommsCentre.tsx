@@ -254,7 +254,7 @@ function Calls({ status }: { status: R | null }) {
           </label>
           <label className="mt-2 block text-[11px] text-faint">
             What should the call accomplish?
-            <textarea className="hud-input mt-0.5 !text-[12.5px]" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Book a table for two at 7:30 pm Friday under the name Owen; if 7:30 is taken, anything between 7 and 8:30." data-testid="comms-call-task" />
+            <textarea className="hud-input mt-0.5 !text-[12.5px]" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Book a table for two at 7:30 pm Friday under the name Alex; if 7:30 is taken, anything between 7 and 8:30." data-testid="comms-call-task" />
           </label>
           <label className="mt-2 block text-[11px] text-faint">
             Opening line (optional — the AI disclosure is always added)

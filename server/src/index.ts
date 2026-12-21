@@ -85,6 +85,7 @@ async function main() {
     billing: { stripe: env('STRIPE_SECRET_KEY') ? new StripeClient(env('STRIPE_SECRET_KEY')!) : null, webhookSecret: env('STRIPE_WEBHOOK_SECRET'), siteUrl, changed: (u) => workspaces.changed(u), audit: (userId, action, details) => owen.audit.log(action, { userId, appId: 'owen-billing' }, null, details), log },
     demo: { key: env('JARVIS_DEMO_GROQ_KEY') ?? operator.groq ?? null, dailyCap: Number(env('JARVIS_DEMO_DAILY_CAP') ?? 300) },
     releasesDir: resolve(process.env.RELEASES_DIR ?? join(here, '..', 'releases')),
+    publishedReleases: resolve(join(here, '..', 'release-manifest.json')),
     webRoot: resolve(process.env.WEB_ROOT ?? join(here, '..', '..', 'out', 'web')),
     log: process.env.LOG_REQUESTS === '1'
   })

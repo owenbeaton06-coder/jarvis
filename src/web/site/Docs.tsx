@@ -19,6 +19,39 @@ const PAGES: { slug: string; title: string; body: ReactNode }[] = [
     )
   },
   {
+    slug: 'install',
+    title: 'Install on every device',
+    body: (
+      <>
+        <p>The <Link to="/download">download centre</Link> detects your device and shows the right steps. One JARVIS account works on all of them.</p>
+        <h3>Mac (Apple silicon, macOS 14 or later)</h3>
+        <ul>
+          <li>Download the DMG, open it and drag JARVIS into Applications.</li>
+          <li>Until builds are notarized by Apple, macOS warns the first time: open System Settings → Privacy & Security and choose <b>Open Anyway</b>.</li>
+          <li>Each release lists its SHA-256 checksum; check it with <code>shasum -a 256</code> followed by the file name.</li>
+          <li>Intel Macs can’t run the app (its on-device voice and memory engine is built for Apple silicon); use JARVIS in the browser there.</li>
+        </ul>
+        <h3>iPhone and iPad</h3>
+        <ul>
+          <li>Open this site in Safari, sign in, tap Share → <b>Add to Home Screen</b>.</li>
+          <li>Notifications need iOS 16.4 or later and JARVIS opened from the Home Screen.</li>
+        </ul>
+        <h3>Android</h3>
+        <ul>
+          <li>Open this site in Chrome, sign in, then ⋮ → <b>Install app</b>.</li>
+        </ul>
+        <h3>Windows and Chromebook</h3>
+        <ul>
+          <li>Open JARVIS in Edge or Chrome and choose <b>Install</b> in the address bar. A native Windows app is not available.</li>
+        </ul>
+        <h3>Updates</h3>
+        <p>The web and installed apps update themselves. The Mac app checks for new versions twice a day and shows them in Settings → About; download the new version and replace the app — your data, keys and settings are kept.</p>
+        <h3>What stays on the Mac</h3>
+        <p>Computer control, the camera, Apple Calendar and Reminders, Messages and calls, Gmail and the large workspaces (TickR, Hockey, COSMOS, Sonic, Video) run only in the Mac app. Memory, conversations, projects, tasks, notes, contacts and settings sync everywhere.</p>
+      </>
+    )
+  },
+  {
     slug: 'mac',
     title: 'The Mac app',
     body: (

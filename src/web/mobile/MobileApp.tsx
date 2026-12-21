@@ -25,6 +25,9 @@ import { call } from '@renderer/lib/rpc'
 import { usePwa, type Push } from '../pwa'
 import { macLine, More, useMac, type MorePage } from './More'
 import { Voice } from './Voice'
+import { FeatureHub, openFeatureHub } from '@renderer/features/FeatureHub'
+import { Nexus } from '@renderer/nexus/Nexus'
+import { setMode } from '@renderer/state/store'
 import './mobile.css'
 
 type Tab = 'home' | 'intelligence' | 'voice' | 'memory' | 'more'
@@ -109,6 +112,7 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
   const [tab, setTab] = useState<Tab>('home')
   const centerView = useStore((s) => s.centerView)
   const universe = useStore((s) => s.memoryUniverse)
+  const nexus = useStore((s) => s.settings?.mode === 'nexus')
   const [chat, setChat] = useState(false)
   const [page, setPage] = useState<MorePage>(null)
   const main = useRef<HTMLElement>(null)
@@ -146,6 +150,7 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
             <span className="ml-auto" />
             <button className={`relative flex h-11 w-11 items-center justify-center ${unread ? 'text-amber' : 'text-muted'}`} onClick={() => go('more', 'alerts')} aria-label={unread ? `${unread} unread alerts` : 'Alerts'}><Bell size={19} />{unread > 0 && <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-amber" />}</button>
             <button className={`flex h-11 w-11 items-center justify-center ${chat ? 'text-accent' : 'text-muted'}`} onClick={() => (chat ? setChat(false) : openChat())} aria-label={chat ? 'Close chat' : 'Open chat'} aria-pressed={chat}><MessageSquare size={19} /></button>
+            <button className="flex h-11 w-11 items-center justify-center text-accent" onClick={openFeatureHub} aria-label="All features" data-testid="all-features"><LayoutGrid size={19} /></button>
           </div>
           {account && !connected && <div className="mb-1 rounded-lg bg-amber/10 px-3 py-1.5 text-center text-[12.5px] text-amber" role="status" data-testid="m-offline">{pwa.online ? 'Reconnecting to JARVIS…' : 'You’re offline. JARVIS will reconnect by itself; new messages can’t be sent yet.'}</div>}
         </header>
@@ -182,6 +187,15 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
           <div className="relative min-h-0 flex-1"><MemoryUniverse /></div>
         </div>
       )}
+      {nexus && (
+        <div className="fixed inset-0 z-30 flex flex-col bg-[#03070b]" style={{ paddingTop: 'env(safe-area-inset-top)' }} data-testid="m-nexus">
+          <div className="flex h-12 shrink-0 items-center px-1">
+            <button className="flex h-11 items-center gap-1 px-2 text-[15px] text-accent" onClick={() => void setMode('standby')}><ChevronLeft size={22} /> Back</button>
+          </div>
+          <div className="relative min-h-0 flex-1"><Nexus /></div>
+        </div>
+      )}
+      <FeatureHub afterOpen={(f) => (setChat(false), f.open.kind === 'deck' && go('intelligence'))} />
       <BriefingPanel />
       <Workspaces />
       <Settings />

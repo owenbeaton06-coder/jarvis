@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
+import { FEATURE_CATEGORIES, allFeatures } from '../../src/shared/features'
+
 const root = join(import.meta.dirname, '../..')
 const AUTH_PORT = 9998
 const PORT = 8788
@@ -185,6 +187,44 @@ test('the website shows the Mac app’s own panels, sent by the Mac', async () =
   await web.screenshot({ path: 'test-results/web-like-mac.png' })
 })
 
+test('the All Features button opens every feature’s real screen', async () => {
+  test.setTimeout(240_000) // opens every feature, one after another
+  const errors: string[] = []
+  web.on('pageerror', (e) => errors.push(e.message))
+  await web.getByTestId('all-features').click()
+  const hub = web.getByTestId('feature-hub')
+  await expect(hub).toBeVisible()
+  for (const c of FEATURE_CATEGORIES) await expect(hub.getByRole('region', { name: c.name })).toBeVisible()
+  // Search, then open: Archive Centre is one click away.
+  await hub.getByLabel('Search features').fill('archive')
+  await hub.getByTestId('feature-intel-archive').click()
+  await expect(hub).toBeHidden()
+  await expect(web.getByText(/Archive Centre/i).first()).toBeVisible()
+  // Favourites and recently used.
+  await web.keyboard.press('Meta+k')
+  await hub.getByRole('region', { name: 'Recently used' }).getByTestId('feature-intel-archive').waitFor()
+  await hub.getByRole('button', { name: 'Add TickR to favourites' }).first().click()
+  await hub.getByRole('button', { name: /^Favourites/ }).click()
+  await expect(hub.getByRole('region', { name: 'Favourites' }).getByTestId('feature-tickr')).toBeVisible()
+  await hub.getByRole('button', { name: /^All/ }).first().click()
+  // Planned features are shown but can't be opened.
+  await expect(hub.getByTestId('feature-bank-connections').first()).toBeDisabled()
+  // Every live feature opens and the hub gets out of the way.
+  for (const f of allFeatures().filter((x) => x.status === 'live')) {
+    if (!(await hub.isVisible())) await web.keyboard.press('Meta+k')
+    await hub.getByRole('region', { name: FEATURE_CATEGORIES.find((c) => c.id === f.category)!.name }).getByTestId(`feature-${f.id}`).click()
+    await expect(hub, f.id).toBeHidden()
+    await web.waitForTimeout(150)
+    for (let i = 0; i < 3; i++) await web.keyboard.press('Escape')
+  }
+  // Screens whose data lives on the Mac say so (this test Mac doesn't share its screens); anything else is a real fault.
+  expect(errors.filter((e) => !/JARVIS Mac app/.test(e))).toEqual([])
+  await web.keyboard.press('Meta+k')
+  await web.screenshot({ path: 'test-results/feature-hub.png' })
+  await web.keyboard.press('Escape')
+  await expect(hub).toBeHidden()
+})
+
 test('a key entered on the Mac is shared with the account but never shown to the browser', async () => {
   await macCall('secrets.set', 'tavily', 'tvly-e2e-abcdefghijklmnop4321')
   await expect.poll(async () => ((await webCall('secrets.status')) as { name: string; configured: boolean; hint: string }[]).find((s) => s.name === 'tavily'), { timeout: 15000 }).toMatchObject({ configured: true, hint: '4321' })
@@ -209,6 +249,14 @@ test('works at phone size without horizontal scrolling', async () => {
     expect(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   }
   await web.screenshot({ path: 'test-results/web-mobile.png' })
+  await web.getByTestId('all-features').click()
+  await expect(web.getByTestId('feature-hub')).toBeVisible()
+  expect(await web.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await web.waitForTimeout(400)
+  await web.screenshot({ path: 'test-results/feature-hub-phone.png' })
+  await web.getByTestId('feature-hub').getByTestId('feature-science-cosmos').first().click()
+  await expect(web.getByTestId('m-view')).toBeVisible()
+  await web.getByRole('button', { name: 'Back' }).first().click()
   await web.setViewportSize({ width: 1440, height: 900 })
   await web.screenshot({ path: 'test-results/web-desktop.png' })
 })

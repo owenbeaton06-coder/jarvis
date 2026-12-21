@@ -94,3 +94,13 @@
 /* Rows of tabs (Overview · Accounts · Transactions …) swipe sideways instead of being cut off. */
 .m-view .flex:not(.flex-col):has(> button + button + button):not(:has(> :not(button))) { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; overscroll-behavior-x: contain; }
 .m-view .flex:not(.flex-col):has(> button + button + button):not(:has(> :not(button))) > button { flex-shrink: 0; }
+/* Feature Hub on a phone: clear of the notch, search on its own full-width row, two cards across. */
+[data-mobile] .feature-hub { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+[data-mobile] .feature-hub .fh-head { flex-wrap: wrap; padding: 10px 14px 8px; }
+[data-mobile] .feature-hub .fh-sub { display: none; }
+[data-mobile] .feature-hub .fh-close { margin-left: auto; }
+[data-mobile] .feature-hub .fh-search { order: 3; width: 100%; margin-left: 0; height: 44px; }
+[data-mobile] .feature-hub .fh-search input { font-size: 16px; }
+[data-mobile] .feature-hub .fh-chips, [data-mobile] .feature-hub .fh-body { padding-left: 14px; padding-right: 14px; }
+[data-mobile] .feature-hub .fh-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)) !important; }
+[data-mobile] .feature-hub { background: #03070b; }

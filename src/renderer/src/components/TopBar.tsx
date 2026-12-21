@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Clapperboard, Newspaper } from 'lucide-react'
+import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Clapperboard, Newspaper, LayoutGrid } from 'lucide-react'
+import { openFeatureHub } from '../features/FeatureHub'
 import type { OperatingMode } from '@shared/types'
 import { load, openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
@@ -96,6 +97,14 @@ export function TopBar() {
         <IconChip icon={<Newspaper size={15} />} tone="off" title="Daily briefing: weather, calendar, tasks, reminders and news" onClick={() => void load.briefing()} />
         <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />
+        <button
+          className="no-drag ml-1 flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] px-2.5 font-display text-[10.5px] tracking-[0.16em] text-ink uppercase shadow-[0_0_14px_-4px_rgba(var(--accent-rgb),0.6)] transition-colors hover:bg-[rgba(var(--accent-rgb),0.2)]"
+          title="All Features: every JARVIS feature in one place (⌘K)"
+          onClick={openFeatureHub}
+          data-testid="all-features"
+        >
+          <LayoutGrid size={14} className="text-accent" /> All Features
+        </button>
       </div>
     </header>
   )

@@ -180,7 +180,7 @@ export function CommandView({ tick, go, open }: { tick: number; go: Go; open: Op
       </Panel>
     ),
     health: (
-      <Panel title="Data providers" kicker={c.cards.find((x) => x.id === 'health')?.why} testid="tc-health" right={<button className="text-[11px] text-accent hover:underline" onClick={() => go('setup')}>Settings & data health</button>}>
+      <Panel title="Data providers" kicker={c.cards.find((x) => x.id === 'health')?.why} testid="tc-health" right={<button className="text-[11px] text-accent hover:underline" onClick={() => go('setup')}>Data Health & settings</button>}>
         <div className="grid gap-1.5 md:grid-cols-3">
           {c.health.map((h) => (
             <div key={h.provider} className="text-[11.5px]">

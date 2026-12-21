@@ -6,6 +6,7 @@ import { AlertTriangle, Check, Download, FileUp, Plus, Trash2, X } from 'lucide-
 import type { AccountKind, FinAccount, FinCategory, FinGoal, FinReport, FinTransaction, Figure, ImportPreview, Portfolio } from '@shared/finance/types'
 import { format, formatMicro, parseAmount, parseMicro } from '@shared/finance/money'
 import { contributionFor, scenarios, yearly } from '@shared/finance/analysis'
+import { pickListing } from './listing'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { WsHeader } from '../workspaces/Workspaces'
@@ -751,7 +752,9 @@ function InvestmentsTab({ tick }: { tick: number }) {
                   const qtyMicro = parseMicro(h.quantity)
                   if (qtyMicro < 0) throw new Error('Quantity must be positive.')
                   if (h.assetClass !== 'fund' && h.assetClass !== 'bond' && qtyMicro % 1_000_000 !== 0) throw new Error('Enter whole shares only.')
-                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: h.symbol, exchange: h.exchange, quantityMicro: qtyMicro, cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), 'Holding saved')
+                  const l = await pickListing(h.symbol, h.exchange)
+                  const ex = l.exchange ?? h.exchange
+                  await run(() => call('finance.saveHolding', { accountId: Number(h.accountId), symbol: l.symbol, exchange: ex, name: l.name ?? undefined, quantityMicro: qtyMicro, cost: h.cost ? Math.abs(toMinor(h.cost, US.includes(h.exchange) ? 'USD' : 'CAD')) : null, assetClass: h.assetClass, currency: US.includes(h.exchange) ? 'USD' : 'CAD' }), `Saved ${l.symbol} on ${ex || 'a US exchange'}`)
                   setH({ ...h, symbol: '', quantity: '', cost: '' })
                 } catch (e) {
                   toast(errText(e), 'error')

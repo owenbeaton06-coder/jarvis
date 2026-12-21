@@ -3,6 +3,7 @@ import type { Db } from '../db/client'
 import type { AccountKind, FinAccount, FinCategory, FinGoal, FinHolding, FinQuote, FinSource, FinTransaction } from '@shared/finance/types'
 import { LIABILITY_KINDS } from '@shared/finance/types'
 import type { FxRate } from '@shared/finance/money'
+import { normaliseExchange as ex, parseTicker } from '@shared/finance/symbols'
 
 const now = () => new Date().toISOString()
 type R = Record<string, unknown>
@@ -243,33 +244,71 @@ export class Ledger {
   holdings(accountId?: number): FinHolding[] {
     return (this.raw.prepare(`SELECT * FROM fin_holdings ${accountId ? 'WHERE account_id = ?' : ''} ORDER BY symbol`).all(...(accountId ? [accountId] : [])) as R[]).map(holding)
   }
+  holding(id: number): FinHolding | null {
+    const r = this.raw.prepare('SELECT * FROM fin_holdings WHERE id = ?').get(id) as R | undefined
+    return r ? holding(r) : null
+  }
+  /**
+   * Add or edit a holding. Validated (ticker, exchange, quantity, cost, currency), refused when it would
+   * duplicate a position already in the account, and written in one transaction together with a permanent
+   * history entry (values before and after). Returns the row as saved.
+   */
   saveHolding(h: { id?: number; accountId: number; symbol: string; exchange?: string; name?: string; assetClass?: FinHolding['assetClass']; quantityMicro: number; cost?: number | null; currency?: string; source?: FinSource }, actor = 'user'): FinHolding {
     const a = this.account(h.accountId)
     if (!a) throw new LedgerError(`No account #${h.accountId}.`)
     if (!Number.isSafeInteger(h.quantityMicro) || h.quantityMicro < 0) throw new LedgerError('Quantity must be zero or more.')
+    if (h.cost != null && (!Number.isSafeInteger(h.cost) || h.cost < 0)) throw new LedgerError('Cost must be zero or more (a whole number of cents).')
+    const listing = parseTicker(h.symbol, h.exchange ?? null)
+    if (!listing) throw new LedgerError(`“${h.symbol}” is not a valid ticker symbol.`)
+    const { symbol: sym, exchange } = listing
+    const before = h.id ? this.holding(h.id) : null
+    if (h.id && !before) throw new LedgerError(`No holding #${h.id} (it may have been removed).`)
+    const ccy = (h.currency ?? before?.currency ?? a.currency).toUpperCase()
+    if (!CCY.test(ccy)) throw new LedgerError(`Currency must be a 3-letter code (got ${h.currency}).`)
+    const clash = this.raw.prepare('SELECT id FROM fin_holdings WHERE account_id = ? AND symbol = ? AND exchange = ? AND id != ?').get(h.accountId, sym, exchange, h.id ?? -1) as { id: number } | undefined
+    if (clash) throw new LedgerError(`${sym}${exchange ? ` on ${exchange}` : ''} is already in ${a.name}. Edit that holding or record a trade instead of adding it twice.`)
     const t = now()
-    const sym = h.symbol.trim().toUpperCase()
-    if (h.id) {
-      this.raw.prepare('UPDATE fin_holdings SET symbol = ?, exchange = ?, name = ?, asset_class = ?, quantity_micro = ?, cost_minor = ?, as_of = ?, updated_at = ? WHERE id = ?').run(sym, h.exchange ?? '', h.name ?? '', h.assetClass ?? 'stock', h.quantityMicro, h.cost ?? null, t, t, h.id)
-      this.audit(actor, 'update', 'holding', h.id, sym)
-      return this.holdings().find((x) => x.id === h.id)!
-    }
-    const id = Number(
-      this.raw
-        .prepare('INSERT INTO fin_holdings (account_id, symbol, exchange, name, asset_class, quantity_micro, cost_minor, currency, source, as_of, verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(h.accountId, sym, h.exchange ?? '', h.name ?? '', h.assetClass ?? 'stock', h.quantityMicro, h.cost ?? null, (h.currency ?? a.currency).toUpperCase(), h.source ?? 'manual', t, (h.source ?? 'manual') === 'jarvis' ? 0 : 1, t, t).lastInsertRowid
-    )
-    this.audit(actor, 'create', 'holding', id, sym)
-    return this.holdings().find((x) => x.id === id)!
+    const id = this.raw.transaction(() => {
+      let id = h.id
+      if (id) {
+        this.raw.prepare('UPDATE fin_holdings SET account_id = ?, symbol = ?, exchange = ?, name = ?, asset_class = ?, quantity_micro = ?, cost_minor = ?, currency = ?, as_of = ?, updated_at = ? WHERE id = ?').run(h.accountId, sym, exchange, h.name ?? before!.name ?? '', h.assetClass ?? before!.assetClass ?? 'stock', h.quantityMicro, h.cost ?? null, ccy, t, t, id)
+        this.audit(actor, 'update', 'holding', id, sym)
+      } else {
+        id = Number(
+          this.raw
+            .prepare('INSERT INTO fin_holdings (account_id, symbol, exchange, name, asset_class, quantity_micro, cost_minor, currency, source, as_of, verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(h.accountId, sym, exchange, h.name ?? '', h.assetClass ?? 'stock', h.quantityMicro, h.cost ?? null, ccy, h.source ?? 'manual', t, (h.source ?? 'manual') === 'jarvis' ? 0 : 1, t, t).lastInsertRowid
+        )
+        this.audit(actor, 'create', 'holding', id, sym)
+      }
+      this.holdingEvent(id, before ? 'edit' : 'add', before, this.holding(id), actor)
+      return id
+    })()
+    return this.holding(id)!
   }
   deleteHolding(id: number, actor = 'user'): boolean {
-    const ok = this.raw.prepare('DELETE FROM fin_holdings WHERE id = ?').run(id).changes > 0
-    if (ok) this.audit(actor, 'delete', 'holding', id)
-    return ok
+    const before = this.holding(id)
+    if (!before) return false
+    this.raw.transaction(() => {
+      this.raw.prepare('DELETE FROM fin_holdings WHERE id = ?').run(id)
+      this.audit(actor, 'delete', 'holding', id)
+      this.holdingEvent(id, 'remove', before, null, actor)
+    })()
+    return true
+  }
+  private holdingEvent(id: number, action: 'add' | 'edit' | 'remove', before: FinHolding | null, after: FinHolding | null, actor: string): void {
+    const pick = (x: FinHolding | null) => (x ? JSON.stringify({ accountId: x.accountId, symbol: x.symbol, exchange: x.exchange, quantityMicro: x.quantityMicro, cost: x.cost, currency: x.currency, assetClass: x.assetClass }) : null)
+    const ref = (after ?? before)!
+    this.raw.prepare('INSERT INTO fin_holding_events (holding_id, account_id, action, symbol, exchange, before, after, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, ref.accountId, action, ref.symbol, ref.exchange, pick(before), pick(after), actor, now())
+  }
+  /** The permanent history of holding changes (newest first). */
+  holdingEvents(o: { holdingId?: number; limit?: number } = {}): { id: number; holdingId: number; accountId: number; action: string; symbol: string; exchange: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; actor: string; at: string }[] {
+    const rows = this.raw.prepare(`SELECT * FROM fin_holding_events ${o.holdingId ? 'WHERE holding_id = ?' : ''} ORDER BY id DESC LIMIT ?`).all(...(o.holdingId ? [o.holdingId] : []), o.limit ?? 200) as R[]
+    return rows.map((r) => ({ id: r.id as number, holdingId: r.holding_id as number, accountId: r.account_id as number, action: r.action as string, symbol: r.symbol as string, exchange: r.exchange as string, before: r.before ? JSON.parse(r.before as string) : null, after: r.after ? JSON.parse(r.after as string) : null, actor: r.actor as string, at: r.at as string }))
   }
   addQuote(q: FinQuote, actor = 'user'): void {
     const micro = q.priceMicro ?? q.price * 10_000
-    this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0)
+    this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), ex(q.exchange), Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0)
     this.audit(actor, 'quote', 'quote', null, `${q.symbol} ${q.price} ${q.currency} (${q.source})`)
   }
   /**
@@ -280,30 +319,30 @@ export class Ledger {
     const micro = q.priceMicro ?? q.price * 10_000
     const day = q.asOf.slice(0, 10)
     this.raw.transaction(() => {
-      this.raw.prepare("DELETE FROM fin_quotes WHERE symbol = ? AND exchange = ? AND source = ? AND substr(as_of, 1, 10) = ?").run(q.symbol.toUpperCase(), q.exchange, q.source, day)
-      this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed, previous_close_micro, freshness, rejected) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), q.exchange, Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0, q.previousCloseMicro, q.freshness, q.rejected ?? null)
+      this.raw.prepare("DELETE FROM fin_quotes WHERE symbol = ? AND exchange = ? AND source = ? AND substr(as_of, 1, 10) = ?").run(q.symbol.toUpperCase(), ex(q.exchange), q.source, day)
+      this.raw.prepare('INSERT INTO fin_quotes (symbol, exchange, price_minor, price_micro, currency, as_of, source, delayed, previous_close_micro, freshness, rejected) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(q.symbol.toUpperCase(), ex(q.exchange), Math.round(micro / 10_000), micro, q.currency, q.asOf, q.source, q.delayed ? 1 : 0, q.previousCloseMicro, q.freshness, q.rejected ?? null)
     })()
   }
   /** Latest usable quote from (or not from) the given sources: the user's own price vs a provider's. */
   latestQuoteFrom(symbol: string, exchange: string, sources: string[], from: boolean): FinQuote | null {
     const marks = sources.map(() => '?').join(', ')
-    const r = this.raw.prepare(`SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL AND source ${from ? '' : 'NOT '}IN (${marks}) ORDER BY as_of DESC, id DESC LIMIT 1`).get(symbol.toUpperCase(), exchange, ...sources) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
+    const r = this.raw.prepare(`SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL AND source ${from ? '' : 'NOT '}IN (${marks}) ORDER BY as_of DESC, id DESC LIMIT 1`).get(symbol.toUpperCase(), ex(exchange), ...sources) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
     return r ? { ...r, delayed: !!r.delayed } : null
   }
   /** Mark (or clear, with null) the provider quotes of a listing as belonging to a different company. */
   setQuotesRejected(symbol: string, exchange: string, sources: string[], reason: string | null, actor = 'user'): number {
     const marks = sources.map(() => '?').join(', ')
-    const n = this.raw.prepare(`UPDATE fin_quotes SET rejected = ? WHERE symbol = ? AND exchange = ? AND source IN (${marks}) AND (rejected IS NULL) = ?`).run(reason, symbol.toUpperCase(), exchange, ...sources, reason === null ? 0 : 1).changes
+    const n = this.raw.prepare(`UPDATE fin_quotes SET rejected = ? WHERE symbol = ? AND exchange = ? AND source IN (${marks}) AND (rejected IS NULL) = ?`).run(reason, symbol.toUpperCase(), ex(exchange), ...sources, reason === null ? 0 : 1).changes
     if (n) this.audit(actor, reason === null ? 'quote-accept' : 'quote-reject', 'quote', null, `${symbol.toUpperCase()} ${exchange}: ${reason ?? 'confirmed as the right company'}`)
     return n
   }
   /** The latest quote with the provider's previous close and freshness (when it came from the provider). */
   latestQuoteDetail(symbol: string, exchange: string): (FinQuote & { previousCloseMicro: number | null; freshness: string | null }) | null {
-    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed, previous_close_micro AS previousCloseMicro, freshness FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number; previousCloseMicro: number | null; freshness: string | null }) | undefined
+    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed, previous_close_micro AS previousCloseMicro, freshness FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), ex(exchange)) as (Omit<FinQuote, 'delayed'> & { delayed: number; previousCloseMicro: number | null; freshness: string | null }) | undefined
     return r ? { ...r, delayed: !!r.delayed } : null
   }
   latestQuote(symbol: string, exchange: string): FinQuote | null {
-    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), exchange) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
+    const r = this.raw.prepare('SELECT symbol, exchange, price_minor AS price, coalesce(price_micro, price_minor * 10000) AS priceMicro, currency, as_of AS asOf, source, delayed FROM fin_quotes WHERE symbol = ? AND exchange = ? AND rejected IS NULL ORDER BY as_of DESC, id DESC LIMIT 1').get(symbol.toUpperCase(), ex(exchange)) as (Omit<FinQuote, 'delayed'> & { delayed: number }) | undefined
     return r ? { ...r, delayed: !!r.delayed } : null
   }
 

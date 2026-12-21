@@ -16,6 +16,7 @@ import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
 import { app as electronApp } from 'electron'
 import { MarketService } from './finance/market/service'
+import { TickrEngine } from './finance/market/engine'
 import { TickrIntelligence } from './finance/market/intelligence'
 import { marketsOpenOrJustClosed } from './finance/market/hours'
 import type { AppModule } from './modules/types'
@@ -217,6 +218,7 @@ export class JarvisApp {
   /** TickR: market data and stock intelligence on the finance ledger (one source of truth). */
   readonly market: MarketService
   readonly tickr: TickrIntelligence
+  readonly tickr4: TickrEngine
   readonly brainRuns: BrainRuns
   readonly monitor: SystemMonitor
   personality!: PersonalityService
@@ -350,6 +352,7 @@ export class JarvisApp {
       fallback: () => true
     })
     this.tickr = new TickrIntelligence({ market: this.market, complete: (p) => this.provider().complete(p), aiReady: () => this.providers.canSend().ok, log: this.log })
+    this.tickr4 = new TickrEngine({ market: this.market, nextRefresh: () => this.repos.jobs.byKey('system:finance-market')?.runAt ?? null, log: this.log })
     // Provider prices stored before the identity check existed may belong to another company that
     // shares the ticker; set those aside now so no value is built on them.
     try {
@@ -1401,7 +1404,7 @@ export class JarvisApp {
 
   /** TickR price refresh: every 15 minutes while US/Canadian markets are open, only with a Twelve Data key. */
   private ensureMarketJob(): void {
-    this.jobs.ensure('system:finance-market', { kind: 'system', title: 'Market prices (TickR)', objective: 'Refreshes your holdings’ prices from Twelve Data while markets are open, updates investment values, re-evaluates recommendations and checks your alerts. Never trades.', recur: 'every:15m', payload: { task: 'finance.market' }, priority: 4 }, !!this.vault.get('twelvedata') || !!this.vault.get('alphavantage'))
+    this.jobs.ensure('system:finance-market', { kind: 'system', title: 'Market prices (TickR)', objective: 'Refreshes your holdings’ prices from Twelve Data while markets are open, updates investment values, re-evaluates recommendations and checks your alerts. Never trades.', recur: 'every:15m', payload: { task: 'finance.market' }, priority: 4 }, !!this.vault.get('twelvedata') || !!this.vault.get('alphavantage') || this.market.fallbackOn())
   }
 
   private docWatchers: import('node:fs').FSWatcher[] = []
@@ -2079,7 +2082,12 @@ export class JarvisApp {
       'finance.deleteGoal': (id: number) => w(() => L.deleteGoal(id)),
       'finance.setRecurring': (key: string, accountId: number, status: 'confirmed' | 'dismissed') => w(() => L.setRecurringStatus(key, accountId, z.enum(['confirmed', 'dismissed']).parse(status))),
       'finance.holdings': () => L.holdings(),
-      'finance.saveHolding': (h: unknown) => w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional(), currency: z.string().length(3).optional() }).parse(h))),
+      'finance.saveHolding': (h: unknown) => {
+        const saved = w(() => L.saveHolding(z.object({ id: z.number().int().optional(), accountId: z.number().int(), symbol: z.string().min(1).max(15), exchange: z.string().max(10).optional(), name: z.string().max(80).optional(), assetClass: z.enum(['stock', 'etf', 'fund', 'bond', 'cash', 'crypto', 'other']).optional(), quantityMicro: minor.min(0), cost: minor.nullable().optional(), currency: z.string().length(3).optional() }).parse(h)))
+        // Priced straight away (not at the next 15-minute refresh); views refresh again when it lands.
+        void this.tickr4.priceListing(saved.symbol, saved.exchange).then((r) => r.priced && changed())
+        return saved
+      },
       'finance.deleteHolding': (id: number) => w(() => L.deleteHolding(id)),
       'finance.addQuote': (q: unknown) =>
         w(() => {
@@ -2100,7 +2108,7 @@ export class JarvisApp {
       'tickr.refresh': () => this.market.refreshPortfolio(),
       'tickr.search': (q: string) => this.market.search(z.string().max(60).parse(q)),
       'tickr.quote': (s: string, e: string) => this.market.quote(sym.parse(s), exch.parse(e ?? '')),
-      'tickr.history': (s: string, e: string, range: string) => this.market.history(sym.parse(s), exch.parse(e ?? ''), z.enum(['1m', '3m', '6m', 'ytd', '1y', '5y']).parse(range)),
+      'tickr.history': (s: string, e: string, range: string) => this.market.history(sym.parse(s), exch.parse(e ?? ''), z.enum(['1d', '5d', '1m', '3m', '6m', 'ytd', '1y', '5y', 'max']).parse(range)),
       'tickr.company': (s: string, e: string) => this.market.company(sym.parse(s), exch.parse(e ?? '')),
       'tickr.recommendation': (s: string, e: string, narrative?: boolean) => this.market.recommendation(sym.parse(s), exch.parse(e ?? ''), { narrative: !!narrative }),
       'tickr.recommendations': () => this.market.recommendations(),
@@ -2109,7 +2117,9 @@ export class JarvisApp {
       'tickr.trades': (o?: { symbol?: string; accountId?: number }) => this.market.trades({ symbol: o?.symbol ? sym.parse(o.symbol) : undefined, accountId: o?.accountId ? z.number().int().positive().parse(o.accountId) : undefined }),
       'tickr.recordTrade': (t: unknown) => {
         const v = z.object({ accountId: z.number().int().positive(), symbol: sym, exchange: exch.optional(), side: z.enum(['buy', 'sell']), date: day, quantityMicro: z.number().int().positive(), priceMicro: z.number().int().positive(), feesMinor: z.number().int().min(0).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), name: z.string().max(120).optional() }).parse(t)
-        return { trade: this.market.recordTrade(v).trade }
+        const trade = this.market.recordTrade(v).trade
+        void this.tickr4.priceListing(trade.symbol, trade.exchange).then((r) => r.priced && changed())
+        return { trade }
       },
       'tickr.undoTrade': (id: number) => this.market.undoTrade(z.number().int().positive().parse(id)),
       'tickr.previewHoldings': (text: string) => this.market.previewHoldings(z.string().max(2_000_000).parse(text)),
@@ -2151,6 +2161,27 @@ export class JarvisApp {
       'tickr3.health': () => this.market.health(),
       'tickr3.setFallback': (on: unknown) => this.market.setFallback(on === true),
       'tickr3.fallback': () => this.market.fallbackOn(),
+      // TICKR 4.0 data engine
+      'tickr4.resolve': (input: unknown, e?: unknown) => this.tickr4.resolve(z.string().min(1).max(30).parse(input), e == null ? null : z.string().max(20).parse(e)),
+      'tickr4.listingFixes': () => this.tickr4.listingFixes(),
+      'tickr4.applyListingFixes': async (fixes: unknown) => {
+        const r = await this.tickr4.applyListingFixes(z.array(z.object({ holdingId: z.number().int().positive(), exchange: z.string().max(10) })).max(50).parse(fixes))
+        changed()
+        return r
+      },
+      'tickr4.health': () => this.tickr4.dataHealth(),
+      'tickr4.refreshListing': async (s: unknown, e: unknown) => {
+        const r = await this.tickr4.refreshListing(sym.parse(s), exch.parse(e ?? ''))
+        changed()
+        return r
+      },
+      'tickr4.signals': () => this.tickr4.holdingSignals(),
+      'tickr4.holdingEvents': (id?: unknown) => L.holdingEvents({ holdingId: id == null ? undefined : z.number().int().positive().parse(id), limit: 300 }),
+      'tickr4.stage': (s: unknown, e: unknown, stage: unknown) => {
+        const a = [sym.parse(s), exch.parse(e ?? '')] as const
+        const k = z.enum(['quote', 'trend', 'fundamentals', 'news', 'risk']).parse(stage)
+        return k === 'quote' ? this.tickr4.stageQuote(...a) : k === 'trend' ? this.tickr4.stageTrend(...a) : k === 'fundamentals' ? this.tickr4.stageFundamentals(...a) : k === 'news' ? this.tickr4.stageNews(...a) : this.tickr4.stageRisk(...a)
+      },
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
       'finance.audit': () => L.auditLog(300),
       'finance.export': () => L.exportAll()

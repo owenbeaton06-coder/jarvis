@@ -7,18 +7,19 @@
 import type { Candle, MarketQuote, NewsItem, SearchHit } from '@shared/finance/market'
 import type { AnnualFinancials } from '@shared/finance/intel'
 import { MarketError } from './twelvedata'
+import { parseTicker, providerSymbols } from '@shared/finance/symbols'
 
 export const YAHOO = 'Yahoo Finance'
 
-/** Yahoo's suffix for each exchange JARVIS records ('' / NYSE / NASDAQ / OTC have none). */
-const SUFFIX: Record<string, string> = { TSX: '.TO', XTSE: '.TO', TSXV: '.V', XTSX: '.V', CSE: '.CN', NEO: '.NE', LSE: '.L', XLON: '.L', ASX: '.AX', HKEX: '.HK', XETRA: '.DE', FRA: '.F', EPA: '.PA', AMS: '.AS', SIX: '.SW', TSE: '.T' }
+
 const FROM_YAHOO: Record<string, string> = { TOR: 'TSX', VAN: 'TSXV', CNQ: 'CSE', NEO: 'NEO', NYQ: 'NYSE', NMS: 'NASDAQ', NGM: 'NASDAQ', NCM: 'NASDAQ', ASE: 'NYSE', PCX: 'NYSE', BTS: 'NYSE', PNK: 'OTC', OQB: 'OTC', OQX: 'OTC', OEM: 'OTC', OBB: 'OTC', LSE: 'LSE', ASX: 'ASX', HKG: 'HKEX', GER: 'XETRA', FRA: 'FRA', PAR: 'EPA', AMS: 'AMS', EBS: 'SIX', JPX: 'TSE' }
 const COUNTRY: Record<string, string> = { TSX: 'Canada', TSXV: 'Canada', CSE: 'Canada', NEO: 'Canada', NYSE: 'United States', NASDAQ: 'United States', OTC: 'United States', LSE: 'United Kingdom', ASX: 'Australia', HKEX: 'Hong Kong', XETRA: 'Germany', FRA: 'Germany', EPA: 'France', AMS: 'Netherlands', SIX: 'Switzerland', TSE: 'Japan' }
 
 export function yahooSymbol(symbol: string, exchange: string): string {
-  const s = symbol.toUpperCase().replace(/\.(TO|V|CN|NE|TRT|TRV)$/, '')
+  const s = symbol.toUpperCase()
   if (s.startsWith('^') || s.includes('=')) return s
-  return `${s.replace(/\./g, '-')}${SUFFIX[exchange.toUpperCase()] ?? ''}`
+  const p = parseTicker(s, exchange || null) ?? { symbol: s.replace(/\.(TO|V|CN|NE|TRT|TRV)$/, ''), exchange }
+  return providerSymbols(p.symbol, p.exchange).yahoo
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -27,6 +28,8 @@ export interface YahooDeps {
   fetch?: (url: string, init?: RequestInit) => Promise<Response>
   now?: () => Date
   base?: string
+  /** Pause before the single retry (default 500 ms). */
+  retryMs?: number
   /** Called after each request (provider health). */
   observe?: (ok: boolean, ms: number, error?: string) => void
 }
@@ -36,6 +39,11 @@ export class Yahoo {
   private recent: number[] = []
   constructor(private d: YahooDeps = {}) {}
 
+  /** Requests in the last minute (Yahoo is throttled to 90). */
+  minuteUsage(): { used: number; limit: number } {
+    const t = Date.now()
+    return { used: this.recent.filter((x) => t - x < 60_000).length, limit: 90 }
+  }
   private now(): Date {
     return this.d.now?.() ?? new Date()
   }
@@ -54,8 +62,12 @@ export class Yahoo {
     this.recent.push(Date.now())
     const started = Date.now()
     let res: Response
+    const once = () => (this.d.fetch ?? fetch)(`${this.d.base ?? `https://${host}.finance.yahoo.com`}${path}`, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh) JARVIS-TickR/4.0', Accept: 'application/json' } })
+    const pause = () => new Promise((r) => setTimeout(r, this.d.retryMs ?? 500))
     try {
-      res = await (this.d.fetch ?? fetch)(`${this.d.base ?? `https://${host}.finance.yahoo.com`}${path}`, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh) JARVIS-TickR/3.0', Accept: 'application/json' } })
+      // One retry after a short pause for a dropped connection or a server error.
+      res = await once().catch(async () => (await pause(), once()))
+      if (res.status >= 500) (await pause(), (res = await once()))
     } catch (e) {
       const m = `Yahoo Finance could not be reached (${e instanceof Error ? e.message : String(e)}).`
       this.d.observe?.(false, Date.now() - started, m)
@@ -122,16 +134,18 @@ export class Yahoo {
     }
   }
 
-  /** Daily (or weekly for long ranges) bars, oldest first. */
-  async history(symbol: string, exchange: string, range: '1mo' | '3mo' | '6mo' | 'ytd' | '1y' | '2y' | '5y', interval: '1d' | '1wk' = '1d'): Promise<Candle[]> {
+  /** Bars, oldest first: intraday (5m/30m, timestamped), daily, weekly or monthly. */
+  async history(symbol: string, exchange: string, range: '1d' | '5d' | '1mo' | '3mo' | '6mo' | 'ytd' | '1y' | '2y' | '5y' | 'max', interval: '5m' | '30m' | '1d' | '1wk' | '1mo' = '1d'): Promise<Candle[]> {
     const { ts, q } = await this.chart(symbol, exchange, range, interval)
+    const intraday = interval.endsWith('m') && interval !== '1mo'
     const out: Candle[] = []
     ts.forEach((t, i) => {
       const close = q.close?.[i]
       if (close === null || close === undefined || !Number.isFinite(close)) return
-      out.push({ t: new Date(t * 1000).toISOString().slice(0, 10), open: q.open?.[i] ?? null, high: q.high?.[i] ?? null, low: q.low?.[i] ?? null, close, volume: q.volume?.[i] ?? null })
+      const at = new Date(t * 1000).toISOString()
+      out.push({ t: intraday ? at.slice(0, 16) + 'Z' : at.slice(0, 10), open: q.open?.[i] ?? null, high: q.high?.[i] ?? null, low: q.low?.[i] ?? null, close, volume: q.volume?.[i] ?? null })
     })
-    // One bar per day (Yahoo can repeat today's partial bar).
+    // One bar per period (Yahoo can repeat the current partial bar).
     return out.filter((c, i) => i === out.length - 1 || out[i + 1].t !== c.t)
   }
 

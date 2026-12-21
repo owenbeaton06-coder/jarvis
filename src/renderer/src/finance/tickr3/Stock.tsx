@@ -12,16 +12,22 @@ import { CompanyLogo, ExchangeTag } from '../tickr/brand'
 import { ReportView } from './Research'
 import { act, ago, Assessment, big, Btn, Delta, ErrorNote, Fresh, Loading, Muted, Panel, pct, PriceChart, px, ScoreBar, Stat, TONE, useLoad, YearBars } from './ui'
 import type { Go } from './Command'
+import { Pipeline, RiskPanel, TrendPanel, useStages, PriceKindTag, type Stages } from './Pipeline'
 
 const RANGES: { id: HistoryRange | '2y'; label: string; days: number }[] = [
+  { id: '1d', label: '1D', days: 0 },
+  { id: '5d', label: '5D', days: 0 },
   { id: '1m', label: '1M', days: 23 },
   { id: '3m', label: '3M', days: 66 },
   { id: '6m', label: '6M', days: 130 },
   { id: 'ytd', label: 'YTD', days: 0 },
   { id: '1y', label: '1Y', days: 252 },
   { id: '2y', label: '2Y', days: 520 },
-  { id: '5y', label: '5Y', days: 0 }
+  { id: '5y', label: '5Y', days: 0 },
+  { id: 'max', label: 'MAX', days: 0 }
 ]
+/** Ranges fetched on demand (intraday, weekly and monthly bars) rather than cut from the daily history. */
+const REMOTE = new Set(['1d', '5d', '5y', 'max'])
 const QUESTIONS = ['Is this company fundamentally strong?', 'Why has this stock moved recently?', 'What are the biggest risks?', 'Is the valuation high?', 'What would need to happen for this company to grow?', 'What is the strongest argument against investing in this company?', 'What are analysts and the press saying?']
 
 export function StockView({ symbol, exchange, tick, go, onResearch }: { symbol: string; exchange: string; tick: number; go: Go; onResearch: (symbols: { symbol: string; exchange: string }[], q?: string) => void }) {
@@ -29,19 +35,21 @@ export function StockView({ symbol, exchange, tick, go, onResearch }: { symbol: 
   const { data: p, error, loading, reload, set } = useLoad(() => call('tickr3.profile', symbol, exchange), [symbol, exchange, tick, n])
   const bars = useLoad(() => call('tickr3.bars', symbol, exchange), [symbol, exchange])
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('1y')
-  const five = useLoad(() => (range === '5y' ? call('tickr.history', symbol, exchange, '5y') : Promise.resolve([] as Candle[])), [symbol, exchange, range])
+  const five = useLoad(() => (REMOTE.has(range) ? call('tickr.history', symbol, exchange, range as HistoryRange) : Promise.resolve([] as Candle[])), [symbol, exchange, range])
+  const stages = useStages(symbol, exchange, n)
   const [busy, setBusy] = useState<string | null>(null)
   const [report, setReport] = useState<ResearchReport | null>(null)
   const [alertAt, setAlertAt] = useState('')
   const chart = useMemo(() => {
-    if (range === '5y') return { bars: five.data ?? [], ov: undefined }
+    if (REMOTE.has(range)) return { bars: five.data ?? [], ov: undefined }
     const all = bars.data ?? []
     const ov = overlays(all.map((b) => b.close))
     const r = RANGES.find((x) => x.id === range)!
     const start = range === 'ytd' ? Math.max(0, all.findIndex((b) => b.t >= `${new Date().getFullYear()}-01-01`)) : Math.max(0, all.length - r.days)
     return { bars: all.slice(start), ov: [{ label: '50-day avg', values: ov.sma50.slice(start) }, { label: '200-day avg', values: ov.sma200.slice(start) }] }
   }, [bars.data, five.data, range])
-  if (loading && !p) return <Loading label={`Analysing ${symbol}…`} />
+  // Progressive: the price, trend and risk appear as soon as each is ready; the full profile fills in after.
+  if (loading && !p) return <EarlyView symbol={symbol} exchange={exchange} stages={stages} />
   if (error || !p) return <ErrorNote text={error ?? 'Unavailable.'} retry={reload} />
   const q = p.quote.available ? p.quote.quote : null
   const research = async (question: string) => {
@@ -126,6 +134,8 @@ export function StockView({ symbol, exchange, tick, go, onResearch }: { symbol: 
         </div>
       </div>
 
+      <Pipeline stages={stages} aiState={busy ? 'running' : report ? 'done' : 'idle'} />
+
       <div className="grid gap-x-4 gap-y-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           <Panel
@@ -141,8 +151,10 @@ export function StockView({ symbol, exchange, tick, go, onResearch }: { symbol: 
               </div>
             }
           >
-            {bars.loading || five.loading ? <Loading /> : bars.error ? <ErrorNote text={bars.error} /> : <PriceChart bars={chart.bars} overlays={chart.ov} currency={q?.currency} />}
+            {bars.loading || five.loading ? <Loading /> : five.error && REMOTE.has(range) ? <ErrorNote text={five.error} /> : bars.error ? <ErrorNote text={bars.error} /> : <PriceChart bars={chart.bars} overlays={chart.ov} currency={q?.currency} />}
           </Panel>
+          <TrendPanel stage={stages.trend} currency={q?.currency} />
+          <RiskPanel stage={stages.risk} />
           <Panel title="Scorecard" kicker={p.score.method} testid="stock-scorecard">
             <div className="mb-2 flex flex-wrap items-end gap-5">
               <Stat large label="Overall" value={p.score.overall ?? '—'} sub={<Assessment label={p.score.assessment} confidence={p.score.confidence} />} testid="stock-overall" />
@@ -500,3 +512,37 @@ export function StockPicker({ onPick, placeholder = 'Search any stock by name or
 }
 
 export type { StockProfile }
+
+/** What the page shows while the full profile is still loading: everything that has already arrived. */
+function EarlyView({ symbol, exchange, stages }: { symbol: string; exchange: string; stages: Stages }) {
+  const q = stages.quote?.state === 'done' ? stages.quote.data : null
+  return (
+    <div className="space-y-3" data-testid="stock-early">
+      <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.06] pb-3">
+        <CompanyLogo symbol={symbol} exchange={exchange} size={40} name={q?.quote.name ?? symbol} />
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-[20px] text-ink">{q?.quote.name ?? symbol}</h2>
+            <ExchangeTag exchange={exchange} />
+          </div>
+          <div className="text-[11.5px] text-muted">{symbol} · full analysis loading…</div>
+        </div>
+        <div className="ml-4 tabular-nums">
+          <div className="font-display text-[26px] leading-none text-ink" data-testid="stock-early-price">
+            {q ? px(q.quote.price, q.quote.currency) : stages.quote?.state === 'unavailable' ? '—' : '…'}
+          </div>
+          <div className="mt-1 flex items-center gap-2 text-[12px]">
+            {q && <Delta v={q.quote.changePct !== null ? q.quote.changePct / 100 : null} />}
+            {q && <PriceKindTag s={q.status} />}
+          </div>
+          {stages.quote?.state === 'unavailable' && <p className="text-[11px] text-amber">{stages.quote.reason}</p>}
+        </div>
+      </div>
+      <Pipeline stages={stages} aiState="idle" />
+      <div className="grid gap-3 xl:grid-cols-2">
+        <TrendPanel stage={stages.trend} currency={q?.quote.currency} />
+        <RiskPanel stage={stages.risk} />
+      </div>
+    </div>
+  )
+}

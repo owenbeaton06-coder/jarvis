@@ -5,6 +5,7 @@ import type { AlertSettings, Brief, MarketStatus, PortfolioIntel, Recommendation
 import { call, errText } from '../../lib/rpc'
 import { toast } from '../../state/store'
 import { CompanyLogo } from './brand'
+import { DataHealthCentre } from '../tickr3/Health'
 
 const PURPLE = '#9d6bff', BLUE = '#2f9fe0', AMBER = '#c9941f', GREEN = '#2fa35a'
 const HUES = [PURPLE, BLUE, AMBER, GREEN, '#d1568f']
@@ -301,23 +302,10 @@ export function ManualTrade({ onDone }: { onDone: () => void }) {
 }
 
 export function DataHealth({ tick, status, children }: { tick: number; status: MarketStatus | null; children: ReactNode }) {
-  const [i, setI] = useState<PortfolioIntel | null>(null)
-  useEffect(() => void call('tickr.intel').then(setI, fail), [tick])
   return (
     <div className="space-y-3" data-testid="tickr-health">
-      <Box title="Data health">
-        <div className="text-[12px] text-muted">
-          Twelve Data: {status?.twelveData ? `connected, ${status.plan ?? 'unknown'} plan, ${status.usedToday}${status.dailyLimit ? `/${status.dailyLimit}` : ''} credits today` : 'not connected'} · Alpha Vantage: {status?.alphaVantage.configured ? `${status.alphaVantage.usedToday}/${status.alphaVantage.dailyLimit} today` : 'not connected'} · last refresh {when(status?.lastRefresh ?? null)}
-        </div>
-        {status?.lastError && <div className="mt-1 text-[12px] text-amber">{status.lastError}</div>}
-        {i?.holdings.map((h) => (
-          <div key={h.id} className="mt-1 flex flex-wrap gap-2 text-[12px] text-white/85">
-            <span className="w-28">{h.symbol} {h.exchange || 'US'}</span>
-            <span className={h.stamp.freshness === 'unavailable' || h.stamp.freshness === 'stale' ? 'text-amber' : 'text-ok'}>{h.stamp.freshness}</span>
-            <span className="text-faint">{when(h.stamp.asOf)} · {h.stamp.source} {h.stamp.note ?? ''}</span>
-          </div>
-        ))}
-      </Box>
+      {status && !status.configured && <div className="text-[12px] text-amber">No market data source is connected yet: turn on the free Yahoo Finance source or add a key below.</div>}
+      <DataHealthCentre tick={tick} />
       {children}
     </div>
   )

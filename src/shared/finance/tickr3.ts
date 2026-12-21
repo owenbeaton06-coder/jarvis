@@ -52,6 +52,10 @@ export interface StockProfile {
   events: { label: string; date: string; source: string }[]
   eventsNote: string | null
   benchmark: string
+  /** TICKR 4 trend engine (rule-based, from the same daily history); null when there is no history. */
+  trend: import('./trend').TrendReport | null
+  /** How long each part took to load (ms), for the speed panel. */
+  timings: Record<string, number>
   generatedAt: string
 }
 

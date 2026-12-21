@@ -22,3 +22,9 @@ export function marketsOpenOrJustClosed(now: Date, lastRefresh: string | null): 
   }
   return false
 }
+
+/** Are US/Canadian markets in their regular session right now (9:30–16:00 Eastern, Monday–Friday)? Holidays are not modelled. */
+export function marketsOpen(now: Date): boolean {
+  const n = etParts(now)
+  return n.weekday !== 'Sat' && n.weekday !== 'Sun' && n.minutes >= 9 * 60 + 30 && n.minutes < 16 * 60
+}

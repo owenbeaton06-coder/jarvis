@@ -10,12 +10,20 @@ import { INVESTMENT_KINDS, type FinHolding } from '@shared/finance/types'
 import { parseCsv } from '@shared/finance/analysis'
 import type { FinanceService } from '../service'
 import { applyTrade, concentration, portfolioVolatility, recommend, type HoldingContext } from './analysis'
-import { MarketError, TwelveData, isCanadian } from './twelvedata'
+import { MarketError, TwelveData, isCanadian, patiently } from './twelvedata'
 import { AV_DAILY_LIMIT, AlphaVantage, avSymbol } from './alphavantage'
 import { YAHOO, Yahoo } from './yahoo'
 import { figures, type AnnualFinancials } from '@shared/finance/intel'
 
 /** Market data providers whose quotes JARVIS records (anything else is a price the user entered). */
+/** Run `fn` over `items`, at most `n` at a time. */
+export async function pool<T>(items: readonly T[], n: number, fn: (x: T) => Promise<void>): Promise<void> {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++])
+  }))
+}
+
 export const PROVIDERS = new Set(['Twelve Data', 'Alpha Vantage', YAHOO])
 const PROVIDER_LIST = [...PROVIDERS]
 /** A provider price this many times above (or below) the user's own price is treated as a different company. */
@@ -123,7 +131,20 @@ export class MarketService {
   }
 
   /** Provider data through the SQLite cache. Plan/not-found answers are cached too (they don't change hourly). */
+  /** Requests already on the way, by cache key: a second caller for the same data waits for the first (never a duplicate request). */
+  private pending = new Map<string, Promise<unknown>>()
   async cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+    const inflight = this.pending.get(key) as Promise<T> | undefined
+    if (inflight) return inflight
+    const p = this.cachedOnce(key, ttlMs, fn).finally(() => this.pending.delete(key))
+    this.pending.set(key, p)
+    return p
+  }
+  /** How many requests are being shared right now (data health). */
+  inflightCount(): number {
+    return this.pending.size
+  }
+  private async cachedOnce<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
     const r = this.d.db.prepare('SELECT value, expires_at FROM fin_market_cache WHERE key = ?').get(key) as { value: string; expires_at: string } | undefined
     if (r && Date.parse(r.expires_at) > this.now().getTime()) {
       const v = JSON.parse(r.value) as { ok: T } | { err: { kind: MarketError['kind']; message: string } }
@@ -177,7 +198,8 @@ export class MarketService {
     } catch (e) {
       const benign = e instanceof MarketError && (e.kind === 'not-found' || e.kind === 'plan')
       if (provider !== YAHOO) this.observe(provider, benign, Date.now() - t, e instanceof Error ? e.message : String(e))
-      if (e instanceof MarketError && (e.kind === 'auth' || e.kind === 'rate-limited')) this.resting.set(provider, Date.now() + 10 * 60_000)
+      // Our own per-minute window being full is not an outage: the next minute is fine again.
+      if (e instanceof MarketError && (e.kind === 'auth' || e.kind === 'rate-limited') && !(e as MarketError & { local?: boolean }).local) this.resting.set(provider, Date.now() + 10 * 60_000)
       throw e
     }
   }
@@ -216,11 +238,12 @@ export class MarketService {
   /** Try each source in order; the first answer wins. When all fail, the most informative error is thrown. */
   private async chain<T>(exchange: string, by: Record<ProviderName, (() => Promise<T>) | null>): Promise<T> {
     const errs: unknown[] = []
-    for (const p of this.route(exchange)) {
-      const fn = by[p]
-      if (!fn) continue
+    const routes = this.route(exchange).filter((p) => by[p])
+    for (const [i, p] of routes.entries()) {
+      const fn = by[p]!
       try {
-        return await fn()
+        // Only the last source left may wait for per-minute room; earlier ones give way to the next.
+        return await (i === routes.length - 1 ? patiently(fn) : fn())
       } catch (e) {
         errs.push(e)
       }
@@ -355,6 +378,13 @@ export class MarketService {
   }
 
   /** Why a listing can't be priced with the configured sources (null when it can). */
+  routeReason(exchange: string): string | null {
+    return this.noRouteReason(exchange)
+  }
+  /** The sources that would be asked for this listing, in order. */
+  sourcesFor(exchange: string): ProviderName[] {
+    return this.route(exchange)
+  }
   private noRouteReason(exchange: string): string | null {
     if (this.priceable(exchange)) return null
     if (!isCanadian(exchange)) return 'No Twelve Data key.'
@@ -533,20 +563,21 @@ export class MarketService {
     for (const h of this.d.finance.ledger.holdings()) if (h.quantityMicro > 0 && h.assetClass !== 'cash') positions.set(`${h.symbol}:${h.exchange}`, { symbol: h.symbol, exchange: h.exchange })
     let updated = 0
     const failed: { symbol: string; reason: string }[] = []
-    for (const p of positions.values()) {
-      if (signal?.aborted) break
+    // Four at a time: independent listings don't wait for each other (each provider still enforces its own limits).
+    await pool([...positions.values()], 4, async (p) => {
+      if (signal?.aborted) return
       const noRoute = this.noRouteReason(p.exchange)
       if (noRoute) {
         failed.push({ symbol: p.symbol, reason: noRoute })
-        continue
+        return
       }
       try {
-        await this.quote(p.symbol, p.exchange, signal)
+        await patiently(() => this.quote(p.symbol, p.exchange, signal))
         updated++
       } catch (e) {
         failed.push({ symbol: p.symbol, reason: e instanceof Error ? e.message : String(e) })
       }
-    }
+    })
     if (this.d.key() || this.fallbackOn()) await this.refreshFx(signal).catch((e) => failed.push({ symbol: 'USD/CAD', reason: e instanceof Error ? e.message : String(e) }))
     this.setKv('lastRefresh', this.now().toISOString())
     this.setKv('lastError', failed.length ? `${failed.length} could not be updated: ${failed[0].symbol} — ${failed[0].reason}` : '')
@@ -557,7 +588,7 @@ export class MarketService {
   }
 
   /** Record today's USD↔display-currency rate when a holding needs it (at most every 6 hours). */
-  private async refreshFx(signal?: AbortSignal): Promise<void> {
+  async refreshFx(signal?: AbortSignal): Promise<void> {
     const ccy = this.d.finance.currency()
     const needed = new Set(this.d.finance.ledger.holdings().map((h) => this.d.finance.ledger.latestQuote(h.symbol, h.exchange)?.currency ?? h.currency).filter((c) => c !== ccy))
     for (const base of needed) {
@@ -575,8 +606,14 @@ export class MarketService {
   }
 
   async history(symbol: string, exchange: string, range: HistoryRange): Promise<Candle[]> {
-    const yr = ({ '1m': '1mo', '3m': '3mo', '6m': '6mo', ytd: 'ytd', '1y': '1y', '5y': '5y' } as const)[range]
-    const yahoo = () => this.cached(`yhist:${symbol}:${exchange}:${yr}`, range === '5y' ? D : H, () => this.yahoo.history(symbol, exchange, yr, range === '5y' ? '1wk' : '1d'))
+    const Y = { '1d': ['1d', '5m', 5 * 60_000], '5d': ['5d', '30m', 15 * 60_000], '1m': ['1mo', '1d', H], '3m': ['3mo', '1d', H], '6m': ['6mo', '1d', H], ytd: ['ytd', '1d', H], '1y': ['1y', '1d', H], '5y': ['5y', '1wk', D], max: ['max', '1mo', D] } as const
+    const [yr, yi, ttl] = Y[range]
+    const yahoo = () => this.cached(`yhist:${symbol}:${exchange}:${yr}:${yi}`, ttl, () => this.yahoo.history(symbol, exchange, yr, yi))
+    // Intraday and full-history ranges come from Yahoo (they would cost many Twelve Data credits).
+    if (range === '1d' || range === '5d' || range === 'max') {
+      if (!this.fallbackOn()) throw new MarketError('no-key', 'Intraday and full-history charts come from the free Yahoo Finance source, which is turned off (TickR → Data Health & settings).')
+      return yahoo()
+    }
     return this.chain<Candle[]>(exchange, { 'Twelve Data': () => this.tdHistory(symbol, exchange, range), 'Alpha Vantage': () => this.avHistory(symbol, exchange, range), 'Yahoo Finance': yahoo })
   }
 
@@ -584,7 +621,7 @@ export class MarketService {
     {
       // Alpha Vantage's free daily series covers about the last 100 trading days.
       const all = await this.cached(`hist:${symbol}:${exchange}:1day:300`, 12 * H, () => this.av.history(symbol, exchange))
-      const days = { '1m': 23, '3m': 66, '6m': 130, ytd: 260, '1y': 260, '5y': 260 }[range]
+      const days = { '1m': 23, '3m': 66, '6m': 130, ytd: 260, '1y': 260, '5y': 260, '1d': 1, '5d': 5, max: 260 }[range]
       const ytd = `${this.now().getFullYear()}-01-01`
       return (range === 'ytd' ? all.filter((c) => c.t >= ytd) : all.slice(-days))
     }
@@ -593,7 +630,7 @@ export class MarketService {
   private tdHistory(symbol: string, exchange: string, range: HistoryRange): Promise<Candle[]> {
     const now = this.now()
     const ytdDays = Math.ceil((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / D)
-    const o = range === '5y' ? { interval: '1week' as const, outputsize: 262 } : { interval: '1day' as const, outputsize: { '1m': 23, '3m': 66, '6m': 130, ytd: Math.max(5, Math.round((ytdDays * 5) / 7)), '1y': 252 }[range] }
+    const o = range === '5y' ? { interval: '1week' as const, outputsize: 262 } : { interval: '1day' as const, outputsize: { '1m': 23, '3m': 66, '6m': 130, ytd: Math.max(5, Math.round((ytdDays * 5) / 7)), '1y': 252, '1d': 1, '5d': 5, max: 252 }[range] }
     return this.cached(`hist:${symbol}:${exchange}:${o.interval}:${o.outputsize}`, range === '5y' ? D : 6 * H, () => this.track('Twelve Data', () => this.provider.history(symbol, exchange, o)))
   }
 
@@ -609,7 +646,7 @@ export class MarketService {
 
   /** Annual statements and trailing ratios (Yahoo Finance; cached a week — they change quarterly at most). */
   async financials(symbol: string, exchange: string): Promise<AnnualFinancials> {
-    if (!this.fallbackOn()) throw new MarketError('no-key', 'Financial statements come from the free Yahoo Finance source, which is turned off (TickR → Settings & data health).')
+    if (!this.fallbackOn()) throw new MarketError('no-key', 'Financial statements come from the free Yahoo Finance source, which is turned off (TickR → Data Health & settings).')
     return this.cached(`yfin:${symbol.toUpperCase()}:${exchange}`, 7 * D, () => this.yahoo.financials(symbol, exchange))
   }
 

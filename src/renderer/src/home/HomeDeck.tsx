@@ -8,6 +8,7 @@ import { format, formatMicro, parseAmount, parseMicro } from '@shared/finance/mo
 import type { AccountKind, FinAccount, Portfolio } from '@shared/finance/types'
 import type { DeckTab } from '../state/store'
 import { toast, useStore } from '../state/store'
+import { pickListing } from '../finance/listing'
 import { call, errText } from '../lib/rpc'
 import { ActivityLog, Intel, Memories, Notes, Tasks } from '../panels/IntelCentre'
 import { Projects } from '../panels/Projects'
@@ -216,7 +217,7 @@ function FinancialSummary() {
         </section>
         <section className="rounded-sm border border-white/[0.07] p-3">
           <h4 className="mb-1.5 font-display text-[10.5px] tracking-[0.16em] text-accent uppercase">Investments</h4>
-          {!pf?.holdings.length && <p className="mb-1.5 text-[12px] text-muted">Add a stock or fund: symbol, how many shares and today’s price.</p>}
+          {!pf?.holdings.length && <p className="mb-1.5 text-[12px] text-muted">Add a stock or fund: its ticker and how many shares. TickR finds where it trades and fetches the price.</p>}
           {pf?.holdings.map((h) => (
             <div key={h.id} className="flex items-center gap-2 border-b border-white/[0.05] py-1 text-[12.5px]">
               <span className="w-16 font-medium text-ink">{h.symbol}</span>
@@ -229,7 +230,7 @@ function FinancialSummary() {
               </button>
             </div>
           ))}
-          {pf && pf.holdings.length > 0 && <p className="mt-1 text-[10.5px] text-faint">Values use the prices you entered (they don’t update by themselves).</p>}
+          {pf && pf.holdings.length > 0 && <p className="mt-1 text-[10.5px] text-faint">Prices update from the market during trading hours; a price you typed is used only until a market price arrives.</p>}
           <AddInvestment accounts={investAccounts} onDone={load} />
         </section>
       </div>
@@ -309,10 +310,12 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
     try {
       const qtyMicro = parseMicro(f.shares)
       if (!(qtyMicro > 0)) throw new Error('Enter how many shares (a number, up to 6 decimals).')
-      const priceMicro = Math.abs(parseMicro(f.price))
-      if (!priceMicro) throw new Error('Enter the price per share.')
-      const symbol = f.symbol.trim().toUpperCase()
-      const exchange = f.currency === 'USD' ? 'US' : 'TSX'
+      const priceMicro = f.price.trim() ? Math.abs(parseMicro(f.price)) : 0
+      // Where the stock really trades (not guessed from the currency you paid in — that filed US stocks under TSX).
+      const listing = await pickListing(f.symbol, null)
+      const symbol = listing.symbol
+      if (listing.exchange === null && !priceMicro) throw new Error(`Couldn't confirm where ${symbol} trades${listing.note ? ` (${listing.note})` : ''}. Enter the price per share so it can be valued, or check the ticker.`)
+      const exchange = listing.exchange ?? (f.currency === 'USD' ? '' : 'TSX')
       let accountId = Number(f.account)
       if (!accountId) {
         const kind = (f.account.startsWith('new:') ? f.account.slice(4) : 'investment') as AccountKind
@@ -320,7 +323,9 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
         accountId = created.id
       }
       await call('finance.saveHolding', { accountId, symbol, exchange, quantityMicro: qtyMicro, cost: f.cost.trim() ? Math.abs(parseAmount(f.cost, f.currency)) : null, currency: f.currency, assetClass: 'stock' })
-      await call('finance.addQuote', { symbol, exchange, priceMicro, currency: f.currency, asOf: today() })
+      // A price typed here is only used until a market price arrives (it is labelled as yours).
+      if (priceMicro) await call('finance.addQuote', { symbol, exchange, priceMicro, currency: listing.currency ?? f.currency, asOf: today() })
+      toast(`Saved ${symbol}${listing.name ? ` (${listing.name}, ${exchange || 'US'})` : ` on ${exchange || 'a US exchange'}`}. Its market price is being fetched.`, 'info')
       if (f.currency === 'USD' && f.rate.trim()) await call('finance.setRate', 'USD', 'CAD', Math.round(Number(f.rate) * 1e6), today())
       setF({ ...f, symbol: '', shares: '', price: '', cost: '' })
       onDone()
@@ -338,7 +343,7 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
     >
       <input className="hud-input !w-20 !py-1" placeholder="Symbol" value={f.symbol} onChange={(e) => setF({ ...f, symbol: e.target.value.toUpperCase() })} aria-label="Symbol" />
       <input className="hud-input !w-20 !py-1" placeholder="Shares" inputMode="decimal" value={f.shares} onChange={(e) => setF({ ...f, shares: e.target.value })} aria-label="Shares" />
-      <input className="hud-input !w-24 !py-1" placeholder="Price now" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} aria-label="Current price per share" />
+      <input className="hud-input !w-24 !py-1" placeholder="Price (optional)" title="Only needed if TickR can't find the stock: the market price is fetched automatically" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} aria-label="Current price per share" />
       <input className="hud-input !w-24 !py-1" placeholder="Paid (total)" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} aria-label="Total amount paid (optional)" title="Optional: what you paid in total, to show gain or loss" />
       <select className="hud-input !w-20 !py-1" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value as 'CAD' | 'USD' })} aria-label="Currency">
         <option>CAD</option>
@@ -357,7 +362,7 @@ function AddInvestment({ accounts, onDone }: { accounts: FinAccount[]; onDone: (
         {accounts.length > 0 && <option value="new:investment">New: Non-registered</option>}
       </select>
       {f.currency === 'USD' && <input className="hud-input !w-28 !py-1" placeholder="USD→CAD rate" inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} aria-label="USD to CAD exchange rate" title="Needed to count US holdings in your CAD net worth, e.g. 1.39" />}
-      <button className="hud-btn primary !py-1" disabled={!f.symbol.trim() || !f.shares.trim() || !f.price.trim()}>
+      <button className="hud-btn primary !py-1" disabled={!f.symbol.trim() || !f.shares.trim()}>
         <Plus size={12} />
       </button>
     </form>

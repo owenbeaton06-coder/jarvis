@@ -82,7 +82,7 @@ export const BRANCHES: Record<BranchId, BranchMeta> = {
     name: 'Memory',
     description: 'What JARVIS knows about you and your work, with provenance, conflict review and history.',
     responsibilities: ['Conversation history', 'Long-term context', 'Memory retrieval', 'Memory organisation', 'Contextual personalisation'],
-    groups: ['memory', 'knowledge'],
+    groups: ['memory', 'knowledge', 'contacts'],
     dependencies: ['Local database', 'On-device embeddings', 'AI utility model (conflict checks, extraction)', 'Knowledge Graph 2.0'],
     settings: [{ label: 'Memory', section: 'memory' }]
   },

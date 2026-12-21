@@ -23,6 +23,7 @@ const VideoLibrary = lazy(() => import('../video/VideoLibrary').then((m) => ({ d
 const KnowledgeUniverse = lazy(() => import('../knowledge/KnowledgeUniverse').then((m) => ({ default: m.KnowledgeUniverse })))
 const AgentWorkforce = lazy(() => import('../workforce/AgentWorkforce').then((m) => ({ default: m.AgentWorkforce })))
 const Cosmos = lazy(() => import('../cosmos/Cosmos').then((m) => ({ default: m.Cosmos })))
+const ContactsView = lazy(() => import('../contacts/Contacts').then((m) => ({ default: m.ContactsView })))
 const CommandCentre = lazy(() => import('../command/CommandCentre').then((m) => ({ default: m.CommandCentre })))
 const CommsCentre = lazy(() => import('../comms/CommsCentre').then((m) => ({ default: m.CommsCentre })))
 const SystemHub = lazy(() => import('../systems/Systems').then((m) => ({ default: m.SystemHub })))
@@ -55,10 +56,11 @@ const VIEWS = {
   hub: { title: 'Systems', icon: <Network size={14} /> },
   comms: { title: 'Communications', icon: <MessageSquare size={14} /> },
   cosmos: { title: 'Cosmos', icon: <Telescope size={14} /> },
-  command: { title: 'Command Centre', icon: <Gauge size={14} /> }
+  command: { title: 'Command Centre', icon: <Gauge size={14} /> },
+  contacts: { title: 'Contacts', icon: <Users size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -108,6 +110,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Command Centre…</div>}>
             <CommandCentre />
+          </Suspense>
+        </div>
+      ) : view === 'contacts' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Contacts…</div>}>
+            <ContactsView />
           </Suspense>
         </div>
       ) : view === 'cosmos' ? (

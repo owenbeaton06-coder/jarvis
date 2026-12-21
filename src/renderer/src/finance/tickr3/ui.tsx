@@ -121,7 +121,7 @@ export const ErrorNote = ({ text, retry }: { text: string; retry?: () => void })
 
 export function Btn({ children, onClick, busy, primary, testid, title, disabled }: { children: ReactNode; onClick: () => void; busy?: boolean; primary?: boolean; testid?: string; title?: string; disabled?: boolean }) {
   return (
-    <button data-testid={testid} title={title} disabled={busy || disabled} onClick={onClick} className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-[11.5px] transition disabled:opacity-50 ${primary ? 'bg-[#1f8fff]/20 text-[#bfe0ff] ring-1 ring-[#1f8fff]/40 hover:bg-[#1f8fff]/30' : 'text-muted ring-1 ring-white/10 hover:bg-white/[0.05] hover:text-ink'}`}>
+    <button type="button" data-testid={testid} title={title} disabled={busy || disabled} onClick={onClick} className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-[11.5px] transition disabled:opacity-50 ${primary ? 'bg-[#1f8fff]/20 text-[#bfe0ff] ring-1 ring-[#1f8fff]/40 hover:bg-[#1f8fff]/30' : 'text-muted ring-1 ring-white/10 hover:bg-white/[0.05] hover:text-ink'}`}>
       {busy && <Loader2 size={11} className="animate-spin" />}
       {children}
     </button>

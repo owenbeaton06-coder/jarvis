@@ -79,7 +79,7 @@ import { JARVIS_VOICE, PROFILES } from './voice/engine/identity'
 import { phonemizeBritish } from './voice/engine/kokoro'
 import { pronounce, type PronunciationEntry } from './voice/engine/pronunciation'
 import { listMacVoices } from './voice/tts'
-import { coreHandlers, type Core, type Handlers } from './core/handlers'
+import { contactBookFor, coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService } from './account/service'
 import { DocumentService } from './documents/service'
 import { PerformanceService } from './performance/service'
@@ -920,6 +920,18 @@ export class JarvisApp {
       stored: () => this.emit({ type: 'data-changed', entity: 'notifications' }),
       line: (kind, vars) => this.personality.line(kind, vars)
     })
+    // Contacts: birthday and important-date reminders (a week before, the day before, on the day).
+    const contactReminders = () => {
+      if (this.locked) return
+      try {
+        this.handlers() // makes sure the contacts service exists
+        for (const n of contactBookFor(this.repos)?.dueReminders() ?? []) this.notifier.notify(n.title, n.body, 'contacts')
+      } catch (e) {
+        this.log('contact reminders', e)
+      }
+    }
+    setTimeout(contactReminders, 45_000)
+    setInterval(contactReminders, 3600_000)
     this.web = new WebService({
       db: this.repos.db.$raw,
       provider: new ElectronProvider({
@@ -2268,7 +2280,7 @@ export class JarvisApp {
   /** Changes arrived from the account (another device): refresh what the interface shows. */
   private syncApplied(entities: Set<SyncEntity>): void {
     const map: Record<SyncEntity, Extract<MainEvent, { type: 'data-changed' }>['entity']> = {
-      project: 'projects', conversation: 'conversations', message: 'conversations', memory: 'memories', episode: 'memories', task: 'tasks', note: 'notes', report: 'reports', notification: 'notifications', activity: 'activity', setting: 'settings'
+      project: 'projects', conversation: 'conversations', message: 'conversations', memory: 'memories', episode: 'memories', task: 'tasks', note: 'notes', report: 'reports', notification: 'notifications', activity: 'activity', setting: 'settings', contact: 'contacts', interaction: 'contacts'
     }
     for (const e of new Set([...entities].map((x) => map[x]))) this.emit({ type: 'data-changed', entity: e })
     if (entities.has('memory') || entities.has('episode')) void this.memory.index()
@@ -3386,6 +3398,27 @@ export class JarvisApp {
         return this.calendar().events(start, new Date(start.getTime() + (days ?? 1) * 86400000))
       },
       'reminders.list': () => this.native.reminders(false),
+      // Contacts → your calendar / Reminders, on request (the button press is the approval).
+      'contacts.toCalendar': async (id) => {
+        const det = await this.handlers()['contacts.get'](id)
+        const up = det.upcoming.find((u) => u.label === 'Birthday')
+        if (!up) throw new Error(`${det.contact.name} has no birthday saved.`)
+        if (this.calendar().id !== 'google' && (await this.native.access()).calendar !== 'granted') throw new Error('JARVIS doesn’t have access to your Calendar yet (Settings → Integrations).')
+        const e = await this.calendar().createEvent({ title: `🎂 ${det.contact.name}’s birthday${up.turning ? ` (${up.turning})` : ''}`, start: up.date, allDay: true, notes: 'Added by JARVIS Contacts.', alertMinutes: 0 })
+        this.emit({ type: 'data-changed', entity: 'calendar' })
+        return `Added to your calendar for ${up.date} (${e.title}).`
+      },
+      'contacts.toReminders': async (id) => {
+        const det = await this.handlers()['contacts.get'](id)
+        const up = det.upcoming.find((u) => u.label === 'Birthday')
+        if (!up) throw new Error(`${det.contact.name} has no birthday saved.`)
+        if ((await this.native.access()).reminders !== 'granted') throw new Error('JARVIS doesn’t have access to Reminders yet (Settings → Integrations).')
+        const day = new Date(`${up.date}T09:00:00`)
+        day.setDate(day.getDate() - 1)
+        await this.native.createReminder({ title: `${det.contact.name}’s birthday is tomorrow`, dueAt: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}T09:00`, notes: 'Added by JARVIS Contacts.' })
+        this.emit({ type: 'data-changed', entity: 'reminders' })
+        return `Reminder set for the day before (${up.date}).`
+      },
       'integrations.status': () => this.integrationStatus(),
       'integrations.requestCalendarAccess': (which) => this.requestMacAccess(which),
 

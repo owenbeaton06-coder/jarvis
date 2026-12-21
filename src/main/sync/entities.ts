@@ -48,6 +48,13 @@ export const LOCAL_DEFS: LocalDef[] = [
     table: 'reports',
     columns: { title: 'title', kind: 'kind', query: 'query', body: 'body', citations: 'citations', status: 'status', error: 'error', conversationId: 'conversation_id', createdAt: 'created_at', updatedAt: 'updated_at' }
   },
+  {
+    entity: 'contact',
+    table: 'contacts',
+    columns: { name: 'name', nickname: 'nickname', photo: 'photo', birthday: 'birthday', phones: 'phones', emails: 'emails', location: 'location', address: 'address', category: 'category', company: 'company', title: 'title', socials: 'socials', notes: 'notes', tags: 'tags', dates: 'dates', favorite: 'favorite', remind: 'remind', summary: 'summary', summaryAt: 'summary_at', createdAt: 'created_at', updatedAt: 'updated_at' },
+    bools: ['favorite', 'remind']
+  },
+  { entity: 'interaction', table: 'contact_interactions', columns: { contactId: 'contact_id', kind: 'kind', occurredAt: 'occurred_at', summary: 'summary', createdAt: 'created_at' }, required: ['contactId'] },
   { entity: 'notification', table: 'notifications', columns: { kind: 'kind', title: 'title', body: 'body', level: 'level', readAt: 'read_at', createdAt: 'created_at' } },
   { entity: 'activity', table: 'activity_log', columns: { tool: 'tool', args: 'args', status: 'status', approvedBy: 'approved_by', result: 'result', createdAt: 'created_at' } }
 ]

@@ -15,6 +15,8 @@ import { memoryUniverse } from '../memory/universe'
 import type { PlaceIndex } from '../integrations/places'
 import { fetchHeadlines } from '../integrations/news'
 import { CommandCentre, type CommandSources } from './command'
+import { ContactsService, contactInput } from './contacts'
+import { z } from 'zod'
 import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
 
 export type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
@@ -34,6 +36,9 @@ export interface Core {
   commandSources?: CommandSources
 }
 const centres = new WeakMap<object, CommandCentre>()
+const contactBooks = new WeakMap<object, ContactsService>()
+/** The contacts service for a database (created by coreHandlers). */
+export const contactBookFor = (repos: Repos): ContactsService | null => contactBooks.get(repos) ?? null
 
 type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
 
@@ -44,6 +49,20 @@ export function coreHandlers(c: Core) {
   let cc = centres.get(r)
   if (!cc) centres.set(r, (cc = new CommandCentre(r, c.commandSources ?? {}, changed)))
   const centre = cc
+  let cb = contactBooks.get(r)
+  if (!cb)
+    contactBooks.set(
+      r,
+      (cb = new ContactsService({
+        db: r.db.$raw,
+        complete: (p) => c.providers.build().complete(p),
+        aiReady: () => c.providers.canSend().ok,
+        memories: (q) => r.memories.search(q, 12).filter((m) => m.status === 'active').map((m) => m.content),
+        changed: () => changed('contacts')
+      }))
+    )
+  const book = cb
+  const cid = z.number().int().positive()
   const weatherCache = new Map<string, { at: number; data: Weather }>()
   const weatherFor = async (loc: Location): Promise<Weather> => {
     const key = placeKey(loc)
@@ -114,6 +133,24 @@ export function coreHandlers(c: Core) {
     'memory.engine': async () => ({ semantic: await c.memory.semanticAvailable(), error: c.memory.embedError, episodes: r.episodes.list(100000).length, pending: r.memories.pending().length }),
     'memory.stats': () => ({ memories: r.memories.count(), messages: r.conversations.messageCount(), conversations: r.conversations.list(10000).length }),
 
+    'contacts.list': (o) => book.list(z.object({ q: z.string().max(200).optional(), category: z.string().max(60).optional(), tag: z.string().max(40).optional(), kind: z.enum(['personal', 'professional']).optional(), favorite: z.boolean().optional(), sort: z.enum(['name', 'recent', 'added', 'birthday', 'company']).optional() }).parse(o ?? {})),
+    'contacts.get': (id) => book.get(cid.parse(id)),
+    'contacts.create': (i) => book.create(contactInput.parse(i)),
+    'contacts.update': (id, p) => book.update(cid.parse(id), contactInput.partial().parse(p ?? {})),
+    'contacts.delete': (id) => book.remove(cid.parse(id)),
+    'contacts.addInteraction': (i) => book.addInteraction(z.object({ contactId: cid, kind: z.enum(['meeting', 'call', 'message', 'email', 'event', 'other']), occurredAt: z.string().max(40), summary: z.string().max(8000) }).parse(i)),
+    'contacts.updateInteraction': (id, p) => book.updateInteraction(cid.parse(id), z.object({ kind: z.enum(['meeting', 'call', 'message', 'email', 'event', 'other']).optional(), occurredAt: z.string().max(40).optional(), summary: z.string().max(8000).optional() }).parse(p ?? {})),
+    'contacts.deleteInteraction': (id) => book.deleteInteraction(cid.parse(id)),
+    'contacts.dashboard': () => book.dashboard(),
+    'contacts.categories': () => book.categories(),
+    'contacts.addCategory': (n) => book.addCategory(z.string().max(60).parse(n)),
+    'contacts.tags': () => book.tags(),
+    'contacts.export': (f) => book.exportAll(z.enum(['vcf', 'csv', 'json']).parse(f)),
+    'contacts.importPreview': (t) => book.importPreview(z.string().max(20_000_000).parse(t)),
+    'contacts.importCommit': (t, m) => book.importCommit(z.string().max(20_000_000).parse(t), z.enum(['skip', 'merge']).parse(m ?? 'skip')),
+    'contacts.summarize': (id, fresh) => book.summarize(cid.parse(id), fresh === true),
+    'contacts.extract': (id) => book.extract(cid.parse(id)),
+    'contacts.ask': (q) => book.ask(z.string().max(600).parse(q)),
     'command.overview': (o) => centre.overview(o),
     'command.seen': () => centre.seen(),
     'command.recommendation': (id, a, h) => centre.recommendation(id, a, h),

@@ -19,7 +19,14 @@ async function openSection(p: Page, name: 'Tasks' | 'Notes' | 'Memory' | 'Activi
   await p.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click()
 }
 /** The AI status chip in the top bar (its accessible name is the provider status message). */
-const aiChip = (p: Page, name: RegExp) => p.locator('header').getByRole('button', { name })
+/** The AI provider row of the clock's system status panel (the header itself no longer carries status chips). */
+async function expectAi(p: Page, title: RegExp, timeout = 5000) {
+  const panel = p.getByRole('dialog', { name: 'System status' })
+  if (!(await panel.isVisible())) await p.getByTestId('system-status').click()
+  await expect(panel.getByTitle(title)).toBeVisible({ timeout })
+  await p.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+}
 
 let app: ElectronApplication
 let page: Page
@@ -52,7 +59,7 @@ test('boots, opens AI Providers when unconfigured, and every indicator agrees th
   await expect(page.getByText('System config')).toBeVisible()
   await expect(page.getByText('AI Providers').first()).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(aiChip(page, /No GroqCloud API key is configured/)).toBeVisible()
+  await expectAi(page, /No GroqCloud API key is configured/)
   await expect(page.getByText('AI provider not connected')).toBeVisible()
   const st = await call('provider.status')
   expect(st.state).toBe('unconfigured')
@@ -80,7 +87,7 @@ test('a stored key never reaches the renderer; a rejected Groq key turns the sta
   expect(JSON.stringify(status)).not.toContain('TESTKEY')
   expect(status.find((s: any) => s.name === 'groq')).toMatchObject({ configured: true, hint: '0000' })
   await expect(call('nonexistent.method')).rejects.toThrow()
-  await expect(aiChip(page, /rejected/i)).toBeVisible({ timeout: 20000 })
+  await expectAi(page, /rejected/i, 20000)
   const st = await call('provider.status')
   expect(st.state).toBe('error')
   expect(st.message).toMatch(/rejected/)
@@ -89,12 +96,15 @@ test('a stored key never reaches the renderer; a rejected Groq key turns the sta
   expect(svc.state).toBe('error')
   expect(svc.fallback).toBe('On-device Whisper')
   await call('secrets.clear', 'groq')
-  await expect(aiChip(page, /No GroqCloud API key is configured/)).toBeVisible()
+  await expectAi(page, /No GroqCloud API key is configured/)
 })
 
 test('modes switch layouts', async () => {
   const modes = page.getByRole('navigation', { name: 'Operating mode' })
-  await modes.getByRole('button', { name: 'Command' }).click()
+  await expect(modes.getByRole('button')).toHaveText(['Standby', 'Voice', 'Nexus'])
+  // Command mode opens from All Features and then shows in the switcher while it is active.
+  await page.getByTestId('all-features').click()
+  await page.getByTestId('feature-command').first().click()
   await expect(page.getByText('Command console')).toBeVisible()
   // NEXUS replaced only the Intel item in the nav; the Intelligence centre lives on in Standby.
   await expect(modes.getByRole('button')).toHaveText(['Standby', 'Voice', 'Nexus', 'Command'])
@@ -257,7 +267,8 @@ test('activity: audit trail records manual actions with filters', async () => {
 })
 
 test('briefing panel shows real sections and marks missing integrations unavailable', async () => {
-  await page.locator('header').getByRole('button', { name: /^Daily briefing/ }).click()
+  await page.getByTestId('system-status').click()
+  await page.getByRole('dialog', { name: 'System status' }).getByRole('button', { name: 'Briefing' }).click()
   await expect(page.getByText('Daily briefing')).toBeVisible()
   await expect(page.getByText(/Unavailable — No location set/)).toBeVisible({ timeout: 20000 })
   await expect(page.getByText(/Apple Calendar|Calendar access/).first()).toBeVisible()
@@ -338,7 +349,8 @@ test('workspaces: timeline with bookmarks, project intelligence, profile, knowle
   await call('settings.update', { allowedFolders: [dir] })
   expect(((await call('library.reindex')) as { files: number }).files).toBe(1)
 
-  await page.getByRole('button', { name: 'Workspaces' }).click()
+  await page.getByTestId('system-status').click()
+  await page.getByRole('dialog', { name: 'System status' }).getByRole('button', { name: 'Workspaces' }).click()
   await expect(page.getByRole('navigation', { name: 'Workspaces' })).toBeVisible()
   await expect(page.getByText('Tickr strategy').first()).toBeVisible()
   await page.getByRole('button', { name: /Bookmarked/ }).click()

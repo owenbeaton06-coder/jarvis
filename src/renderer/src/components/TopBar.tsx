@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wallet, Wifi, WifiOff, Clapperboard, Newspaper, LayoutGrid, Gauge } from 'lucide-react'
+import { Camera, Eye, LayoutDashboard, Mail, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Mic, MicOff, Plug, Radio, Settings as Gear, Layers, ChevronDown, Wifi, WifiOff, Newspaper, LayoutGrid, Gauge } from 'lucide-react'
 import { openFeatureHub } from '../features/FeatureHub'
 import type { OperatingMode } from '@shared/types'
 import { load, openSettings, openWorkspace, setMode, toast, updateSettings, useStore } from '../state/store'
@@ -8,98 +8,73 @@ import { TRANSPARENCY_LEVELS } from '@shared/appearance'
 import { providerChip, serviceChip } from '../lib/status'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'off' | 'busy'
-const TONE: Record<Tone, string> = { ok: 'var(--accent)', warn: 'var(--color-amber)', bad: 'var(--color-crimson)', off: 'var(--color-faint)', busy: 'var(--color-amber)' }
-
-/** Status chip. `compact` chips show only their icon (the label stays available as the accessible name and tooltip). */
-function Chip(props: { icon: React.ReactNode; label: string; tone: Tone; title?: string; onClick?: () => void; compact?: boolean; shrink?: boolean }) {
-  const color = TONE[props.tone]
-  return (
-    <button
-      onClick={props.onClick}
-      title={props.title ? `${props.label} — ${props.title}` : props.label}
-      aria-label={props.label}
-      className={`no-drag flex h-7 ${props.shrink ? 'min-w-0 shrink' : 'shrink-0'} items-center gap-1.5 rounded-sm border font-display text-[9px] tracking-[0.16em] whitespace-nowrap uppercase transition hover:bg-white/5 ${props.compact ? 'w-7 justify-center' : 'px-2'} ${props.tone === 'busy' ? 'animate-pulse' : ''}`}
-      style={{ borderColor: `color-mix(in srgb, ${color} 38%, transparent)`, color }}
-    >
-      {props.icon}
-      {!props.compact && <span className="min-w-0 max-w-[150px] truncate">{props.label}</span>}
-    </button>
-  )
+const TONE: Record<Tone, string> = {
+  ok: 'var(--accent)',
+  warn: 'var(--color-amber)',
+  bad: 'var(--color-crimson)',
+  off: 'var(--color-faint)',
+  busy: 'var(--color-amber)',
 }
 
 const MODES: { id: OperatingMode; label: string; hint: string }[] = [
-  { id: 'standby', label: 'Standby', hint: 'Core, diagnostics and general assistance' },
+  {
+    id: 'standby',
+    label: 'Standby',
+    hint: 'Core, diagnostics and general assistance',
+  },
   { id: 'voice', label: 'Voice', hint: 'Hands-free continuous conversation' },
-  { id: 'nexus', label: 'Nexus', hint: 'Live map of every system and the work flowing between them' },
-  { id: 'command', label: 'Command', hint: 'Execute approved operations on this Mac' }
+  {
+    id: 'nexus',
+    label: 'Nexus',
+    hint: 'Live map of every system and the work flowing between them',
+  },
 ]
+const COMMAND_MODE = {
+  id: 'command' as OperatingMode,
+  label: 'Command',
+  hint: 'Execute approved operations on this Mac (open from All Features)',
+}
+
+/** The arc-reactor mark beside the wordmark. */
+export function BrandMark() {
+  return (
+    <svg viewBox="0 0 32 32" className="topbar-mark h-[26px] w-[26px] shrink-0" aria-hidden="true">
+      <circle cx="16" cy="16" r="14" fill="none" stroke="rgba(var(--accent-rgb),0.35)" strokeWidth="1" />
+      <circle cx="16" cy="16" r="10.5" fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="4.2 2.4" />
+      <circle cx="16" cy="16" r="5" fill="rgba(var(--accent-rgb),0.18)" stroke="var(--accent)" strokeWidth="1.2" />
+      <circle cx="16" cy="16" r="2" fill="#e6f7ff" />
+    </svg>
+  )
+}
 
 export function TopBar() {
   const settings = useStore((s) => s.settings)
-  const provider = useStore((s) => s.provider)
-  const voice = useStore((s) => s.voice)
-  const system = useStore((s) => s.system)
-  const [now, setNow] = useState(new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15000)
-    return () => clearInterval(t)
-  }, [])
-  const ai = providerChip(provider)
-  const services = useStore((s) => s.services)
-  const google = useStore((s) => s.google)
-  const mail = useStore((s) => s.mailOverview)
-  const tts = serviceChip(services?.tts, 'Voice')
-  const b = system?.battery
-  const BatIcon = !b ? Plug : b.charging ? BatteryCharging : b.percent > 70 ? BatteryFull : b.percent > 30 ? BatteryMedium : BatteryLow
-  const online = system?.network.online
-  const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
+  const mode = settings?.mode
+  const modes = mode === 'command' ? [...MODES, COMMAND_MODE] : MODES
 
   return (
-    <header className={`drag grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4 pr-4 ${window.jarvis.platform === 'web' ? 'pl-5' : 'pl-[88px]'}`}>
-      <div className="flex min-w-0 items-baseline gap-3 overflow-hidden">
-        <h1 className="font-display text-[19px] font-bold tracking-[0.42em] text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
+    <header className={`topbar drag relative flex h-[58px] shrink-0 items-center justify-between gap-4 pr-4 ${window.jarvis.platform === 'web' ? 'pl-5' : 'pl-[92px]'}`}>
+      <div className="flex min-w-0 items-center gap-3 pr-6">
+        <BrandMark />
+        <h1 className="font-display text-[18px] font-bold tracking-[0.42em] whitespace-nowrap text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
       </div>
 
-      <div className="flex items-center gap-2">
-        <nav className="seg no-drag" aria-label="Operating mode">
-          {MODES.map((m) => (
-            <button key={m.id} data-active={settings?.mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
-              {m.label}
-            </button>
-          ))}
-        </nav>
-        <TransparentToggle />
-      </div>
+      {/* Centred on the whole window, not on the space left between the two sides. */}
+      <nav className="seg topbar-modes no-drag absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" aria-label="Operating mode" data-testid="mode-nav">
+        {modes.map((m) => (
+          <button key={m.id} data-active={mode === m.id} aria-pressed={mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>
+            {m.label}
+          </button>
+        ))}
+      </nav>
 
-      <div className="flex min-w-0 items-center justify-end gap-1.5">
-        <ScreenAwareChip />
-        <VisionChip />
-        {google?.connected && mail && mail.importantUnread > 0 && <IconChip icon={<Mail size={15} />} tone="warn" title={`${mail.importantUnread} important unread email(s)`} onClick={() => useStore.setState({ mailOpen: true })} badge={String(mail.importantUnread)} />}
-        {ai.tone === 'bad' && <IconChip icon={<Brain size={15} />} tone="bad" title={ai.title} onClick={() => openSettings('providers')} />}
-        <IconChip icon={online === false ? <WifiOff size={15} /> : <Wifi size={15} />} tone={online === false ? 'bad' : 'ok'} title={online === false ? 'Offline' : system?.network.ssid ? `Wi-Fi: ${system.network.ssid}` : `Online${system?.network.iface ? ` (${system.network.iface})` : ''}`} />
+      <div className="flex shrink-0 items-center gap-2">
+        <PrivacyIndicators />
         <MicToggle />
-        {voice.micOn && (
-          <IconChip
-            icon={<Radio size={15} />}
-            tone={voice.wakeWord === 'error' || voice.wakeWord === 'missing-model' ? 'bad' : wakeOn ? 'ok' : 'off'}
-            title={`${wakeOn ? 'Listening for “Hey JARVIS” (on this Mac)' : 'Wake word off'} · ${tts.title}. Click for voice settings.`}
-            onClick={() => openSettings('voice')}
-          />
-        )}
+        <StatusClock />
+        <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} testid="open-settings" />
         <button
-          className={`no-drag flex h-8 items-center gap-1 rounded-md border px-2 font-display text-[11px] ${!b ? 'border-white/15 text-muted' : !b.charging && b.percent <= 15 ? 'border-crimson/50 text-crimson' : !b.charging && b.percent <= 30 ? 'border-amber/50 text-amber' : 'border-[#3ddc84]/40 text-[#3ddc84]'}`}
-          title={b ? `Battery ${b.percent}% · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m ${b.charging ? 'to full' : 'left'}` : ''}` : 'No battery detected'}
-          onClick={() => useStore.setState({ centerView: 'system', workspace: null })}
-        >
-          <BatIcon size={14} /> {b ? `${b.percent}%` : 'AC'}
-        </button>
-        <span className="data mx-1.5 shrink-0 text-[16px] text-ink/90">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
-        <IconChip icon={<Newspaper size={15} />} tone="off" title="Daily briefing: weather, calendar, tasks, reminders and news" onClick={() => void load.briefing()} />
-        <IconChip icon={<LayoutDashboard size={15} />} tone="off" title="Workspaces: timeline, projects, profile, knowledge graph, Second Brain, branches" onClick={() => openWorkspace('timeline')} />
-        <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} />
-        <IconChip icon={<Gauge size={15} />} tone="off" title="Command Centre: priorities, projects, messages and what changed (⌘J)" onClick={() => useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false })} testid="open-command" />
-        <button
-          className="no-drag ml-1 flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] px-2.5 font-display text-[10.5px] tracking-[0.16em] text-ink uppercase shadow-[0_0_14px_-4px_rgba(var(--accent-rgb),0.6)] transition-colors hover:bg-[rgba(var(--accent-rgb),0.2)]"
+          className="no-drag flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] px-2.5 font-display text-[10.5px] tracking-[0.16em] text-ink uppercase shadow-[0_0_14px_-4px_rgba(var(--accent-rgb),0.6)] transition-colors hover:bg-[rgba(var(--accent-rgb),0.2)]"
           title="All Features: every JARVIS feature in one place (⌘K)"
           onClick={openFeatureHub}
           data-testid="all-features"
@@ -109,6 +84,193 @@ export function TopBar() {
       </div>
     </header>
   )
+}
+
+/** Camera and screen-awareness warnings: shown only while active, so they can never be on unnoticed. */
+function PrivacyIndicators() {
+  const camera = useStore((s) => s.visionActive)
+  const screen = useStore((s) => s.settings?.awareness.mode === 'screen')
+  return (
+    <>
+      {screen && (
+        <button
+          onClick={() => openSettings('companion')}
+          className="no-drag flex h-8 items-center gap-1.5 rounded-md border border-amber/60 px-2 font-display text-[9.5px] tracking-[0.14em] text-amber uppercase"
+          title="Screen awareness is on: JARVIS may take one screenshot of your front window when answering, after asking you. Click to change."
+        >
+          <Eye size={13} /> Screen aware
+        </button>
+      )}
+      {camera && (
+        <button
+          onClick={() => useStore.setState({ visionOpen: true })}
+          className="no-drag flex h-8 animate-pulse items-center gap-1.5 rounded-md border border-crimson/70 px-2 font-display text-[9.5px] tracking-[0.14em] text-crimson uppercase"
+          title="The camera is on — open JARVIS Vision to stop it"
+          aria-label="Camera on"
+        >
+          <Camera size={13} /> Camera on
+        </button>
+      )}
+    </>
+  )
+}
+
+/** The clock. Clicking it opens the system status panel (connectivity, power, AI, voice, camera and shortcuts). A dot flags anything needing attention. */
+function StatusClock() {
+  const [now, setNow] = useState(new Date())
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+  const st = useSystemStatus()
+  const alert = st.items.some((i) => i.tone === 'bad') ? 'bad' : st.items.some((i) => i.tone === 'warn') ? 'warn' : null
+  return (
+    <div className="no-drag relative">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="System status" title={alert ? 'System status: something needs attention' : 'System status'} data-testid="system-status" className="relative flex h-8 items-center rounded-md px-2 transition hover:bg-white/5">
+        <span className="data text-[16px] text-ink/90">
+          {now.toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+          })}
+        </span>
+        {alert && <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full" style={{ background: TONE[alert] }} aria-hidden="true" />}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute top-10 right-0 z-50 w-[320px]">
+            <div role="dialog" aria-label="System status" className="hud-panel p-3" onClick={(e) => (e.target as HTMLElement).closest('[data-close]') && setOpen(false)}>
+              <div className="mb-2 font-display text-[10px] tracking-[0.2em] text-muted uppercase">System status</div>
+              <div className="grid gap-1">
+                {st.items.map((i) => (
+                  <button key={i.key} data-close={i.onClick ? '' : undefined} disabled={!i.onClick} onClick={i.onClick} title={i.title} className="flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-ink/90 enabled:hover:bg-white/5 disabled:cursor-default">
+                    <span
+                      style={{
+                        color: i.tone === 'off' ? 'var(--color-muted)' : TONE[i.tone],
+                      }}
+                    >
+                      {i.icon}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{i.label}</span>
+                    <span
+                      className="shrink-0 font-display text-[9.5px] tracking-[0.12em] uppercase"
+                      style={{
+                        color: i.tone === 'off' ? 'var(--color-muted)' : TONE[i.tone],
+                      }}
+                    >
+                      {i.value}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 mb-2 border-t border-white/10 pt-3 font-display text-[10px] tracking-[0.2em] text-muted uppercase">Quick access</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <QuickBtn icon={<Gauge size={14} />} label="Command Centre" title="Command Centre (⌘J)" testid="open-command" onClick={() => useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false })} />
+                <QuickBtn icon={<Newspaper size={14} />} label="Briefing" onClick={() => void load.briefing()} />
+                <QuickBtn icon={<LayoutDashboard size={14} />} label="Workspaces" onClick={() => openWorkspace('timeline')} />
+                <QuickBtn icon={<Camera size={14} />} label="Vision" onClick={() => useStore.setState({ visionOpen: true })} />
+              </div>
+              <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3">
+                <span className="font-display text-[10px] tracking-[0.2em] text-muted uppercase">Transparency</span>
+                <TransparentToggle />
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function QuickBtn({ icon, label, title, onClick, testid }: { icon: React.ReactNode; label: string; title?: string; onClick: () => void; testid?: string }) {
+  return (
+    <button data-close="" data-testid={testid} title={title} onClick={onClick} className="flex items-center gap-2 rounded-md border border-white/10 px-2 py-1.5 text-left text-[12px] text-ink/90 transition hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-accent">
+      <span className="text-accent">{icon}</span>
+      <span className="flex-1 truncate">{label}</span>
+    </button>
+  )
+}
+
+type StatusItem = {
+  key: string
+  icon: React.ReactNode
+  label: string
+  value: string
+  tone: Tone
+  title?: string
+  onClick?: () => void
+}
+
+/** Everything that used to sit in the header as separate chips, gathered for the status panel. */
+function useSystemStatus(): { items: StatusItem[] } {
+  const settings = useStore((s) => s.settings)
+  const provider = useStore((s) => s.provider)
+  const voice = useStore((s) => s.voice)
+  const system = useStore((s) => s.system)
+  const services = useStore((s) => s.services)
+  const google = useStore((s) => s.google)
+  const mail = useStore((s) => s.mailOverview)
+  const ai = providerChip(provider)
+  const tts = serviceChip(services?.tts, 'Voice')
+  const b = system?.battery
+  const BatIcon = !b ? Plug : b.charging ? BatteryCharging : b.percent > 70 ? BatteryFull : b.percent > 30 ? BatteryMedium : BatteryLow
+  const online = system?.network.online
+  const wakeOn = voice.micOn && settings?.voice.wakeWordEnabled && voice.wakeWord === 'ready'
+  const wakeBad = voice.micOn && (voice.wakeWord === 'error' || voice.wakeWord === 'missing-model')
+  const items: StatusItem[] = [
+    {
+      key: 'net',
+      icon: online === false ? <WifiOff size={15} /> : <Wifi size={15} />,
+      label: online === false ? 'Offline' : system?.network.ssid ? `Wi-Fi · ${system.network.ssid}` : `Online${system?.network.iface ? ` (${system.network.iface})` : ''}`,
+      value: online === false ? 'Offline' : 'Online',
+      tone: online === false ? 'bad' : 'ok',
+    },
+    {
+      key: 'battery',
+      icon: <BatIcon size={15} />,
+      label: b ? `Battery · ${b.charging ? 'charging' : b.charged ? 'charged' : 'on battery'}${b.timeRemaining ? ` · ${Math.floor(b.timeRemaining / 60)}h ${b.timeRemaining % 60}m` : ''}` : 'Power adapter',
+      value: b ? `${b.percent}%` : 'AC',
+      tone: !b ? 'off' : !b.charging && b.percent <= 15 ? 'bad' : !b.charging && b.percent <= 30 ? 'warn' : 'ok',
+      title: 'Open the system monitor',
+      onClick: () => useStore.setState({ centerView: 'system', workspace: null }),
+    },
+    {
+      key: 'ai',
+      icon: <Brain size={15} />,
+      label: 'AI provider',
+      value: ai.label,
+      tone: ai.tone === 'bad' ? 'bad' : ai.tone === 'ok' ? 'ok' : 'warn',
+      title: ai.title,
+      onClick: () => openSettings('providers'),
+    },
+    {
+      key: 'wake',
+      icon: <Radio size={15} />,
+      label: wakeOn ? 'Listening for “Hey JARVIS”' : 'Wake word',
+      value: wakeBad ? 'Error' : wakeOn ? 'On' : 'Off',
+      tone: wakeBad ? 'bad' : wakeOn ? 'ok' : 'off',
+      title: `${tts.title}. Click for voice settings.`,
+      onClick: () => openSettings('voice'),
+    },
+  ]
+  if (google?.connected && mail)
+    items.push({
+      key: 'mail',
+      icon: <Mail size={15} />,
+      label: 'Important unread email',
+      value: String(mail.importantUnread),
+      tone: mail.importantUnread > 0 ? 'warn' : 'off',
+      onClick: () => useStore.setState({ mailOpen: true }),
+    })
+  return { items }
 }
 
 /** Microphone on/off: always visible; green and labelled when live, so it is never on unnoticed. */
@@ -175,7 +337,7 @@ function TransparentToggle() {
         aria-label="Transparent Mode"
         title={on ? `Transparent Mode on (${label}). Click to turn off.` : `Turn on Transparent Mode (${label}). If macOS “Reduce transparency” is on, JARVIS stays opaque.`}
       >
-        <Layers size={12} /> <span className="hidden 2xl:inline">Transparent</span>
+        <Layers size={12} /> <span>{on ? label : 'Off'}</span>
       </button>
       <button onClick={() => setOpen((o) => !o)} className="flex h-7 items-center rounded-r-sm border border-l-0 border-white/15 px-1 text-muted hover:text-accent" aria-label="Transparency level" aria-expanded={open} title="Transparency level">
         <ChevronDown size={12} />
@@ -183,55 +345,30 @@ function TransparentToggle() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="menu" className="hud-panel absolute top-8 left-0 z-50 w-40 p-1">
-            {TRANSPARENCY_LEVELS.map((l) => (
-              <button
-                key={l.id}
-                role="menuitemradio"
-                aria-checked={on && t.mode === l.id}
-                onClick={() => (set({ mode: l.id, level: l.id }), setOpen(false))}
-                className={`flex w-full items-center justify-between rounded-sm px-2 py-1 text-left text-[12.5px] ${on && t.mode === l.id ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}
-              >
-                {l.label}
-                {on && t.mode === l.id && <span className="text-[10px]">ON</span>}
+          <div className="absolute top-8 right-0 z-50 w-40">
+            <div role="menu" className="hud-panel p-1" style={{ background: 'rgba(4, 10, 18, 0.97)' }}>
+              {TRANSPARENCY_LEVELS.map((l) => (
+                <button
+                  key={l.id}
+                  role="menuitemradio"
+                  aria-checked={on && t.mode === l.id}
+                  onClick={() => (set({ mode: l.id, level: l.id }), setOpen(false))}
+                  className={`flex w-full items-center justify-between rounded-sm px-2 py-1 text-left text-[12.5px] ${on && t.mode === l.id ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}
+                >
+                  {l.label}
+                  {on && t.mode === l.id && <span className="text-[10px]">ON</span>}
+                </button>
+              ))}
+              <button onClick={() => (set({ mode: 'standard' }), setOpen(false))} className={`flex w-full rounded-sm px-2 py-1 text-left text-[12.5px] ${!on ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}>
+                Off
               </button>
-            ))}
-            <button onClick={() => (set({ mode: 'standard' }), setOpen(false))} className={`flex w-full rounded-sm px-2 py-1 text-left text-[12.5px] ${!on ? 'bg-accent-soft text-accent' : 'text-ink/85 hover:bg-white/5'}`}>
-              Off
-            </button>
-            <button onClick={() => (setOpen(false), openSettings('appearance'))} className="mt-1 w-full border-t border-white/10 px-2 pt-1.5 text-left text-[11.5px] text-muted hover:text-accent">
-              Fine-tune…
-            </button>
+              <button onClick={() => (setOpen(false), openSettings('appearance'))} className="mt-1 w-full border-t border-white/10 px-2 pt-1.5 text-left text-[11.5px] text-muted hover:text-accent">
+                Fine-tune…
+              </button>
+            </div>
           </div>
         </>
       )}
     </div>
-  )
-}
-
-/** Opens JARVIS Vision; while the camera is on it is a red, always-visible indicator. */
-function VisionChip() {
-  const active = useStore((s) => s.visionActive)
-  return (
-    <button
-      onClick={() => useStore.setState({ visionOpen: true })}
-      className={`no-drag flex h-7 items-center gap-1.5 rounded-sm border px-2 font-display text-[9px] tracking-[0.16em] uppercase transition ${active ? 'animate-pulse border-crimson/70 text-crimson' : 'border-white/15 text-muted hover:text-accent'}`}
-      title={active ? 'The camera is on — open JARVIS Vision to stop it' : 'JARVIS Vision (camera)'}
-      aria-label={active ? 'Camera on' : 'Open JARVIS Vision'}
-    >
-      <Camera size={12} />
-      {active && 'Camera on'}
-    </button>
-  )
-}
-
-/** Always visible while Screen awareness is on; click to change it. */
-function ScreenAwareChip() {
-  const on = useStore((s) => s.settings?.awareness.mode === 'screen')
-  if (!on) return null
-  return (
-    <button onClick={() => openSettings('companion')} className="no-drag flex h-7 items-center gap-1.5 rounded-sm border border-amber/60 px-2 font-display text-[9px] tracking-[0.16em] text-amber uppercase" title="Screen awareness is on: JARVIS may take one screenshot of your front window when answering, after asking you. Click to change.">
-      <Eye size={12} /> Screen aware
-    </button>
   )
 }

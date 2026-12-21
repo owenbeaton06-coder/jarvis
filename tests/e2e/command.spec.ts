@@ -30,7 +30,7 @@ test.beforeAll(async () => {
   await call('tasks.add', { title: 'Tidy bookmarks', priority: 'low' })
 })
 const open = async () => {
-  if (!(await page.getByTestId('command-centre').isVisible().catch(() => false))) await page.getByTestId('open-command').click()
+  if (!(await page.getByTestId('command-centre').isVisible().catch(() => false))) (await page.getByTestId('system-status').click(), await page.getByTestId('open-command').click())
   await expect(page.getByTestId('command-centre').getByTestId('cc-summary')).toBeVisible()
 }
 test.afterAll(async () => {
@@ -38,7 +38,7 @@ test.afterAll(async () => {
 })
 
 test('opens from the top bar and shows the real day: priorities with reasons, projects, honest sources', async () => {
-  await page.getByTestId('open-command').click()
+  (await page.getByTestId('system-status').click(), await page.getByTestId('open-command').click())
   const cc = page.getByTestId('command-centre')
   await expect(cc.getByTestId('cc-summary')).toContainText('1 overdue')
   await expect(cc.getByText(/Good (morning|afternoon|evening)\./)).toBeVisible()

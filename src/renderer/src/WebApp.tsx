@@ -19,6 +19,7 @@ import { HomeDeck } from './home/HomeDeck'
 import { SystemStatus } from './home/SystemStatus'
 import { SystemNav } from './systems/Systems'
 import { load, toast } from './state/store'
+import { BrandMark } from './components/TopBar'
 
 export function WebApp() {
   const ready = useStore((s) => s.ready)
@@ -108,9 +109,12 @@ function WebTopBar({ mode, setMode }: { mode: 'standby' | 'voice'; setMode: (m: 
   const connected = account?.sync.state === 'idle'
   const chip = 'flex h-8 w-8 items-center justify-center rounded-md border border-white/10 text-muted transition hover:border-[rgba(var(--accent-rgb),0.5)] hover:text-accent'
   return (
-    <header className="grid h-[58px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4 px-5">
-      <h1 className="font-display text-[19px] font-bold tracking-[0.42em] text-[#e6f7ff] glow-text">J.A.R.V.I.S.</h1>
-      <nav className="seg" aria-label="Operating mode">
+    <header className="topbar relative flex h-[58px] shrink-0 items-center justify-between gap-4 px-5">
+      <div className="flex min-w-0 items-center gap-3 pr-6">
+        <BrandMark />
+        <h1 className="font-display text-[18px] font-bold tracking-[0.42em] whitespace-nowrap text-[#e6f7ff] glow-text max-[760px]:hidden">J.A.R.V.I.S.</h1>
+      </div>
+      <nav className="seg topbar-modes absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" aria-label="Operating mode">
         {(['standby', 'voice'] as const).map((m) => (
           <button key={m} data-active={mode === m} onClick={() => setMode(m)}>
             {m}

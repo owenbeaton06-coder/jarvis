@@ -16,6 +16,7 @@ import { YtDlp } from './video/ytdlp'
 import { VIDEO_FILE, VIDEO_URL } from '@shared/video'
 import { app as electronApp } from 'electron'
 import { MarketService } from './finance/market/service'
+import { TickrIntelligence } from './finance/market/intelligence'
 import { marketsOpenOrJustClosed } from './finance/market/hours'
 import type { AppModule } from './modules/types'
 import type { Runner } from './jobs/engine'
@@ -215,6 +216,7 @@ export class JarvisApp {
   readonly finance: FinanceService
   /** TickR: market data and stock intelligence on the finance ledger (one source of truth). */
   readonly market: MarketService
+  readonly tickr: TickrIntelligence
   readonly brainRuns: BrainRuns
   readonly monitor: SystemMonitor
   personality!: PersonalityService
@@ -344,8 +346,10 @@ export class JarvisApp {
         return r.map((x) => ({ title: x.title, url: x.url, source: (() => { try { return new URL(x.url).hostname.replace(/^www\./, '') } catch { return '' } })(), publishedAt: x.publishedDate ?? null, summary: x.content.slice(0, 400) }))
       },
       complete: (p) => this.provider().complete(p),
-      aiReady: () => this.providers.canSend().ok
+      aiReady: () => this.providers.canSend().ok,
+      fallback: () => true
     })
+    this.tickr = new TickrIntelligence({ market: this.market, complete: (p) => this.provider().complete(p), aiReady: () => this.providers.canSend().ok, log: this.log })
     // Provider prices stored before the identity check existed may belong to another company that
     // shares the ticker; set those aside now so no value is built on them.
     try {
@@ -414,7 +418,7 @@ export class JarvisApp {
         system: async (job, ctx) => {
           if (job.payload.task === 'finance.market') {
             if (this.locked) return { result: 'Signed out; prices were not refreshed.', verified: true }
-            if (!this.vault.get('twelvedata') && !this.vault.get('alphavantage')) return { result: 'No market data key; nothing to refresh.', verified: true }
+            if (!this.vault.get('twelvedata') && !this.vault.get('alphavantage') && !this.market.fallbackOn()) return { result: 'No market data source; nothing to refresh.', verified: true }
             if (!marketsOpenOrJustClosed(new Date(), this.market.status().lastRefresh) && !this.market.needsPricing()) return { result: 'US and Canadian markets are closed; prices are current as of the last close.', verified: true }
             const r = await this.market.refreshPortfolio(ctx.signal)
             const last = this.market.status().lastRefresh
@@ -422,7 +426,11 @@ export class JarvisApp {
             if (!this.lastEvaluation || Date.now() - this.lastEvaluation > 6 * 3600_000) {
               this.lastEvaluation = Date.now()
               await this.market.evaluateAll(ctx.signal).catch((e) => this.log('tickr evaluation failed', e))
+              // Score past conclusions whose horizon has passed (the measured record TickR learns from).
+              await this.tickr.resolveCalls().catch((e) => this.log('tickr calibration failed', e))
             }
+            // Proactive intelligence: unusual moves, outdated research, rising concentration.
+            await this.tickr.scan().catch((e) => this.log('tickr scan failed', e))
             return { result: `${r.updated} price(s) updated${r.failed.length ? `; ${r.failed.length} failed (${r.failed[0].symbol}: ${r.failed[0].reason})` : ''}${last ? ` at ${new Date(last).toLocaleTimeString()}` : ''}.`, verified: r.failed.length === 0 }
           }
           if (job.payload.task === 'finance.snapshot') {
@@ -2106,6 +2114,31 @@ export class JarvisApp {
       'paper.manualEntry': (o: unknown) => this.paper.paper.manualEntry(z.object({ symbol: z.string().regex(/^[A-Za-z0-9.\-]{1,15}$/), exchange: z.string().max(10), shares: z.number().int().positive(), target: z.number().positive(), stop: z.number().positive(), thesis: z.string().max(2000) }).parse(o)),
       'paper.manualExit': (id: unknown) => this.paper.paper.manualExit(z.string().max(60).parse(id)),
       'tickr.setAlerts': (p: unknown) => this.market.setAlertSettings((p ?? {}) as never),
+      // ---- TickR 3.0 intelligence ----
+      'tickr3.command': () => this.tickr.command(),
+      'tickr3.aiBrief': (fresh?: unknown) => this.tickr.aiBrief(fresh === true),
+      'tickr3.profile': (s: string, e: string) => this.tickr.profile(sym.parse(s), exch.parse(e ?? '')),
+      'tickr3.bars': (s: string, e: string) => this.market.bars(sym.parse(s), exch.parse(e ?? '')),
+      'tickr3.sentiment': (s: string, e: string) => this.tickr.sentiment(sym.parse(s), exch.parse(e ?? '')),
+      'tickr3.portfolio': () => this.tickr.portfolio(),
+      'tickr3.analyseAll': () => this.tickr.analyseAll(),
+      'tickr3.markets': () => this.tickr.markets(),
+      'tickr3.discover': (screen?: unknown) => this.tickr.discover(z.string().max(60).optional().parse(screen) ?? undefined),
+      'tickr3.research': (o: unknown) => this.tickr.research(z.object({ question: z.string().max(600), symbols: z.array(z.object({ symbol: sym, exchange: exch })).min(1).max(4), fresh: z.boolean().optional(), parentId: z.number().int().positive().nullable().optional() }).parse(o)),
+      'tickr3.researchHistory': (s?: unknown) => this.tickr.researchHistory(s ? sym.parse(s) : undefined),
+      'tickr3.researchGet': (id: unknown, compare?: unknown) => this.tickr.researchGet(z.number().int().positive().parse(id), compare === true),
+      'tickr3.performance': () => this.tickr.performance(),
+      'tickr3.resolveCalls': () => this.tickr.resolveCalls(),
+      'tickr3.lists': () => this.tickr.lists(),
+      'tickr3.createList': (name: unknown) => this.tickr.createList(z.string().min(1).max(60).parse(name)),
+      'tickr3.renameList': (id: unknown, name: unknown) => this.tickr.renameList(z.number().int().min(0).parse(id), z.string().min(1).max(60).parse(name)),
+      'tickr3.deleteList': (id: unknown) => this.tickr.deleteList(z.number().int().min(0).parse(id)),
+      'tickr3.setMember': (id: unknown, s: string, e: string, name: unknown, on: unknown) => this.tickr.setMember(z.number().int().min(0).parse(id), sym.parse(s), exch.parse(e ?? ''), String(name ?? '').slice(0, 120), on === true),
+      'tickr3.watchRows': (id: unknown) => this.tickr.watchRows(z.number().int().min(0).parse(id ?? 0)),
+      'tickr3.scan': () => this.tickr.scan(),
+      'tickr3.health': () => this.market.health(),
+      'tickr3.setFallback': (on: unknown) => this.market.setFallback(on === true),
+      'tickr3.fallback': () => this.market.fallbackOn(),
       'finance.setRate': (base: string, quote: string, rateMicro: number, asOf: string) => w(() => L.setRate(base.toUpperCase(), quote.toUpperCase(), minor.positive().parse(rateMicro), day.parse(asOf), 'entered by you')),
       'finance.audit': () => L.auditLog(300),
       'finance.export': () => L.exportAll()

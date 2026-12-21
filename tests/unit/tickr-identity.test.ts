@@ -42,13 +42,13 @@ describe('TickR listing identity', () => {
   it('TSX:BYD (Boyd Group, 109.21) is not counted for a BYD holding priced at 9.88; the user’s price stays', async () => {
     const r = rig(109.21)
     await r.svc.connect()
-    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', name: 'BYD Company', quantityMicro: 17e6, cost: 27512, currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', name: 'BYD Company', quantityMicro: 10e6, cost: 16000, currency: 'CAD' })
     own(r, 'BYD', 9.88)
     const res = await r.svc.refreshPortfolio()
     expect(res.updated).toBe(1)
     // Valued at the user's own price, not Boyd Group's.
     const byd = r.finance.portfolio().holdings.find((h) => h.symbol === 'BYD')!
-    expect(byd.value).toBe(16796) // 17 × 9.88
+    expect(byd.value).toBe(9880) // 10 × 9.88
     expect(byd.quote).toMatchObject({ source: 'entered by you' })
     const [issue] = await r.svc.listingIssues()
     expect(issue).toMatchObject({ symbol: 'BYD', exchange: 'TSX', price: 109.21, reference: 9.88, company: 'Boyd Group Services Inc.', holdingName: 'BYD Company' })
@@ -64,12 +64,12 @@ describe('TickR listing identity', () => {
   it('“It’s the right company” brings the provider price back; nearby prices (BMW 16.57 vs 17.19) are never flagged', async () => {
     const r = rig(109.21)
     await r.svc.connect()
-    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 17e6, cost: 27512, currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 10e6, cost: 16000, currency: 'CAD' })
     own(r, 'BYD', 9.88)
     await r.svc.refreshPortfolio()
     r.svc.confirmListing('BYD', 'TSX')
     expect(await r.svc.listingIssues()).toEqual([])
-    expect(r.finance.portfolio().holdings.find((h) => h.symbol === 'BYD')!.value).toBe(185657) // 17 × 109.21
+    expect(r.finance.portfolio().holdings.find((h) => h.symbol === 'BYD')!.value).toBe(109210) // 10 × 109.21
     await r.svc.refreshPortfolio() // confirmed listings stay confirmed
     expect(await r.svc.listingIssues()).toEqual([])
 
@@ -84,17 +84,17 @@ describe('TickR listing identity', () => {
 
   it('prices stored before the check existed are set aside by the start-up audit (with an audit-log entry)', () => {
     const r = rig(1)
-    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 17e6, cost: 27512, currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: r.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 10e6, cost: 16000, currency: 'CAD' })
     own(r, 'BYD', 9.88)
     r.finance.ledger.addMarketQuote({ symbol: 'BYD', exchange: 'TSX', price: 10921, priceMicro: 109_210_000, currency: 'CAD', asOf: '2026-12-11T21:00:00.000Z', source: 'Alpha Vantage', delayed: true, previousCloseMicro: null, freshness: 'eod' })
-    expect(r.finance.portfolio().holdings[0].value).toBe(185657) // before: Boyd Group's price
+    expect(r.finance.portfolio().holdings[0].value).toBe(109210) // before: Boyd Group's price
     expect(r.svc.auditListings()).toBe(1)
-    expect(r.finance.portfolio().holdings[0].value).toBe(16796)
+    expect(r.finance.portfolio().holdings[0].value).toBe(9880)
     expect(r.svc.auditListings()).toBe(0) // idempotent
     expect(r.finance.ledger.raw.prepare("SELECT count(*) AS n FROM fin_audit WHERE action = 'quote-reject'").get()).toEqual({ n: 1 })
-    // Without any price of the user's own, the average cost (16.18) is the reference.
+    // Without any price of the user's own, the average cost (16.00) is the reference.
     const c = rig(1)
-    c.finance.ledger.saveHolding({ accountId: c.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 17e6, cost: 27512, currency: 'CAD' })
+    c.finance.ledger.saveHolding({ accountId: c.acct.id, symbol: 'BYD', exchange: 'TSX', quantityMicro: 10e6, cost: 16000, currency: 'CAD' })
     c.finance.ledger.addMarketQuote({ symbol: 'BYD', exchange: 'TSX', price: 10921, priceMicro: 109_210_000, currency: 'CAD', asOf: '2026-12-11T21:00:00.000Z', source: 'Alpha Vantage', delayed: true, previousCloseMicro: null, freshness: 'eod' })
     expect(c.svc.auditListings()).toBe(1)
   })

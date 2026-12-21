@@ -180,10 +180,10 @@ describe('calibration', () => {
 describe('Yahoo fallback provider', () => {
   it('maps exchanges to Yahoo symbols', () => {
     expect(yahooSymbol('BMW', 'TSX')).toBe('BMW.TO')
-    expect(yahooSymbol('CACR', 'CSE')).toBe('CACR.CN')
+    expect(yahooSymbol('GTII', 'CSE')).toBe('GTII.CN')
     expect(yahooSymbol('BRK.B', '')).toBe('BRK-B')
     expect(yahooSymbol('^GSPC', '')).toBe('^GSPC')
-    expect(yahooSymbol('BYDDY', 'OTC')).toBe('BYDDY')
+    expect(yahooSymbol('NSRGY', 'OTC')).toBe('NSRGY')
   })
   const fetchOf = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
   it('parses a quote as delayed, never real-time', async () => {
@@ -211,8 +211,8 @@ describe('Yahoo fallback provider', () => {
     expect(f.currency).toBe('USD')
   })
   it('search maps exchange codes and keeps sector', async () => {
-    const r = await new Yahoo({ fetch: fetchOf({ quotes: [{ symbol: 'CACR.CN', exchange: 'CNQ', quoteType: 'EQUITY', longname: 'The Canadian Chrome Company Inc.', sectorDisp: 'Basic Materials' }], news: [{ title: 'Hello', link: 'https://x', publisher: 'P', providerPublishTime: 1797874177 }] }) }).search('CACR')
-    expect(r.hits[0]).toMatchObject({ symbol: 'CACR', exchange: 'CSE', country: 'Canada', sector: 'Basic Materials' })
+    const r = await new Yahoo({ fetch: fetchOf({ quotes: [{ symbol: 'GTII.CN', exchange: 'CNQ', quoteType: 'EQUITY', longname: 'Green Thumb Industries Inc.', sectorDisp: 'Basic Materials' }], news: [{ title: 'Hello', link: 'https://x', publisher: 'P', providerPublishTime: 1797874177 }] }) }).search('GTII')
+    expect(r.hits[0]).toMatchObject({ symbol: 'GTII', exchange: 'CSE', country: 'Canada', sector: 'Basic Materials' })
     expect(r.news[0]).toMatchObject({ title: 'Hello', source: 'P' })
   })
 })

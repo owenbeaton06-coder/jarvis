@@ -16,17 +16,17 @@ const DAY = 86_400_000
 /** A fake Yahoo: deterministic bars per symbol, statements, search and news. Twelve Data is not configured. */
 function fakeYahoo() {
   const calls: string[] = []
-  const priceOf = (s: string) => (s.startsWith('CACR') ? 0.005 : s.startsWith('BYDDY') ? 7 : s === 'SPY' ? 600 : s === 'XIU.TO' ? 40 : 100)
+  const priceOf = (s: string) => (s.startsWith('GTII') ? 0.005 : s.startsWith('NSRGY') ? 7 : s === 'SPY' ? 600 : s === 'XIU.TO' ? 40 : 100)
   const fetch = async (url: string) => {
     const u = new URL(url)
     calls.push(u.pathname + u.search)
     if (u.pathname.startsWith('/v8/finance/chart/')) {
       const ys = decodeURIComponent(u.pathname.split('/').pop()!)
-      if (ys === 'IONQ.TO') return new Response(JSON.stringify({ chart: { result: null, error: { description: 'No data found, symbol may be delisted' } } }))
+      if (ys === 'SNOW.TO') return new Response(JSON.stringify({ chart: { result: null, error: { description: 'No data found, symbol may be delisted' } } }))
       const base = priceOf(ys)
       const n = 400
       const ts = Array.from({ length: n }, (_, i) => Math.floor((NOW.getTime() - (n - 1 - i) * DAY) / 1000))
-      const drift = ys.startsWith('BYDDY') ? -0.001 : 0.0008
+      const drift = ys.startsWith('NSRGY') ? -0.001 : 0.0008
       const close = ts.map((_, i) => +(base * (1 + drift * (i - n)) * (1 + 0.01 * Math.sin(i / (ys.length + 2)))).toFixed(6))
       return new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: close[n - 1], currency: ys.endsWith('.CN') || ys.endsWith('.TO') ? 'CAD' : 'USD', regularMarketTime: ts[n - 1], longName: `${ys} Inc`, exchangeName: ys.endsWith('.CN') ? 'CNQ' : 'NYQ' }, timestamp: ts, indicators: { quote: [{ close, open: close, high: close.map((c) => c * 1.01), low: close.map((c) => c * 0.99), volume: close.map(() => 100000) }] } }] } }))
     }
@@ -36,7 +36,7 @@ function fakeYahoo() {
     }
     if (u.pathname === '/v1/finance/search') {
       const q = u.searchParams.get('q') ?? ''
-      const hits = q.startsWith('CACR') ? [{ symbol: 'CACR.CN', exchange: 'CNQ', quoteType: 'EQUITY', longname: 'The Canadian Chrome Company Inc.', sectorDisp: 'Basic Materials' }] : q.startsWith('IONQ') ? [{ symbol: 'IONQ', exchange: 'NYQ', quoteType: 'EQUITY', longname: 'IonQ, Inc.', sectorDisp: 'Technology' }] : [{ symbol: q.replace(/\..*/, ''), exchange: 'NYQ', quoteType: 'EQUITY', longname: `${q} Inc`, sectorDisp: 'Technology' }]
+      const hits = q.startsWith('GTII') ? [{ symbol: 'GTII.CN', exchange: 'CNQ', quoteType: 'EQUITY', longname: 'Green Thumb Industries Inc.', sectorDisp: 'Basic Materials' }] : q.startsWith('SNOW') ? [{ symbol: 'SNOW', exchange: 'NYQ', quoteType: 'EQUITY', longname: 'Snowflake Inc.', sectorDisp: 'Technology' }] : [{ symbol: q.replace(/\..*/, ''), exchange: 'NYQ', quoteType: 'EQUITY', longname: `${q} Inc`, sectorDisp: 'Technology' }]
       return new Response(JSON.stringify({ quotes: hits, news: [{ title: `${q} reports results`, link: `https://news.example/${q}`, publisher: 'Example Wire', providerPublishTime: NOW.getTime() / 1000 - 3600 }] }))
     }
     return new Response('{}', { status: 404 })
@@ -59,11 +59,11 @@ describe('fallback routing', () => {
   it('prices CSE and OTC listings with no keys, labelled delayed Yahoo data', async () => {
     const r = rig()
     const a = r.finance.ledger.createAccount({ name: 'Investments', kind: 'investment', currency: 'CAD' })
-    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'CACR', exchange: 'CSE', quantityMicro: 10_000e6, cost: 10000, currency: 'CAD' })
-    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'BYDDY', exchange: 'OTC', quantityMicro: 17e6, cost: 27512, currency: 'USD' })
+    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'GTII', exchange: 'CSE', quantityMicro: 10_000e6, cost: 10000, currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'NSRGY', exchange: 'OTC', quantityMicro: 20e6, cost: 30000, currency: 'USD' })
     const res = await r.market.refreshPortfolio()
     expect(res.updated).toBe(2)
-    const q = r.finance.ledger.latestQuoteDetail('CACR', 'CSE')!
+    const q = r.finance.ledger.latestQuoteDetail('GTII', 'CSE')!
     expect(q.source).toBe('Yahoo Finance')
     expect(q.freshness).toBe('delayed')
     expect(r.market.health().find((h) => h.provider === 'Yahoo Finance')).toMatchObject({ configured: true, state: 'ok' })
@@ -71,12 +71,12 @@ describe('fallback routing', () => {
   it('a wrong exchange is not priced and the listing check finds where it really trades', async () => {
     const r = rig()
     const a = r.finance.ledger.createAccount({ name: 'Investments', kind: 'investment', currency: 'CAD' })
-    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'IONQ', exchange: 'TSX', quantityMicro: 7e6, cost: 42575, currency: 'CAD' })
+    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'SNOW', exchange: 'TSX', quantityMicro: 5e6, cost: 90000, currency: 'CAD' })
     const res = await r.market.refreshPortfolio()
     expect(res.failed[0].reason).toMatch(/no data/i)
     const chk = await r.market.checkListings()
-    expect(chk[0]).toMatchObject({ symbol: 'IONQ', listed: false })
-    expect(chk[0].suggestions[0]).toMatchObject({ symbol: 'IONQ', exchange: 'NYSE' })
+    expect(chk[0]).toMatchObject({ symbol: 'SNOW', listed: false })
+    expect(chk[0].suggestions[0]).toMatchObject({ symbol: 'SNOW', exchange: 'NYSE' })
   })
   it('turning the fallback off stops it', async () => {
     const r = rig()
@@ -105,11 +105,11 @@ describe('TickR intelligence', () => {
     const r = rig()
     const a = r.finance.ledger.createAccount({ name: 'Investments', kind: 'investment', currency: 'USD' })
     r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'MSFT', exchange: '', quantityMicro: 10e6, cost: 80000, currency: 'USD' })
-    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'BYDDY', exchange: 'OTC', quantityMicro: 100e6, cost: 90000, currency: 'USD' })
+    r.finance.ledger.saveHolding({ accountId: a.id, symbol: 'NSRGY', exchange: 'OTC', quantityMicro: 100e6, cost: 90000, currency: 'USD' })
     await r.market.refreshPortfolio()
     const pi = await r.intel.portfolio()
     expect(pi.holdings).toHaveLength(2)
-    expect(pi.risk?.symbols.sort()).toEqual(['BYDDY', 'MSFT'])
+    expect(pi.risk?.symbols.sort()).toEqual(['MSFT', 'NSRGY'])
     expect(pi.risk?.beta).not.toBeNull()
     const qs = pi.answers.map((x) => x.question)
     expect(qs).toContain('How diversified am I?')

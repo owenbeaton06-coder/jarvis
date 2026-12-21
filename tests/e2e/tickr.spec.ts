@@ -70,7 +70,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
   // The user's case: BYD (the carmaker) saved on the TSX, where BYD is Boyd Group Services. A provider
   // price stored for that listing (109.21) is ~11× the user's own (9.88).
   const acct = (await call('finance.createAccount', { name: 'E2E Cash', kind: 'investment', currency: 'CAD' })) as { id: number }
-  await call('finance.saveHolding', { accountId: acct.id, symbol: 'BYD', exchange: 'TSX', name: 'BYD Company', quantityMicro: 17_000_000, cost: 27_512, currency: 'CAD', assetClass: 'stock' })
+  await call('finance.saveHolding', { accountId: acct.id, symbol: 'BYD', exchange: 'TSX', name: 'BYD Company', quantityMicro: 10_000_000, cost: 16_000, currency: 'CAD', assetClass: 'stock' })
   await call('finance.addQuote', { symbol: 'BYD', exchange: 'TSX', price: 988, currency: 'CAD', asOf: '2026-12-05' })
   const db = join(dataDir, 'jarvis.db')
   expect(existsSync(db)).toBe(true)
@@ -79,7 +79,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
   const issues = (await call('tickr.listingIssues')) as { symbol: string; company: string | null }[]
   expect(issues).toMatchObject([{ symbol: 'BYD' }])
   const byd = ((await call('finance.portfolio')) as { holdings: { symbol: string; value: number }[] }).holdings.find((h) => h.symbol === 'BYD')!
-  expect(byd.value).toBe(16_796) // 17 × the user's 9.88, not Boyd Group's price
+  expect(byd.value).toBe(9_880) // 10 × the user's 9.88, not Boyd Group's price
 
   await page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name: 'My Portfolio' }).click()
   const card = page.getByTestId('listing-issue-BYD')
@@ -94,7 +94,7 @@ test('TickR: a price from a different company with the same ticker is set aside;
   await row.getByRole('button', { name: 'Use this listing' }).click()
   await expect(page.getByText(/BYD now follows/)).toBeVisible({ timeout: 15000 })
   const moved = ((await call('finance.holdings')) as { symbol: string; exchange: string; quantityMicro: number; cost: number; currency: string }[]).find((h) => h.symbol === 'BYDDF')
-  expect(moved).toMatchObject({ exchange: 'OTC', quantityMicro: 17_000_000, cost: 27_512, currency: 'CAD' }) // shares and cost unchanged
+  expect(moved).toMatchObject({ exchange: 'OTC', quantityMicro: 10_000_000, cost: 16_000, currency: 'CAD' }) // shares and cost unchanged
   expect(await call('tickr.listingIssues')).toEqual([])
   await call('finance.deleteHolding', (moved as unknown as { id: number }).id)
 })

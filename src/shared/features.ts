@@ -98,6 +98,7 @@ const live = (id: string, name: string, category: FeatureCategory, icon: string,
 
 /** Features that live outside the systems' modules. */
 export const EXTRA: Feature[] = [
+  live('command-centre', 'Command Centre', 'productivity', 'Radar', { kind: 'view', view: 'command' }, 'Your day at a glance: priorities with reasons, projects, messages, what changed and what JARVIS recommends next.', 'dashboard overview priorities today executive'),
   live('nexus', 'Nexus', 'system', 'Share2', { kind: 'mode', mode: 'nexus' }, 'Live map of every system and the work flowing between them.', 'map systems'),
   live('command', 'Command Mode', 'automation', 'Terminal', { kind: 'mode', mode: 'command' }, 'Run approved operations on this Mac.', 'shell commands'),
   live('tickr', 'TickR', 'finance', 'CandlestickChart', view('finance', 'tickr'), 'Market research, watchlists, paper trading and company news, every figure sourced.', 'stocks markets trading watchlist'),

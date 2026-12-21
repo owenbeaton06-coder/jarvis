@@ -1394,3 +1394,8 @@ button:hover > .nexus-chat-orb {
     animation: none;
   }
 }
+
+/* Command Centre: one column when the window (or the phone) is narrow. */
+@media (max-width: 1180px) { .cc-grid { grid-template-columns: minmax(0, 1fr) !important; } }
+.m-view .cc-grid { grid-template-columns: minmax(0, 1fr) !important; padding-left: 12px; padding-right: 12px; }
+.m-view .cc-head { padding-left: 12px; padding-right: 12px; }

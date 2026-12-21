@@ -160,6 +160,15 @@ export interface Rpc {
   'memory.delete': (id: number) => boolean
   'memory.stats': () => { memories: number; messages: number; conversations: number }
 
+  'command.overview': (opts?: { refresh?: boolean }) => import('./command').CommandOverview
+  'command.seen': () => void
+  'command.recommendation': (id: string, action: 'dismiss' | 'snooze', hours?: number) => void
+  'command.complete': (taskId: number) => Task | null
+  'command.postpone': (taskId: number, days: number) => Task | null
+  'command.setLevel': (taskId: number, level: import('./command').Level) => Task | null
+  'command.addTask': (t: { title: string; level?: import('./command').Level; dueAt?: string | null; projectId?: number | null }) => Task
+  'command.addProject': (name: string) => { id: number; name: string }
+  'command.note': (what: string) => void
   'tasks.list': (filter?: 'open' | 'done' | 'all') => Task[]
   'tasks.add': (t: { title: string; priority?: Priority; dueAt?: string | null; notes?: string | null; list?: string; projectId?: number | null }) => Task
   'tasks.update': (id: number, patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'dueAt' | 'list' | 'projectId'>>) => Task | null
@@ -1143,6 +1152,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'settings.get', 'settings.update', 'secrets.status', 'secrets.set', 'secrets.clear', 'provider.status', 'provider.test', 'provider.models',
   'chat.send', 'chat.regenerate', 'chat.cancel', 'chat.history', 'chat.new', 'chat.conversations', 'chat.deleteConversation', 'chat.renameConversation', 'approval.respond', 'approval.pending',
   'memory.list', 'memory.search', 'memory.add', 'memory.update', 'memory.delete', 'memory.stats', 'memory.pending', 'memory.approve', 'memory.timeline', 'memory.history', 'memory.universe', 'memory.episodes', 'memory.engine',
+  'command.overview', 'command.seen', 'command.recommendation', 'command.complete', 'command.postpone', 'command.setLevel', 'command.addTask', 'command.addProject', 'command.note',
   'tasks.list', 'tasks.add', 'tasks.update', 'tasks.complete', 'tasks.delete', 'tasks.search', 'tasks.lists',
   'notes.list', 'notes.search', 'notes.add', 'notes.update', 'notes.delete', 'notes.categories',
   'activity.list', 'tools.list', 'google.status', 'google.setClient', 'google.connect', 'google.cancel', 'google.disconnect', 'mail.overview', 'mail.priority', 'mail.search', 'mail.message', 'mail.thread', 'mail.drafts', 'mail.createDraft', 'mail.updateDraft', 'mail.deleteDraft', 'mail.sendDraft', 'diagnostics.run', 'diagnostics.last', 'diagnostics.recordPlayback', 'briefing.get', 'intel.run', 'intel.list', 'intel.delete', 'intel.cancel', 'intel.toNote',

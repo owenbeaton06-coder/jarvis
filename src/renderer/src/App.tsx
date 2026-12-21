@@ -29,6 +29,7 @@ import { onPlaybackChange, setCaptionListener } from './audio/player'
 import { levels } from './audio/levels'
 import { useAppearance } from './lib/appearance'
 import { Nexus } from './nexus/Nexus'
+import { FeatureHub } from './features/FeatureHub'
 
 export function App() {
   const ready = useStore((s) => s.ready)
@@ -155,8 +156,13 @@ export function App() {
         e.preventDefault()
         openSettings('providers')
       }
+      if (e.key === 'k' && e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        useStore.setState((s) => ({ featureHub: !s.featureHub }))
+      }
       if (e.key === 'Escape') {
         const st = useStore.getState()
+        if (st.featureHub) return // the Feature Hub closes itself
         if (st.memoryUniverse) return // the Memory Universe handles Esc itself (detail panel first)
         if (st.visualSession) void call('visual.close')
         else if (st.visionOpen) useStore.setState({ visionOpen: false })
@@ -281,6 +287,7 @@ export function App() {
       <VisionPanel />
       <VisualWorkspace />
       <Settings />
+      <FeatureHub />
       <Toasts />
     </div>
   )

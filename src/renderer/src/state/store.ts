@@ -176,6 +176,8 @@ interface State {
   financeOverlay: boolean
   /** The 3D Memory Universe (full-screen). */
   memoryUniverse: boolean
+  /** The Feature Hub (every feature in one launcher) is open. */
+  featureHub: boolean
   /** Home: Intelligence Centre expanded over the globe; chat minimised / expanded. */
   deckExpanded: boolean
   chatView: 'normal' | 'min' | 'max'
@@ -286,6 +288,7 @@ export const useStore = create<State>(() => ({
   autonomyTick: 0,
   financeOverlay: false,
   memoryUniverse: false,
+  featureHub: false,
   deckExpanded: false,
   chatView: 'normal',
   universeQuery: null,

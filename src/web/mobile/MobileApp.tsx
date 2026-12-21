@@ -167,11 +167,11 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
       </div>
       {/* Every Mac app view, full screen. */}
       {centerView && (
-        <div className="fixed inset-0 z-30 flex flex-col bg-[#03070b]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }} data-testid="m-view">
+        <div className="fixed inset-0 z-30 flex flex-col bg-[#03070b]" style={{ paddingTop: 'env(safe-area-inset-top)' }} data-testid="m-view">
           <div className="flex h-12 shrink-0 items-center px-1">
             <button className="flex h-11 items-center gap-1 px-2 text-[15px] text-accent" onClick={() => useStore.setState({ centerView: null })}><ChevronLeft size={22} /> Back</button>
           </div>
-          <div className="m-view min-h-0 flex-1 overflow-auto"><CenterView view={centerView} wide /></div>
+          <div className="m-view min-h-0 flex-1 overflow-y-auto overflow-x-hidden"><CenterView view={centerView} wide /></div>
         </div>
       )}
       {universe && (

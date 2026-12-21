@@ -20,6 +20,7 @@ const shot = async (name, w, h, s, transparent) => {
   await p.close()
 }
 await shot('apple-touch-icon', 180, 180, svg(180, 180, 205, mark(C)))
+await shot('jarvis-touch-180', 180, 180, svg(180, 180, 205, mark(C))) // the name the page links: new, so iPhones that cached a plain letter fetch it again
 await shot('icon-192', 192, 192, svg(192, 192, 218, mark(C)))
 await shot('icon-512', 512, 512, svg(512, 512, 580, mark(C)))
 await shot('maskable-512', 512, 512, svg(512, 512, 470, mark(C)))

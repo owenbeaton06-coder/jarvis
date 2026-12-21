@@ -87,3 +87,10 @@
 .m-view section, .m-view main { min-width: 0; }
 /* The screen's top menu (Home / Intelligence / Financial …) swipes sideways on a phone. */
 .m-view > * > div:first-child:has(> button), .m-view [role='tablist'] { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+/* The screen stays put sideways (only its own menus and tables swipe) and fills down to the bottom edge. */
+.m-view { overscroll-behavior: none; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; }
+.m-view > * { flex: 1 0 auto; min-height: 100%; max-width: 100vw; overflow-x: hidden; padding-bottom: env(safe-area-inset-bottom); }
+.m-view .overflow-auto, .m-view .overflow-x-auto { overscroll-behavior-x: contain; }
+/* Rows of tabs (Overview · Accounts · Transactions …) swipe sideways instead of being cut off. */
+.m-view .flex:not(.flex-col):has(> button + button + button):not(:has(> :not(button))) { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; overscroll-behavior-x: contain; }
+.m-view .flex:not(.flex-col):has(> button + button + button):not(:has(> :not(button))) > button { flex-shrink: 0; }

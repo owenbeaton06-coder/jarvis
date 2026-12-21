@@ -50,7 +50,7 @@ export interface Candle {
   volume: number | null
 }
 
-export type HistoryRange = '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y'
+export type HistoryRange = '1d' | '5d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | 'max'
 
 /**
  * A provider price that is too far from the user's own price for the holding to be the same company

@@ -11,11 +11,15 @@ import { ResearchCentre } from './tickr3/Research'
 import { AlertLogView, DiscoverView, MarketsView, PerformanceView, PortfolioIntelView, WatchlistsView } from './tickr3/Sections'
 import { Panel } from './tickr3/ui'
 import { AlertsCentre, DataHealth, ManualTrade } from './tickr/Desk'
+import type { DataQuality, PriceStatus, ListingFix } from '@shared/finance/tickr4'
+import type { TrendClass } from '@shared/finance/trend'
+import { PriceKindTag, QualityBadge, TrendBadge } from './tickr3/Pipeline'
 import type { AlertSettings, Candle, CompanyView, DataStamp, HistoryRange, ListingIssue, MarketStatus, NewsItem, PortfolioIntel, Recommendation, SearchHit, Section, Trade } from '@shared/finance/market'
 import { CLASSIFICATION_LABEL, REC_DISCLAIMER } from '@shared/finance/market'
 import type { FinAccount, FinHolding } from '@shared/finance/types'
 import { format, parseMicro } from '@shared/finance/money'
 import { call, errText } from '../lib/rpc'
+import { pickListing } from './listing'
 import { toast, useStore } from '../state/store'
 import { BarList, LineChart, SERIES } from './charts'
 import { CompanyLogo, SessionPulse, SimBadge, Ticker, TickRWordmark } from './tickr/brand'
@@ -160,7 +164,7 @@ export function TickR({ tick }: { tick: number }) {
     setOwn((x) => x + 1)
   }
   const lab = sub === 'paper'
-  const label = sub === 'setup' ? 'Settings & Data Health' : NAV.find((n) => n.id === sub)?.label
+  const label = sub === 'setup' ? 'Data Health & Settings' : NAV.find((n) => n.id === sub)?.label
   return (
     <div className="tickr -m-5 flex min-h-[calc(100%+2.5rem)] bg-[radial-gradient(ellipse_at_top,rgba(20,60,110,0.22),transparent_60%),radial-gradient(ellipse_at_bottom_right,rgba(70,40,140,0.08),transparent_50%)]" data-testid="tickr">
       <aside className="flex w-[196px] shrink-0 flex-col border-r border-white/[0.06] bg-black/25 px-2 py-3">
@@ -196,7 +200,7 @@ export function TickR({ tick }: { tick: number }) {
             </div>
           )}
           <button onClick={() => setSub('setup')} className={`flex items-center gap-1.5 text-[11px] ${sub === 'setup' ? 'text-[#9fd8ff]' : 'text-faint hover:text-ink'}`}>
-            <KeyRound size={11} /> Settings & data health
+            <KeyRound size={11} /> Data Health & settings
           </button>
         </div>
       </aside>
@@ -539,7 +543,9 @@ export function TradeForm({ symbol, exchange, currency, name, onDone }: { symbol
       const fees = t.fees ? Math.round(Number(t.fees) * 100) : 0
       if (qty <= 0 || px <= 0) throw new Error('Enter shares and a price greater than zero.')
       if (!Number.isFinite(fees) || fees < 0) throw new Error('Fees must be zero or more.')
-      const r = await call('tickr.recordTrade', { accountId: Number(t.accountId), symbol: t.symbol, exchange: t.exchange, side: t.side, date: t.date, quantityMicro: qty, priceMicro: px, feesMinor: fees, currency: t.currency || undefined, name })
+      // A new buy typed by hand: confirm the listing first (sells and opened-from-a-stock trades keep their listing).
+      const l = t.side === 'buy' && !symbol ? await pickListing(t.symbol, t.exchange || null) : { symbol: t.symbol, exchange: t.exchange }
+      const r = await call('tickr.recordTrade', { accountId: Number(t.accountId), symbol: l.symbol, exchange: l.exchange ?? t.exchange, side: t.side, date: t.date, quantityMicro: qty, priceMicro: px, feesMinor: fees, currency: t.currency || undefined, name })
       toast(`Recorded: ${t.side} ${t.shares} ${r.trade.symbol}${r.trade.realized !== null ? ` · realised ${money(r.trade.realized, r.trade.currency)}` : ''}`, 'info')
       onDone()
     } catch (e) {
@@ -780,6 +786,49 @@ function ListingIssues({ tick, onChanged }: { tick: number; onChanged: () => voi
   )
 }
 
+/** Holdings filed under an exchange where their ticker doesn't trade, with the listing each most likely is. */
+function ListingFixes({ tick, onChanged }: { tick: number; onChanged: () => void }) {
+  const [fixes, setFixes] = useState<ListingFix[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void call('tickr4.listingFixes').then(setFixes, () => setFixes([]))
+  }, [tick])
+  if (!fixes?.length) return null
+  const apply = async (list: ListingFix[]) => {
+    if (!confirm(`Move ${list.map((f) => `${f.symbol} ${f.from || 'US'} → ${f.to}`).join(', ')}?\n\nShares, cost and currency stay exactly as recorded; only the exchange changes, so the market price can be tracked.`)) return
+    setBusy(true)
+    const r = await act(() => call('tickr4.applyListingFixes', list.map((f) => ({ holdingId: f.holdingId, exchange: f.to }))))
+    setBusy(false)
+    if (r) toast(`${r.moved} listing(s) corrected; ${r.priced} priced now.`, 'info')
+    setFixes(null)
+    onChanged()
+  }
+  return (
+    <Card
+      title={`${fixes.length} holding${fixes.length === 1 ? ' is' : 's are'} filed under the wrong exchange`}
+      right={
+        <button className="hud-btn primary flex items-center gap-1 !py-0.5" disabled={busy} onClick={() => void apply(fixes)} data-testid="fix-listings">
+          {busy && <Loader2 size={11} className="animate-spin" />} Fix all
+        </button>
+      }
+    >
+      <p className="mb-1.5 text-[12px] text-muted">Their prices can't be tracked where they are, so their value and trend are frozen at the price you entered.</p>
+      <ul className="space-y-1 text-[12.5px]" data-testid="listing-fixes">
+        {fixes.map((f) => (
+          <li key={f.holdingId} className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-1">
+            <span className="font-medium text-ink">{f.symbol}</span>
+            <span className="text-amber">{f.from || 'US'}</span>→<span className="text-ok">{f.to}</span>
+            <span className="text-faint">{[f.name, f.currency].filter(Boolean).join(' · ')}</span>
+            <button className="hud-btn ml-auto !py-0 text-[11px]" disabled={busy} onClick={() => void apply([f])}>
+              Fix
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen: (symbol: string, exchange: string) => void; compact?: boolean }) {
   const [p, setP] = useState<PortfolioIntel | null>(null)
   const [trades, setTrades] = useState<Trade[]>([])
@@ -789,9 +838,12 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
   const [listings, setListings] = useState<{ id: number; symbol: string; exchange: string; listed: boolean; suggestions: SearchHit[]; message: string }[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [own, setOwn] = useState(0)
+  const [sig, setSig] = useState<Record<string, { trend: TrendClass | null; quality: DataQuality; status: PriceStatus }>>({})
+  const [saving, setSaving] = useState(false)
   const reload = () => {
     void call('tickr.intel').then(setP, (e) => toast(errText(e), 'error'))
     void call('tickr.trades').then(setTrades)
+    void call('tickr4.signals').then(setSig, () => undefined)
   }
   useEffect(reload, [tick, own])
   // Live-updating view: re-read the ledger every minute while visible (no API calls; the job refreshes prices).
@@ -842,7 +894,8 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
       ) : (
         <>
           <ListingIssues tick={own + tick} onChanged={() => setOwn((x) => x + 1)} />
-          {p.holdings.some((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage') && (
+          <ListingFixes tick={own + tick} onChanged={() => setOwn((x) => x + 1)} />
+          {p.holdings.some((h) => !['Twelve Data', 'Alpha Vantage', 'Yahoo Finance'].includes(h.stamp.source)) && (
             <Card
               title="Holdings without a market price"
               right={
@@ -860,7 +913,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
               }
             >
               <p className="text-[12.5px] text-muted">
-                {p.holdings.filter((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage').map((h) => `${h.symbol} (${h.exchange || 'US'})`).join(', ')} {p.holdings.filter((h) => h.stamp.source !== 'Twelve Data' && h.stamp.source !== 'Alpha Vantage').length === 1 ? 'uses' : 'use'} a price you entered or none. A wrong exchange is the usual cause — check where each symbol really trades.
+                {p.holdings.filter((h) => !['Twelve Data', 'Alpha Vantage', 'Yahoo Finance'].includes(h.stamp.source)).map((h) => `${h.symbol} (${h.exchange || 'US'})`).join(', ')} {p.holdings.filter((h) => !['Twelve Data', 'Alpha Vantage', 'Yahoo Finance'].includes(h.stamp.source)).length === 1 ? 'uses' : 'use'} a price you entered or none. A wrong exchange is the usual cause — check where each symbol really trades.
               </p>
               {listings && (
                 <ul className="mt-2 space-y-2 text-[12.5px]">
@@ -905,7 +958,7 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
           </div>
           <Card title="Positions">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-[12.5px]">
+              <table className="w-full min-w-[900px] text-[12.5px]" data-testid="positions">
                 <thead className="text-left text-[10.5px] text-faint">
                   <tr>
                     <th className="py-1 font-normal">Holding</th>
@@ -916,7 +969,8 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                     <th className="text-right font-normal">Value ({ccy})</th>
                     <th className="text-right font-normal">Unrealised</th>
                     <th className="text-right font-normal">Weight</th>
-                    <th className="font-normal">Data</th>
+                    <th className="pl-2 font-normal">Trend</th>
+                    <th className="font-normal">Data · updated</th>
                     <th />
                   </tr>
                 </thead>
@@ -945,14 +999,24 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                         <Delta v={h.unrealized} text={`${money(h.unrealized, ccy)} (${pct(h.unrealizedPct, 1)})`} />
                       </td>
                       <td className="data text-right">{h.weight === null ? '—' : `${(h.weight * 100).toFixed(1)}%`}</td>
+                      <td className="pl-2 text-[11.5px]">
+                        <TrendBadge t={sig[`${h.symbol}:${h.exchange}`]?.trend} short />
+                      </td>
                       <td>
-                        <Fresh s={h.stamp} />
+                        {sig[`${h.symbol}:${h.exchange}`] ? (
+                          <span className="flex flex-col gap-0.5">
+                            <QualityBadge q={sig[`${h.symbol}:${h.exchange}`].quality} title={sig[`${h.symbol}:${h.exchange}`].status.note} />
+                            <PriceKindTag s={sig[`${h.symbol}:${h.exchange}`].status} />
+                          </span>
+                        ) : (
+                          <Fresh s={h.stamp} />
+                        )}
                       </td>
                       <td className="w-14 text-right whitespace-nowrap">
                         <button className="text-muted hover:text-ink" title="Edit shares or total cost" aria-label={`Edit ${h.symbol}`} onClick={() => setEdit(edit?.id === h.id ? null : { id: h.id, shares: String(h.quantity), cost: h.avgCost === null ? '' : ((h.avgCost * h.quantity) / 100).toFixed(2), exchange: h.exchange })}>
                           <Pencil size={12} />
                         </button>{' '}
-                        <button className="text-muted hover:text-crimson" title="Remove holding" aria-label={`Remove ${h.symbol}`} onClick={() => confirm(`Remove ${h.symbol} from ${h.account}? Its trade history stays.`) && void act(() => call('finance.deleteHolding', h.id), 'Holding removed.').then(() => setOwn((x) => x + 1))}>
+                        <button className="text-muted hover:text-crimson" title="Remove holding" aria-label={`Remove ${h.symbol}`} onClick={() => confirm(`Remove ${h.symbol} from ${h.account}? Its trade history stays.`) && void act(() => call('finance.deleteHolding', h.id), `${h.symbol} removed from ${h.account}; its history is kept.`).then(() => setOwn((x) => x + 1))}>
                           <Trash2 size={12} />
                         </button>
                         {edit?.id === h.id && (
@@ -962,20 +1026,27 @@ export function PortfolioView({ tick, onOpen, compact }: { tick: number; onOpen:
                             <input className="hud-input !w-24 !py-0" placeholder={`Total cost ${h.currency}`} value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} aria-label="Total cost" />
                             <button
                               className="hud-btn primary !py-0"
+                              disabled={saving}
+                              data-testid="holding-save"
                               onClick={async () => {
+                                setSaving(true)
                                 try {
                                   const q = parseMicro(edit.shares)
                                   const c = edit.cost.trim() ? Math.round(Number(edit.cost.replace(/[$,\s]/g, '')) * 100) : null
                                   if (q < 0 || (c !== null && (!Number.isFinite(c) || c < 0))) throw new Error('Enter non-negative numbers.')
-                                  await call('finance.saveHolding', { id: h.id, accountId: h.accountId, symbol: h.symbol, exchange: edit.exchange.trim(), name: h.name, assetClass: h.assetClass as 'stock', quantityMicro: q, cost: c, currency: h.currency })
+                                  // Only after the database confirms the change is it shown as saved.
+                                  const saved = await call('finance.saveHolding', { id: h.id, accountId: h.accountId, symbol: h.symbol, exchange: edit.exchange.trim(), name: h.name, assetClass: h.assetClass as 'stock', quantityMicro: q, cost: c, currency: h.currency })
+                                  toast(`Saved: ${saved.symbol} — ${(saved.quantityMicro / 1e6).toLocaleString('en-CA', { maximumFractionDigits: 6 })} shares. Totals updated.`, 'info')
                                   setEdit(null)
                                   setOwn((x) => x + 1)
                                 } catch (e) {
-                                  toast(errText(e), 'error')
+                                  toast(`Not saved: ${errText(e)}`, 'error')
+                                } finally {
+                                  setSaving(false)
                                 }
                               }}
                             >
-                              Save
+                              {saving ? <Loader2 size={11} className="animate-spin" /> : 'Save'}
                             </button>
                           </span>
                         )}

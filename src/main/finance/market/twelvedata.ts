@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 // Twelve Data (https://twelvedata.com) — the licensed market data provider behind TickR.
 // The API key stays in the main process (Keychain vault). Only ticker symbols and search text are
 // sent. Credits are budgeted per endpoint so JARVIS stays inside the plan's per-minute and daily
 // limits; plan restrictions, unknown symbols and rate limits come back as typed errors that the UI
 // shows honestly ("not on your plan") instead of guessing.
+import { providerSymbols } from '@shared/finance/symbols'
 import type { Candle, CompanyProfile, EarningsRow, Fundamentals, IncomeYear, MarketQuote, SearchHit } from '@shared/finance/market'
 
 export type MarketErrorKind = 'no-key' | 'auth' | 'plan' | 'not-found' | 'rate-limited' | 'error'
@@ -43,6 +45,18 @@ export interface TwelveDataDeps {
   /** Persisted daily usage (so restarts do not reset the budget). */
   usage?: { get: (day: string) => number; add: (day: string, n: number) => void }
   base?: string
+  /** Longest an on-screen request waits for per-minute room before giving way to another source (default 1.5 s). */
+  maxWaitMs?: number
+}
+
+/** Background work that may wait for per-minute room (e.g. the scheduled price refresh). */
+export const patience = new AsyncLocalStorage<boolean>()
+export const patiently = <T,>(fn: () => Promise<T>): Promise<T> => patience.run(true, fn)
+
+/** Twelve Data's spelling of a listing (from the central symbol service). */
+function tdArgs(symbol: string, exchange: string): { symbol: string; exchange: string | undefined } {
+  const t = providerSymbols(symbol, exchange).twelveData
+  return { symbol: t.symbol, exchange: t.exchange || undefined }
 }
 
 export class TwelveData {
@@ -60,6 +74,11 @@ export class TwelveData {
   private day(): string {
     return this.now().toISOString().slice(0, 10)
   }
+  /** Credits used in the current one-minute window, and the plan's per-minute limit. */
+  minuteUsage(): { used: number; limit: number } {
+    const t = this.now().getTime()
+    return { used: this.window.filter((w) => t - w.at < 60_000).reduce((a, w) => a + w.credits, 0), limit: this.perMinute }
+  }
   usedToday(): number {
     return this.d.usage?.get(this.day()) ?? this.memUsage.get(this.day()) ?? 0
   }
@@ -73,6 +92,7 @@ export class TwelveData {
   private async budget(credits: number, signal?: AbortSignal): Promise<void> {
     const limit = this.d.dailyLimit?.() ?? null
     if (limit !== null && this.usedToday() + credits > limit) throw new MarketError('rate-limited', `Today's Twelve Data budget (${limit} credits) is used up; prices refresh again tomorrow.`)
+    let waited = 0
     for (;;) {
       const t = this.now().getTime()
       this.window = this.window.filter((w) => t - w.at < 60_000)
@@ -80,6 +100,10 @@ export class TwelveData {
       if (used + credits <= this.perMinute || (!this.window.length && credits > this.perMinute)) break
       if (signal?.aborted) throw new MarketError('error', 'Stopped.')
       const wait = Math.max(250, 60_000 - (t - this.window[0].at))
+      // Someone is waiting on screen: don't make them sit through the rest of the minute — fail fast so the
+      // next source answers. Background refreshes (run "patiently") wait their turn instead.
+      if (!patience.getStore() && waited + Math.min(wait, 5_000) > (this.d.maxWaitMs ?? 1_500)) throw Object.assign(new MarketError('rate-limited', `Twelve Data's per-minute limit (${this.perMinute} credits) is in use; another source answered instead.`), { local: true })
+      waited += Math.min(wait, 5_000)
       await new Promise((r) => setTimeout(r, Math.min(wait, 5_000)))
     }
     this.window.push({ at: this.now().getTime(), credits })
@@ -133,12 +157,12 @@ export class TwelveData {
   }
 
   async quote(symbol: string, exchange: string, signal?: AbortSignal): Promise<MarketQuote> {
-    const r = await this.get<Record<string, unknown>>('quote', { symbol, exchange: exchange || undefined }, signal)
+    const r = await this.get<Record<string, unknown>>('quote', { ...tdArgs(symbol, exchange) }, signal)
     return parseQuote(r, exchange, this.plan, this.now())
   }
 
   async history(symbol: string, exchange: string, o: { outputsize?: number; startDate?: string; interval?: '1day' | '1week' } = {}, signal?: AbortSignal): Promise<Candle[]> {
-    const r = await this.get<{ values?: Record<string, unknown>[] }>('time_series', { symbol, exchange: exchange || undefined, interval: o.interval ?? '1day', outputsize: o.outputsize ?? 260, start_date: o.startDate, order: 'ASC' }, signal)
+    const r = await this.get<{ values?: Record<string, unknown>[] }>('time_series', { ...tdArgs(symbol, exchange), interval: o.interval ?? '1day', outputsize: o.outputsize ?? 260, start_date: o.startDate, order: 'ASC' }, signal)
     return parseSeries(r)
   }
 
@@ -149,25 +173,25 @@ export class TwelveData {
 
   /** The company's logo URL (Twelve Data's logo endpoint), or null when it has none. */
   async logo(symbol: string, exchange: string, signal?: AbortSignal): Promise<string | null> {
-    const r = await this.get<{ url?: string; logo_base?: string }>('logo', { symbol, exchange: exchange || undefined }, signal)
+    const r = await this.get<{ url?: string; logo_base?: string }>('logo', { ...tdArgs(symbol, exchange) }, signal)
     const u = str(r.url) ?? str(r.logo_base)
     return u && /^https:\/\//.test(u) ? u : null
   }
 
   async profile(symbol: string, exchange: string, signal?: AbortSignal): Promise<CompanyProfile> {
-    return parseProfile(await this.get<Record<string, unknown>>('profile', { symbol, exchange: exchange || undefined }, signal))
+    return parseProfile(await this.get<Record<string, unknown>>('profile', { ...tdArgs(symbol, exchange) }, signal))
   }
 
   async statistics(symbol: string, exchange: string, signal?: AbortSignal): Promise<Fundamentals> {
-    return parseStatistics(await this.get<Record<string, unknown>>('statistics', { symbol, exchange: exchange || undefined }, signal))
+    return parseStatistics(await this.get<Record<string, unknown>>('statistics', { ...tdArgs(symbol, exchange) }, signal))
   }
 
   async earnings(symbol: string, exchange: string, signal?: AbortSignal): Promise<EarningsRow[]> {
-    return parseEarnings(await this.get<Record<string, unknown>>('earnings', { symbol, exchange: exchange || undefined }, signal))
+    return parseEarnings(await this.get<Record<string, unknown>>('earnings', { ...tdArgs(symbol, exchange) }, signal))
   }
 
   async incomeStatement(symbol: string, exchange: string, signal?: AbortSignal): Promise<IncomeYear[]> {
-    return parseIncome(await this.get<Record<string, unknown>>('income_statement', { symbol, exchange: exchange || undefined, period: 'annual' }, signal))
+    return parseIncome(await this.get<Record<string, unknown>>('income_statement', { ...tdArgs(symbol, exchange), period: 'annual' }, signal))
   }
 
   /** e.g. USD→CAD. */

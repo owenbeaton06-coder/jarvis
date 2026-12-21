@@ -136,7 +136,7 @@ test('Alerts, Performance, Paper Trading and data settings; no page errors', asy
   await page.getByTestId('perf-resolve').click()
   await nav('Paper Trading').click()
   await expect(page.getByTestId('paper-lab')).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: /Settings & data health/ }).click()
+  await page.getByRole('button', { name: /Data Health & settings/ }).click()
   await expect(page.getByTestId('fallback-toggle')).toBeChecked()
   // Every research report and call is stored; none was edited.
   expect(((await call('tickr3.researchHistory')) as unknown[]).length).toBeGreaterThanOrEqual(2)

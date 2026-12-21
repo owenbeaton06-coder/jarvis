@@ -143,7 +143,7 @@ test('TickR: alerts are configurable; news comes from a labelled source; no cons
   await expect.poll(async () => ((await call('tickr.alerts')) as { priceMovePct: number }).priceMovePct).toBe(7.5)
   // Without a Tavily key, headlines come from the labelled Yahoo Finance fallback (never invented).
   expect(((await call('tickr.news', 'AAPL', 'NASDAQ')) as { available: boolean }).available).toBe(true)
-  await page.getByRole('button', { name: /Settings & data health/ }).click()
+  await page.getByRole('button', { name: /Data Health & settings/ }).click()
   await expect(page.getByText('Financial statements', { exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -170,7 +170,7 @@ test('TickR: dashboard, AI briefing, price levels, your own simulated trade and 
   await page.getByTestId('mt-buy').click()
   // Filled when the market is open, held as a pending order when it is closed; recorded either way.
   await expect.poll(async () => ((await call('paper.journal', {})) as { symbol: string }[]).some((r) => r.symbol === 'AAPL'), { timeout: 20000 }).toBe(true)
-  await page.getByRole('button', { name: /Settings & data health/ }).click()
+  await page.getByRole('button', { name: /Data Health & settings/ }).click()
   await expect(page.getByTestId('tickr-health')).toContainText('AAPL')
   await expect(call('tickr.recordTrade', { accountId: 1, symbol: 'AAPL', exchange: 'NASDAQ', side: 'buy', date: '2026-01-05', quantityMicro: 500_000, priceMicro: 1_000_000 })).rejects.toThrow()
 })

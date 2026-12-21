@@ -57,6 +57,7 @@ test.afterAll(async () => {
 })
 
 const nav = (name: string) => page.getByRole('navigation', { name: 'TickR' }).getByRole('button', { name })
+const paperTab = (name: string) => page.getByRole('navigation', { name: 'Paper trading' }).getByRole('button', { name })
 
 test('TickR 2.0: overview, Paper Trading Lab, journal with replay, reliability and strategies', async () => {
   const holdingsBefore = await call('finance.holdings')
@@ -65,7 +66,7 @@ test('TickR 2.0: overview, Paper Trading Lab, journal with replay, reliability a
   await page.getByRole('tab', { name: 'TickR' }).click()
   await expect(page.getByTestId('tickr')).toBeVisible()
   // No data source in this profile: TickR says so and goes to the data source; the lab still works.
-  await nav('Paper Trading Lab').click()
+  await nav('Paper Trading').click()
   const lab = page.getByTestId('paper-lab')
   await expect(lab).toBeVisible()
   await expect(lab).toContainText('Simulated')
@@ -75,7 +76,7 @@ test('TickR 2.0: overview, Paper Trading Lab, journal with replay, reliability a
   await page.screenshot({ path: 'test-results/tickr-lab.png' })
 
   // Journal: filters, then the closed AAPL trade with its review and replay.
-  await nav('Trading Journal').click()
+  await paperTab('Decision journal').click()
   const journal = page.getByTestId('paper-journal')
   await journal.getByRole('button', { name: 'Winning' }).click()
   await expect(page.getByTestId('journal-AAPL')).toBeVisible()
@@ -99,19 +100,19 @@ test('TickR 2.0: overview, Paper Trading Lab, journal with replay, reliability a
   await page.screenshot({ path: 'test-results/tickr-journal.png' })
 
   // Reliability: honest about one trade.
-  await nav('Reliability Centre').click()
+  await paperTab('Reliability').click()
   await expect(page.getByTestId('reliability-note')).toContainText(/dominated by chance/)
   await expect(page.getByTestId('rel-trades')).toContainText('1')
   await expect(page.getByTestId('paper-reliability')).toContainText('SPY buy & hold')
   await page.screenshot({ path: 'test-results/tickr-reliability.png' })
 
-  await nav('Strategy Performance').click()
+  await paperTab('Strategies').click()
   await expect(page.getByTestId('paper-strategies')).toContainText('Trend & quality — v1')
   await expect(page.getByTestId('paper-strategies')).toContainText('active')
 
   // The overview and the other sections render; the real portfolio is untouched by the lab.
-  await nav('Market Overview').click()
-  await expect(page.getByTestId('tickr-overview')).toContainText('Paper Trading Lab')
+  await nav('Command Centre').click()
+  await expect(page.getByTestId('tickr-command')).toBeVisible({ timeout: 30000 })
   await page.screenshot({ path: 'test-results/tickr-overview.png' })
   expect(await call('finance.holdings')).toEqual(holdingsBefore)
   // Trading records are permanent.

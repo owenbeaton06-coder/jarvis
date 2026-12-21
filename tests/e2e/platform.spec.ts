@@ -76,6 +76,26 @@ test('the public site works on desktop and phone, with real plans, downloads and
   expect(head.headers.get('content-type')).toBe('application/x-apple-diskimage')
   expect(Number(head.headers.get('content-length'))).toBeGreaterThan(100_000_000) // the real DMG
   await expect(web.getByText(/not yet notarized/)).toBeVisible() // honest about signing
+  await expect(web.getByTestId('detected')).toContainText('Mac')
+  await expect(web.getByTestId('tab-mac')).toContainText('This device')
+  await expect(web.getByTestId('matrix')).toContainText('Control apps and files on your computer')
+  // Every other platform: the right guide, and never a link to an installer that doesn't exist.
+  await web.getByTestId('tab-windows').click()
+  await expect(web.getByTestId('windows-status')).toContainText('Not available yet')
+  await expect(web.locator('a[href^="/downloads/"]')).toHaveCount(0)
+  for (const [ua, tab, text] of [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', 'ios', 'Add to Home Screen'],
+    ['Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', 'android', 'Install app'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0', 'windows', 'Microsoft Edge']
+  ] as const) {
+    const ctx = await browser.newContext({ userAgent: ua, viewport: tab === 'windows' ? { width: 1280, height: 800 } : { width: 390, height: 844 }, hasTouch: tab !== 'windows' })
+    const pg = await ctx.newPage()
+    await pg.goto(SITE + '/download')
+    await expect(pg.getByTestId(`panel-${tab}`)).toContainText(text)
+    await expect(pg.getByTestId(`tab-${tab}`)).toContainText('This device')
+    expect(await pg.evaluate(() => document.querySelector('.site')!.scrollWidth <= window.innerWidth), tab).toBe(true)
+    await ctx.close()
+  }
   await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Live demo' }).click()
   await expect(web.getByText('The live demo is offline right now')).toBeVisible() // no demo key in this test
   await web.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Docs' }).click()

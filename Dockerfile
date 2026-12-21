@@ -20,6 +20,8 @@ COPY server/package.json server/package-lock.json ./
 # No install scripts: onnxruntime-node's would download GPU (CUDA) files this server never uses; its CPU build is in the package.
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/server/dist ./dist
+# Published releases (installers live on their external host; this lists them with checksums).
+COPY server/release-manifest.json ./
 COPY --from=build /src/out/web /app/web
 # On-device embedding model for semantic memory on the website (same model as the Mac app).
 COPY --from=build /src/resources/models /app/models

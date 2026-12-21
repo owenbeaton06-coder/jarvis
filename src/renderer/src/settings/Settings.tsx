@@ -1,3 +1,4 @@
+import type { UpdateState } from '@shared/update'
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
@@ -990,7 +991,7 @@ function MemorySettings({ s }: { s: S }) {
     <>
       <H sub="What JARVIS remembers, for how long, and how it addresses you.">Memory & personalization</H>
       <Row label="Your name">
-        <input className="hud-input w-72" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== s.userName && updateSettings({ userName: name })} placeholder="e.g. Owen" />
+        <input className="hud-input w-72" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== s.userName && updateSettings({ userName: name })} placeholder="e.g. Alex" />
       </Row>
       <Row label="Form of address" hint='e.g. "sir", "boss", or leave blank for your name.'>
         <input className="hud-input w-72" defaultValue={p.honorific} onBlur={(e) => updateSettings({ profile: { ...p, honorific: e.target.value.trim() } })} />
@@ -1069,6 +1070,37 @@ function Appearance({ s }: { s: S }) {
 
 // ---------- About ----------
 
+function UpdateRow() {
+  const [u, setU] = useState<UpdateState | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void call('app.update').then(setU)
+  }, [])
+  const check = async () => {
+    setBusy(true)
+    setU(await call('app.update', true).finally(() => setBusy(false)))
+  }
+  return (
+    <Row label="Updates" hint="JARVIS checks the website twice a day. Updating replaces the app; your data, keys and settings are kept.">
+      <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[13px]" data-testid="update-status">
+        {u?.available && u.url ? (
+          <>
+            <span className="text-accent">JARVIS {u.latest} is available.</span>
+            <button className="hud-btn primary" onClick={() => void call('app.openExternal', u.url!)}>
+              Download
+            </button>
+          </>
+        ) : (
+          <span className="text-muted">{u?.error ?? (u?.checkedAt ? `Up to date (checked ${new Date(u.checkedAt).toLocaleString()}).` : 'Not checked yet.')}</span>
+        )}
+        <button className="hud-btn" disabled={busy} onClick={() => void check()}>
+          {busy ? 'Checking…' : 'Check now'}
+        </button>
+      </div>
+    </Row>
+  )
+}
+
 function About() {
   const [info, setInfo] = useState<{ version: string; dataDir: string } | null>(null)
   const integ = useStore((s) => s.integrations)
@@ -1081,6 +1113,7 @@ function About() {
       <Row label="Version">
         <div className="data pt-2 text-[13px]">{info?.version}</div>
       </Row>
+      <UpdateRow />
       <Row label="Data" hint="SQLite: conversations, memories, tasks, notes, reports, activity log. Keys are encrypted separately.">
         <div className="data pt-2 text-[12.5px] break-all">{info?.dataDir}/jarvis.db</div>
       </Row>

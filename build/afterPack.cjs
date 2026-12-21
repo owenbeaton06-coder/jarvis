@@ -22,7 +22,9 @@ exports.default = async function (context) {
   if (process.env.CSC_NAME || process.env.CSC_LINK) return
   const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
   const helper = join(app, 'Contents', 'Resources', 'bin', 'jarvis-native')
-  if (hasIdentity(LOCAL)) {
+  // Public releases never carry this Mac's private local certificate (JARVIS_RELEASE=1): they use the
+  // neutral ad-hoc signature below until a Developer ID is available.
+  if (!process.env.JARVIS_RELEASE && hasIdentity(LOCAL)) {
     console.log(`  • JARVIS: signing with "${LOCAL}" (stable identity: permissions survive rebuilds)`)
     execFileSync('codesign', ['--force', '--sign', LOCAL, '--identifier', 'com.jarvis.native', helper], { stdio: 'inherit' })
     execFileSync('codesign', ['--force', '--deep', '--sign', LOCAL, app], { stdio: 'inherit' })

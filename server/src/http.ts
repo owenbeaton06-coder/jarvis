@@ -43,6 +43,8 @@ export interface ServerDeps {
   billing?: Omit<BillingDeps, 'hub' | 'bus' | 'commerce'>
   demo?: DemoOptions
   releasesDir?: string
+  /** The published release manifest kept in the repository (entries point at the installer's external host). */
+  publishedReleases?: string
   /** The Owen Corp control plane (identity, registry, audit). */
   owen?: Owen
   /** Push, the Mac link and error monitoring. */
@@ -121,7 +123,7 @@ export async function buildServer(d: ServerDeps) {
   const billingDeps = d.commerce ? { ...(d.billing ?? { stripe: null, webhookSecret: null, siteUrl: d.config.siteUrl, log: () => undefined }), commerce: d.commerce, hub: d.hub, bus } : null
   if (billingDeps) publicBillingRoutes(app, billingDeps)
   if (d.demo) demoRoutes(app, d.demo)
-  if (d.releasesDir) releaseRoutes(app, d.releasesDir)
+  if (d.releasesDir) releaseRoutes(app, d.releasesDir, d.publishedReleases)
   if (d.mobile) publicMobileRoutes(app, d.mobile)
 
   app.get('/api/config', async () => ({ supabaseUrl: d.config.supabaseUrl, supabaseAnonKey: d.config.supabaseAnonKey, siteUrl: d.config.siteUrl }))

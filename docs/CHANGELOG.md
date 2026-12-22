@@ -1,5 +1,17 @@
 # JARVIS release notes
 
+## 0.4.0 (2026-12-21)
+
+- **Development Centre.** A full development environment inside JARVIS (Feature Hub → Development Centre):
+  - **Editor:** the Monaco editor with tabs, split view, a diff viewer and quick open.
+  - **Language servers:** real ones for TypeScript, JavaScript and Python, plus Swift, C, C++, Rust, Go and Java when installed. They give completions, hover, go-to-definition, references, rename, quick fixes and live problems.
+  - **Terminals and Git:** real terminals, and Git with branches, history, merges and a pre-commit review. Pushing always asks first.
+  - **Debugging and tests:** a Node.js debugger with breakpoints, stepping and variables. A test runner shows parsed results and keeps a history.
+  - **Project intelligence:** an architecture map and project insights, kept up to date incrementally.
+  - **Claude Code:** the Claude Code you already have installed, with its own sign-in. It runs in read-only, approval or autonomous mode, and credential files are never shown to it.
+  - **Engineering tasks:** the Architect plans, you approve, Claude Code implements, then checks, tests and a code review run, and you get a report.
+  - **Performance panel:** shows what the Development Centre is running.
+
 ## 0.3.0 (2026-12-21)
 
 - **TickR 4.0.** Holdings are filed under the exchange where they really trade, are priced the moment you add them, and keep a permanent change history. A rule-based trend engine covers short, medium and long term, stock analysis loads piece by piece, and a Data Health Centre labels every security.

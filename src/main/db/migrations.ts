@@ -47,6 +47,7 @@ import { m0043 } from './migrations/0043_archive_intel'
 import { m0044 } from './migrations/0044_tickr_intelligence'
 import { m0045 } from './migrations/0045_contacts'
 import { m0046 } from './migrations/0046_tickr4'
+import { m0047 } from './migrations/0047_devcentre'
 
 /** Ordered and append-only: add a new file in ./migrations and list it here. Never edit a shipped migration. */
-export const migrations = [m0001, m0002, m0003, m0004, m0005, m0006, m0007, m0008, m0009, m0010, m0011, m0012, m0013, m0014, m0015, m0016, m0017, m0018, m0019, m0020, m0021, m0022, m0023, m0024, m0025, m0026, m0027, m0028, m0029, m0030, m0031, m0032, m0033, m0034, m0035, m0036, m0037, m0038, m0039, m0040, m0041, m0042, m0043, m0044, m0045, m0046]
+export const migrations = [m0001, m0002, m0003, m0004, m0005, m0006, m0007, m0008, m0009, m0010, m0011, m0012, m0013, m0014, m0015, m0016, m0017, m0018, m0019, m0020, m0021, m0022, m0023, m0024, m0025, m0026, m0027, m0028, m0029, m0030, m0031, m0032, m0033, m0034, m0035, m0036, m0037, m0038, m0039, m0040, m0041, m0042, m0043, m0044, m0045, m0046, m0047]

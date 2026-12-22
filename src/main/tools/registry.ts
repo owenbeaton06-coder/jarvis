@@ -54,6 +54,8 @@ export interface ToolServices {
   /** Looksmaxxing Intelligence (personal presentation and care). */
   looks?: import('../looks/service').LooksService
   engineering?: import('../engineering/service').EngineeringService
+  /** Development Centre (Mac only): projects, Claude Code agents and engineering tasks. */
+  devcentre?: import('../devcentre/service').DevCentre
   strategy?: import('../strategy/service').StrategyService
   /** Video watching (and its downloader). */
   video?: import('../video/service').VideoService

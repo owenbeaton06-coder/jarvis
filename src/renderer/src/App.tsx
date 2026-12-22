@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { TopBar } from './components/TopBar'
+// The Development Centre (Monaco, xterm) loads only when you open it.
+const DevCentre = lazy(() => import('./devcentre/DevCentre').then((m) => ({ default: m.DevCentre })))
 import { Toasts } from './components/Toasts'
 import { ClockWeather } from './panels/ClockWeather'
 import { Diagnostics } from './panels/Diagnostics'
@@ -118,6 +120,7 @@ export function App() {
         else if (e.target === 'view:looks') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: 'looks', looksFocus: e.tab ?? 'dashboard' })
         else if (e.target === 'view:web') useStore.setState({ centerView: 'web', workspace: null, financeOverlay: false, webFocus: e.tab ?? 'operator' })
         else if (e.target === 'view:tools') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: e.tab ?? null })
+        else if (e.target === 'view:dev') useStore.setState({ centerView: 'dev', workspace: null, financeOverlay: false })
         else if (e.target === 'view:engineering') useStore.setState({ centerView: 'engineering', workspace: null, financeOverlay: false, engFocus: e.tab ?? null })
         else if (e.target === 'view:strategy') useStore.setState({ centerView: 'strategy', workspace: null, financeOverlay: false, stratFocus: e.tab ?? null })
         else if (e.target === 'view:science') useStore.setState({ centerView: 'science', workspace: null, financeOverlay: false, scienceFocus: e.tab ?? null })
@@ -261,6 +264,13 @@ export function App() {
         <>
       <TopBar />
       <AnimatePresence mode="wait">
+        {centerView === 'dev' ? (
+          <main key="view-dev" className="flex min-h-0 flex-1 px-3 pb-3">
+            <Suspense fallback={<div className="m-auto text-[13px] text-faint">Loading Development Centre…</div>}>
+              <DevCentre />
+            </Suspense>
+          </main>
+        ) : (
         <motion.main
           key={centerView ? `view-${centerView}` : mode}
           initial={{ opacity: 0, y: 6 }}
@@ -276,6 +286,7 @@ export function App() {
             </aside>
           )}
         </motion.main>
+        )}
       </AnimatePresence>
         </>
       )}

@@ -177,7 +177,7 @@ export function MobileApp({ push, open }: { push: Push; open: { target: string |
           <div className="flex h-12 shrink-0 items-center px-1">
             <button className="flex h-11 items-center gap-1 px-2 text-[15px] text-accent" onClick={() => useStore.setState({ centerView: null })}><ChevronLeft size={22} /> Back</button>
           </div>
-          <div className="m-view min-h-0 flex-1 overflow-y-auto overflow-x-hidden"><CenterView view={centerView} wide /></div>
+          <div className="m-view min-h-0 flex-1 overflow-y-auto overflow-x-hidden">{centerView === 'dev' ? <p className="p-6 text-[13px] text-muted">The Development Centre runs on the Mac app: it needs your Mac’s terminal, files and Claude Code.</p> : <CenterView view={centerView} wide />}</div>
         </div>
       )}
       {universe && (

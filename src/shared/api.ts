@@ -1174,6 +1174,87 @@ export interface Rpc {
   'app.openExternal': (url: string) => void
   'app.info': () => { version: string; dataDir: string; platform: string }
   'app.update': (check?: boolean) => import('./update').UpdateState
+  // ---- Development Centre (Mac only)
+  'dev.projects': () => import('./devcentre').DevProject[]
+  'dev.open': (path?: string | null) => import('./devcentre').DevProject | null
+  'dev.createProject': (name: string) => import('./devcentre').DevProject | null
+  'dev.clone': (url: string) => import('./devcentre').DevProject | null
+  'dev.forget': (root: string) => void
+  'dev.ls': (root: string, path?: string) => import('./devcentre').DevEntry[]
+  'dev.read': (root: string, path: string) => import('./devcentre').DevFile
+  'dev.write': (root: string, path: string, text: string, mtime: number | null, force?: boolean) => { ok: true; mtime: number } | { ok: false; conflict: string }
+  'dev.newEntry': (root: string, path: string, kind: 'file' | 'folder') => string
+  'dev.move': (root: string, from: string, to: string) => string
+  'dev.trash': (root: string, path: string) => void
+  'dev.reveal': (root: string, path: string) => void
+  'dev.search': (root: string, query: string, o?: { regex?: boolean; caseSensitive?: boolean; wholeWord?: boolean }) => import('./devcentre').DevSearchHit[]
+  'dev.files': (root: string) => string[]
+  'dev.term.create': (root: string, cols?: number, rows?: number, cwd?: string) => import('./devcentre').DevTerminal
+  'dev.term.write': (id: number, data: string) => void
+  'dev.term.resize': (id: number, cols: number, rows: number) => void
+  'dev.term.interrupt': (id: number) => void
+  'dev.term.close': (id: number) => void
+  'dev.term.list': (root?: string) => import('./devcentre').DevTerminal[]
+  'dev.term.snapshot': (id: number) => string
+  'dev.git.status': (root: string) => import('./devcentre').GitStatus
+  'dev.git.stage': (root: string, paths: string[]) => void
+  'dev.git.unstage': (root: string, paths: string[]) => void
+  'dev.git.discard': (root: string, paths: string[], confirmed: boolean) => void
+  'dev.git.commit': (root: string, message: string, o?: { amend?: boolean; all?: boolean }) => string
+  'dev.git.branches': (root: string) => import('./devcentre').GitBranch[]
+  'dev.git.checkout': (root: string, name: string, create?: boolean) => void
+  'dev.git.merge': (root: string, name: string) => { ok: boolean; conflicts: string[]; message: string }
+  'dev.git.abortMerge': (root: string) => void
+  'dev.git.log': (root: string, path?: string) => import('./devcentre').GitCommit[]
+  'dev.git.show': (root: string, hash: string) => string
+  'dev.git.versions': (root: string, path: string, staged: boolean) => { original: string; modified: string }
+  'dev.git.pull': (root: string) => string
+  'dev.git.fetch': (root: string) => string
+  'dev.git.push': (root: string, confirmed: boolean) => string
+  'dev.git.review': (root: string) => import('./devcentre').GitReview
+  'dev.agent.install': (refresh?: boolean) => import('./devcentre').ClaudeInstall
+  'dev.agent.list': (root?: string) => import('./devcentre').AgentSession[]
+  'dev.agent.get': (key: string) => import('./devcentre').AgentSession | null
+  'dev.agent.send': (key: string, root: string, role: import('./devcentre').AgentRole, mode: import('./devcentre').AgentMode, prompt: string) => void
+  'dev.agent.answer': (key: string, itemId: string, allow: boolean) => void
+  'dev.agent.interrupt': (key: string) => void
+  'dev.agent.stop': (key: string) => void
+  'dev.agent.reset': (key: string) => void
+  'dev.agent.setMode': (key: string, mode: import('./devcentre').AgentMode) => void
+  'dev.task.list': (root: string) => import('./devcentre').DevTask[]
+  'dev.task.create': (root: string, objective: string, mode: import('./devcentre').AgentMode) => import('./devcentre').DevTask
+  'dev.task.approve': (id: number, plan?: string) => void
+  'dev.task.pause': (id: number) => void
+  'dev.task.resume': (id: number) => void
+  'dev.task.cancel': (id: number) => void
+  'dev.task.session': (id: number, stage: 'plan' | 'impl' | 'review') => import('./devcentre').AgentSession | null
+  'dev.lsp.servers': (root?: string) => import('./devcentre').LspServerInfo[]
+  'dev.lsp.open': (root: string, path: string, lang: string, text: string) => { server: string; triggers: string[] } | null
+  'dev.lsp.change': (root: string, path: string, lang: string, text: string) => void
+  'dev.lsp.saved': (root: string, path: string, lang: string) => void
+  'dev.lsp.close': (root: string, path: string, lang: string) => void
+  'dev.lsp.request': (root: string, path: string, lang: string, method: string, params: Record<string, unknown>) => unknown
+  'dev.diag.tools': (root: string) => { id: string; label: string }[]
+  'dev.diag.run': (root: string, toolId: string) => { problems: import('./devcentre').DevProblem[]; ms: number; code: number | null }
+  'dev.test.target': (root: string) => import('./devcentre').TestTarget | null
+  'dev.test.run': (root: string, file?: string, name?: string) => import('./devcentre').TestRun
+  'dev.test.cancel': (root: string) => void
+  'dev.test.history': (root: string) => Omit<import('./devcentre').TestRun, 'output'>[]
+  'dev.test.output': (id: number) => string
+  'dev.debug.start': (root: string, program: string, args: string[], breakpoints: Record<string, number[]>) => import('./devcentre').DebugState
+  'dev.debug.control': (id: number, action: 'continue' | 'pause' | 'stepOver' | 'stepInto' | 'stepOut') => void
+  'dev.debug.breakpoints': (id: number, path: string, lines: number[]) => void
+  'dev.debug.variables': (id: number, ref: string) => import('./devcentre').DebugVar[]
+  'dev.debug.scopes': (id: number, frameId: string) => { name: string; ref: string }[]
+  'dev.debug.evaluate': (id: number, expr: string, frameId?: string) => import('./devcentre').DebugVar
+  'dev.debug.stop': (id: number) => void
+  'dev.intel': (root: string) => { engId: number | null; name: string; summary: import('./engineering/types').RepoSummary | null; analyzedAt: string | null; indexing: boolean; git: boolean }
+  'dev.intel.index': (root: string) => void
+  'dev.intel.ask': (root: string, question: string) => string
+  'dev.intel.impact': (root: string, paths: string[]) => { direct: string[]; transitive: string[]; tests: string[] }
+  'dev.remember': (root: string, text: string) => void
+  'dev.perf': () => import('./devcentre').DevPerf
+  'dev.running': () => { tools: string[] }
   'app.openPrivacy': (pane: 'microphone' | 'calendars' | 'reminders' | 'automation' | 'screen' | 'camera') => void
 }
 
@@ -1217,7 +1298,8 @@ export const RPC_METHODS: RpcMethod[] = [
   'projects.list', 'projects.add', 'projects.update', 'projects.delete', 'notifications.list', 'notifications.markRead', 'notifications.delete',
   'system.snapshot', 'system.detail', 'system.history', 'system.refresh', 'system.monitorFocus', 'finance.overview', 'finance.portfolio', 'finance.report', 'finance.accounts', 'finance.createAccount', 'finance.updateAccount', 'finance.setBalance', 'finance.deleteAccount', 'finance.categories', 'finance.createCategory', 'finance.transactions', 'finance.addTransaction', 'finance.updateTransaction', 'finance.deleteTransaction', 'finance.stageImport', 'finance.importPreview', 'finance.setImportRow', 'finance.commitImport', 'finance.discardImport', 'finance.budget', 'finance.setBudgetLine', 'finance.copyBudget', 'finance.saveGoal', 'finance.deleteGoal', 'finance.setRecurring', 'finance.holdings', 'finance.saveHolding', 'finance.deleteHolding', 'finance.addQuote', 'finance.setRate', 'tickr.status', 'tickr.connect', 'tickr.connectAlphaVantage', 'tickr.checkListings', 'tickr.listingIssues', 'tickr.confirmListing', 'tickr.refresh', 'tickr.search', 'tickr.quote', 'tickr.history', 'tickr.company', 'tickr.recommendation', 'tickr.recommendations', 'tickr.evaluateAll', 'tickr.intel', 'tickr.trades', 'tickr.recordTrade', 'tickr.undoTrade', 'tickr.previewHoldings', 'tickr.commitHoldings', 'tickr.watchlist', 'tickr.watch', 'tickr.unwatch', 'tickr.news', 'tickr.alertLog', 'tickr.brief', 'tickr.moveListing', 'paper.manualEntry', 'paper.manualExit', 'tickr.alerts', 'tickr.setAlerts', 'contacts.list', 'contacts.get', 'contacts.create', 'contacts.update', 'contacts.delete', 'contacts.addInteraction', 'contacts.updateInteraction', 'contacts.deleteInteraction', 'contacts.dashboard', 'contacts.categories', 'contacts.addCategory', 'contacts.tags', 'contacts.export', 'contacts.importPreview', 'contacts.importCommit', 'contacts.summarize', 'contacts.extract', 'contacts.ask', 'contacts.toCalendar', 'contacts.toReminders', 'tickr3.command', 'tickr3.aiBrief', 'tickr3.profile', 'tickr3.bars', 'tickr3.sentiment', 'tickr3.portfolio', 'tickr3.analyseAll', 'tickr3.markets', 'tickr3.discover', 'tickr3.research', 'tickr3.researchHistory', 'tickr3.researchGet', 'tickr3.performance', 'tickr3.resolveCalls', 'tickr3.lists', 'tickr3.createList', 'tickr3.renameList', 'tickr3.deleteList', 'tickr3.setMember', 'tickr3.watchRows', 'tickr3.scan', 'tickr3.health', 'tickr3.setFallback', 'tickr3.fallback', 'tickr4.resolve', 'tickr4.listingFixes', 'tickr4.applyListingFixes', 'tickr4.health', 'tickr4.refreshListing', 'tickr4.signals', 'tickr4.holdingEvents', 'tickr4.stage', 'finance.audit', 'finance.export', 'jobs.list', 'jobs.get', 'jobs.timeline', 'jobs.status', 'branches.list', 'branches.detail', 'systems.list', 'brain.plan', 'sii.overview', 'sii.updateSettings', 'sii.capabilities', 'sii.capabilityHistory', 'sii.assess', 'sii.analyze', 'sii.monitor', 'sii.proposals', 'sii.trace', 'sii.propose', 'sii.submit', 'sii.reject', 'sii.archive', 'sii.reopen', 'sii.approvals', 'sii.decide', 'sii.experiments', 'sii.startExperiment', 'sii.models', 'sii.deploy', 'sii.verify', 'sii.requestRollback', 'sii.devTasks', 'sii.metrics', 'sii.metricKeys', 'sii.llm', 'sii.research', 'sii.discoveries', 'sii.discoveryStatus', 'sii.proposeFromDiscovery', 'sii.history', 'sii.audit', 'sii.repoProjects', 'sii.export', 'kg.status', 'kg.slice', 'kg.node', 'kg.expand', 'kg.search', 'kg.ask', 'kg.timeline', 'kg.discoveries', 'kg.resolve', 'kg.confirm', 'kg.reject', 'kg.rejectEdge', 'kg.unmerge', 'kg.link', 'kg.maintain', 'kg.setNotion', 'kg.syncNotion', 'hockey.dashboard', 'hockey.search', 'hockey.player', 'hockey.team', 'hockey.standings', 'hockey.prospects', 'hockey.draft', 'hockey.draftClass', 'hockey.compare', 'hockey.trade', 'hockey.analytics', 'hockey.history', 'hockey.tactics', 'hockey.research', 'hockey.cycle', 'hockey.follow', 'hockey.addNote', 'hockey.addContract', 'hockey.scoutingSummary', 'hockey.me', 'hockey.saveMe', 'hockey.addGame', 'hockey.deleteGame', 'hockey.addGoal', 'hockey.setGoal', 'hockey.addLog', 'hockey.analyzeFootage', 'hockey.staff', 'hockey.availability', 'hockey.xgar', 'arc.overview', 'arc.search', 'arc.ask', 'arc.timeline', 'arc.record', 'arc.health', 'arc.recovery', 'arc.restore', 'arc.purge', 'arc.retention', 'arc.backup', 'arc.verify', 'devusage.data', 'devusage.enter', 'devusage.installStatusline', 'comms.status', 'comms.setSettings', 'comms.calls', 'comms.call', 'comms.refreshCall', 'comms.placeCall', 'comms.stopCall', 'comms.iphoneCall', 'comms.voices', 'comms.conversations', 'comms.enableMessages', 'comms.checkMessages', 'comms.messages', 'comms.sendMessage', 'comms.sent', 'comms.openPrivacy', 'sonic.overview', 'sonic.projects', 'sonic.project', 'sonic.createProject', 'sonic.updateProject', 'sonic.deleteProject', 'sonic.import', 'sonic.importFile', 'sonic.asset', 'sonic.analyze', 'sonic.setLicence', 'sonic.deleteAsset', 'sonic.compose', 'sonic.composition', 'sonic.compositions', 'sonic.edit', 'sonic.undo', 'sonic.redo', 'sonic.revisions', 'sonic.restore', 'sonic.saveVersion', 'sonic.render', 'sonic.compare', 'sonic.saveMidi', 'sonic.export', 'sonic.reveal', 'sonic.jobs', 'sonic.job', 'sonic.cancel', 'sonic.experiment', 'sonic.models', 'sonic.testModel', 'sonic.setModelEnabled', 'sonic.generate', 'sonic.find', 'sonic.theory', 'hockey.goalies', 'hockey.goalie', 'hockey.dna', 'hockey.comparables', 'hockey.translationTable', 'hockey.translate', 'hockey.regression', 'hockey.lines', 'hockey.chemistry', 'hockey.shotMap', 'hockey.agingCurve', 'hockey.draftHistory', 'hockey.draftClassReview', 'hockey.leaders', 'hockey.discoveries', 'hockey.discoveryStatus', 'hockey.investigate', 'hockey.runDiscovery', 'hockey.quality', 'hockey.scanQuality', 'hockey.news', 'hockey.syncNews', 'hockey.injuries', 'hockey.briefing', 'hockey.briefingPrefs', 'hockey.teammates', 'hockey.connection', 'hockey.clubAlumni', 'hockey.world', 'hockey.country', 'hockey.gamePrep', 'hockey.coachingStaff', 'hockey.postGame', 'hockey.recentGames', 'hockey.debateQuestions', 'hockey.startDebate', 'hockey.debates', 'hockey.debate', 'hockey.franchise', 'hockey.capSheet', 'hockey.setCap', 'hockey.teamPredictions', 'hockey.university', 'hockey.lesson', 'hockey.submitQuiz', 'hockey.personalProgress', 'hockey.teamCompare', 'hockey.leagues', 'hockey.league', 'hockey.leagueTeam', 'hockey.leaguePlayer', 'hockey.addLeague', 'hockey.updateLeague', 'hockey.setLeagueKey', 'hockey.syncLeague', 'hockey.directory', 'hockey.nationalities', 'hockey.profile', 'hockey.searchAll', 'hockey.games', 'hockey.watchlists', 'hockey.createWatchlist', 'hockey.renameWatchlist', 'hockey.deleteWatchlist', 'hockey.watch', 'hockey.updateWatch', 'hockey.unwatch', 'hockey.watchHistory', 'hockey.alerts', 'hockey.monitor', 'hockey.scout', 'hockey.scoutRuns', 'hockey.scoutRun', 'hockey.predictions', 'hockey.predictionPerformance', 'hockey.resolvePredictions', 'hockey.videos', 'hockey.video', 'hockey.uploadVideo', 'hockey.updateVideo', 'hockey.reprocessVideo', 'hockey.deleteVideo', 'hockey.claimTrack', 'hockey.assetCredits', 'paper.overview', 'paper.performance', 'paper.journal', 'paper.detail', 'paper.replay', 'paper.strategies', 'paper.promote', 'paper.reject', 'paper.settings', 'paper.setSettings', 'paper.reset', 'paper.cycle', 'paper.export', 'paper.accounts', 'tickr.logos', 'wf.overview', 'wf.department', 'wf.agents', 'wf.agent', 'wf.updateAgent', 'wf.createAgent', 'wf.agentLifecycle', 'wf.saveDepartment', 'wf.missions', 'wf.mission', 'wf.createMission', 'wf.missionControl', 'wf.updateMission', 'wf.updateTask', 'wf.addTask', 'wf.approvals', 'wf.decide', 'wf.cancelApproval', 'wf.collaboration', 'wf.performance', 'wf.analyze', 'wf.settings', 'wf.updateSettings', 'wf.schedules', 'wf.saveSchedule', 'wf.deleteSchedule', 'wf.memory', 'wf.correctMemory', 'wf.history', 'wf.rollback', 'wf.tools', 'wf.events', 'wf.models', 'hd.profile', 'hd.saveProfile', 'hd.domains', 'hd.addDomain', 'hd.setDomainActive', 'hd.deleteDomain', 'hd.skills', 'hd.addSkill', 'hd.updateSkill', 'hd.deleteSkill', 'hd.assessments', 'hd.assess', 'hd.exercises', 'hd.addExercise', 'hd.suggestExercise', 'hd.submitExercise', 'hd.evaluateExercise', 'hd.goals', 'hd.createGoal', 'hd.linkGoal', 'hd.suggestMilestones', 'hd.plans', 'hd.createPlan', 'hd.setStep', 'hd.adaptPlan', 'hd.archivePlan', 'hd.insights', 'hd.generateInsights', 'hd.setInsight', 'hd.reviews', 'hd.weeklyReview', 'hd.export', 'hd.deleteAll', 'video.list', 'video.detail', 'video.apply', 'video.ask', 'video.watch', 'video.delete', 'video.downloader', 'plugins.list', 'plugins.get', 'plugins.configure', 'plugins.connect', 'plugins.cancel', 'plugins.disconnect', 'plugins.test', 'plugins.sync', 'jobs.approve', 'jobs.cancel', 'jobs.runNow', 'visual.session', 'visual.create', 'visual.command', 'visual.closeCompare', 'visual.close', 'visual.save', 'visual.lessons', 'visual.history', 'visual.open', 'visual.duplicate', 'visual.delete', 'companion.state', 'companion.drag', 'companion.expand', 'companion.visible', 'companion.moveToDisplay', 'companion.suggestion', 'companion.dismissSuggestion', 'companion.level', 'companion.action', 'companion.menu', 'appearance.env', 'system.mac', 'system.permissions', 'system.requestPermission', 'system.openSettings', 'system.control', 'system.focusShortcuts', 'weather.current', 'weather.places', 'mac.status', 'mac.view', 'mirror.at', 'weather.suggest', 'weather.geocode', 'news.headlines', 'calendar.upcoming', 'reminders.list',
   'integrations.status', 'integrations.requestCalendarAccess',
-  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.engine', 'voice.installEngine', 'voice.testEngine', 'voice.pronunciations', 'voice.addPronunciation', 'voice.removePronunciation', 'voice.previewPronunciation', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.update', 'app.openPrivacy'
+  'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.engine', 'voice.installEngine', 'voice.testEngine', 'voice.pronunciations', 'voice.addPronunciation', 'voice.removePronunciation', 'voice.previewPronunciation', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.update', 'app.openPrivacy',
+  'dev.projects', 'dev.open', 'dev.createProject', 'dev.clone', 'dev.forget', 'dev.ls', 'dev.read', 'dev.write', 'dev.newEntry', 'dev.move', 'dev.trash', 'dev.reveal', 'dev.search', 'dev.files', 'dev.term.create', 'dev.term.write', 'dev.term.resize', 'dev.term.interrupt', 'dev.term.close', 'dev.term.list', 'dev.term.snapshot', 'dev.git.status', 'dev.git.stage', 'dev.git.unstage', 'dev.git.discard', 'dev.git.commit', 'dev.git.branches', 'dev.git.checkout', 'dev.git.merge', 'dev.git.abortMerge', 'dev.git.log', 'dev.git.show', 'dev.git.versions', 'dev.git.pull', 'dev.git.fetch', 'dev.git.push', 'dev.git.review', 'dev.agent.install', 'dev.agent.list', 'dev.agent.get', 'dev.agent.send', 'dev.agent.answer', 'dev.agent.interrupt', 'dev.agent.stop', 'dev.agent.reset', 'dev.agent.setMode', 'dev.task.list', 'dev.task.create', 'dev.task.approve', 'dev.task.pause', 'dev.task.resume', 'dev.task.cancel', 'dev.task.session', 'dev.lsp.servers', 'dev.lsp.open', 'dev.lsp.change', 'dev.lsp.saved', 'dev.lsp.close', 'dev.lsp.request', 'dev.diag.tools', 'dev.diag.run', 'dev.test.target', 'dev.test.run', 'dev.test.cancel', 'dev.test.history', 'dev.test.output', 'dev.debug.start', 'dev.debug.control', 'dev.debug.breakpoints', 'dev.debug.variables', 'dev.debug.scopes', 'dev.debug.evaluate', 'dev.debug.stop', 'dev.intel', 'dev.intel.index', 'dev.intel.ask', 'dev.intel.impact', 'dev.remember', 'dev.perf', 'dev.running'
 ]
 
 export interface JarvisBridge {

@@ -36,6 +36,7 @@ import { summarizeSystems } from '@shared/systems'
 import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
+import { DevCentre } from './devcentre/service'
 import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -59,7 +60,7 @@ import { diagnoseGroq, diagnoseVoice, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
 import { GmailClient, type MailApi } from './integrations/google/gmail'
-import type { DiagnosticsResult } from '@shared/api'
+import { RPC_METHODS, type DiagnosticsResult } from '@shared/api'
 import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { SpeechService } from './voice/speech'
@@ -169,6 +170,8 @@ async function openStripe(url: string): Promise<void> {
 }
 
 const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
+
+const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
 
 export class JarvisApp {
   readonly repos: Repos
@@ -283,6 +286,31 @@ export class JarvisApp {
   private lastConversation: number | null = null
   private idleTimer: NodeJS.Timeout | null = null
   private hotkeyRegistered = ''
+
+  /** Development Centre: created on first use (no terminals, agents or language servers until you open it). */
+  private devCentre: DevCentre | null = null
+  get dev(): DevCentre {
+    this.devCentre ??= new DevCentre({
+      db: this.repos.db.$raw,
+      dataDir: this.paths.dataDir,
+      emit: (event) => this.emit({ type: 'dev-event', event }),
+      log: this.log,
+      engineering: () => this.engineering,
+      trashItem: (abs) => shell.trashItem(abs),
+      pickFolder: async (title) => {
+        if (process.env.JARVIS_USER_DATA && process.env.JARVIS_TEST_DEV_FOLDER) return process.env.JARVIS_TEST_DEV_FOLDER
+        const w = this.window
+        const opts: Electron.OpenDialogOptions = { title, properties: ['openDirectory', 'createDirectory'] }
+        const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+        return r.canceled ? null : (r.filePaths[0] ?? null)
+      },
+      reveal: (abs) => shell.showItemInFolder(abs),
+      remember: async (text) => void (await this.memory.save(text, { category: 'project', source: 'manual', importance: 0.4 })),
+      appMetrics: () => electronApp.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage, memoryKb: m.memory.workingSetSize })),
+      note: (summary, detail) => this.repos.activity.log({ tool: 'devcentre', args: { summary }, status: 'ok', approvedBy: 'user', result: detail })
+    })
+    return this.devCentre
+  }
 
   constructor(readonly paths: Paths) {
     this.repos = createRepos(join(paths.dataDir, 'jarvis.db'))
@@ -667,6 +695,9 @@ export class JarvisApp {
         },
         get looks() {
           return app.looks
+        },
+        get devcentre() {
+          return app.dev
         },
         get engineering() {
           return app.engineering
@@ -2726,6 +2757,7 @@ export class JarvisApp {
     await this.web.shutdown().catch(() => undefined)
     this.looks.stop()
     for (const m of this.modules) void Promise.resolve(m.stop?.()).catch(() => undefined)
+    this.devCentre?.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -3666,6 +3698,7 @@ export class JarvisApp {
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
+      ...(Object.fromEntries(DEV_METHODS.map((m) => [m, (...a: unknown[]) => (this.dev.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `dev.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {
         const job = this.repos.jobs.get(id)

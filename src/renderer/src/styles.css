@@ -1435,3 +1435,8 @@ button:hover > .nexus-chat-orb {
     font-size: 10px;
   }
 }
+
+/* Development Centre: breakpoints and the paused line in Monaco's gutter. */
+.dev-bp { background: #ff4d5e; border-radius: 50%; width: 9px !important; height: 9px !important; margin: 5px 0 0 6px; box-shadow: 0 0 6px #ff4d5e99; }
+.dev-paused-line { background: #ffb54726; }
+.dev-paused-arrow::before { content: '▶'; color: #ffb547; font-size: 11px; margin-left: 4px; }

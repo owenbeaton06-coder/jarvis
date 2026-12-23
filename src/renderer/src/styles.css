@@ -1440,3 +1440,16 @@ button:hover > .nexus-chat-orb {
 .dev-bp { background: #ff4d5e; border-radius: 50%; width: 9px !important; height: 9px !important; margin: 5px 0 0 6px; box-shadow: 0 0 6px #ff4d5e99; }
 .dev-paused-line { background: #ffb54726; }
 .dev-paused-arrow::before { content: '▶'; color: #ffb547; font-size: 11px; margin-left: 4px; }
+
+/* Lighter animations (top-bar toggle): glass blur is expensive for macOS to composite on every frame, and
+   endless decorative loops keep the GPU awake. Loops play once; spinners and status pulses keep moving. */
+:root[data-perf='lite'] *,
+:root[data-perf='lite'] *::before,
+:root[data-perf='lite'] *::after {
+  backdrop-filter: none !important;
+}
+:root[data-perf='lite'] *:not(.animate-spin):not(.animate-pulse),
+:root[data-perf='lite'] *:not(.animate-spin):not(.animate-pulse)::before,
+:root[data-perf='lite'] *:not(.animate-spin):not(.animate-pulse)::after {
+  animation-iteration-count: 1 !important;
+}

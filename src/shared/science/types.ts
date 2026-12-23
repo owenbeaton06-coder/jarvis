@@ -8,7 +8,7 @@ export interface ScienceModule {
   description: string
   available: boolean
 }
-export const SCIENCE_MODULES: ScienceModule[] = [{ id: 'planets', name: 'Planet Discovery', description: 'Transit searches in TESS photometry, candidate vetting against NASA catalogues, and the exoplanet research literature.', available: true }]
+export const SCIENCE_MODULES: ScienceModule[] = [{ id: 'planets', name: 'Planet Discovery', description: 'Exoplanet Research Laboratory: discovery feed, candidate laboratory, habitability index, research missions and reports on NASA Exoplanet Archive data, plus JARVIS’s own TESS transit search.', available: true }]
 
 /** Separate statuses — JARVIS's internal assessment is never presented as official confirmation. */
 export const STATUSES = ['new_signal', 'potential_candidate', 'needs_investigation', 'independently_supported', 'externally_reported', 'confirmed_planet', 'rejected'] as const

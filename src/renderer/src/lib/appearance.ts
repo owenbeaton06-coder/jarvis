@@ -16,6 +16,7 @@ export function applyAppearance(s: Settings, env: AppearanceEnv): void {
   root.dataset.theme = s.appearance.theme
   root.dataset.vibrancy = env.vibrancy ? 'on' : 'off'
   root.dataset.motion = s.appearance.reduceMotion ? 'reduced' : 'full'
+  root.dataset.perf = s.appearance.lite ? 'lite' : 'full'
   // Remove variables no longer set (e.g. switching away from a custom accent).
   for (const k of APPLIED) if (!(k in vars)) root.style.removeProperty(k)
   APPLIED.clear()

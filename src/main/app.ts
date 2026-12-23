@@ -38,6 +38,7 @@ import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
 import { DevCentre } from './devcentre/service'
 import { SysIntel } from './sysintel/service'
+import { PlanetLab } from './science/lab'
 import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -331,6 +332,28 @@ export class JarvisApp {
       changed: () => this.emit({ type: 'data-changed', entity: 'sysintel' })
     })
     return this.sysIntel
+  }
+
+  /** Exoplanet Research Laboratory (on top of Planet Discovery's data). */
+  private planetLab: PlanetLab | null = null
+  private labRefreshing = false
+  get lab(): PlanetLab {
+    this.planetLab ??= new PlanetLab({
+      db: this.repos.db.$raw,
+      candidates: () => this.science.candidates({ status: 'all' }),
+      syncCatalog: (kind) => this.science.syncCatalog(kind),
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
+      emit: () => this.emit({ type: 'data-changed', entity: 'science' }),
+      notify: (title, body) => this.notifier?.notify(title, body, 'science', 'info'),
+      log: this.log
+    })
+    return this.planetLab
+  }
+  /** Fill the new catalogue columns once (free public NASA API), in the background. */
+  private enrichLab(): void {
+    if (this.labRefreshing || process.env.JARVIS_USER_DATA || !this.lab.needsEnrichment()) return
+    this.labRefreshing = true
+    void this.lab.refresh().catch((e) => this.log('lab refresh failed', e)).finally(() => (this.labRefreshing = false))
   }
 
   constructor(readonly paths: Paths) {
@@ -722,6 +745,9 @@ export class JarvisApp {
         },
         get sysintel() {
           return app.sysintel
+        },
+        get planetLab() {
+          return app.lab
         },
         get engineering() {
           return app.engineering
@@ -3727,6 +3753,29 @@ export class JarvisApp {
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
+      // ---- Exoplanet Research Laboratory
+      'lab.overview': () => (this.enrichLab(), { ...this.lab.overview(), refreshing: this.labRefreshing }),
+      'lab.feed': (q?: import('./science/lab').FeedQuery) => this.lab.feed(z.object({ q: z.string().max(200).optional(), kinds: z.array(z.enum(['confirmed', 'toi', 'koi', 'jarvis'])).optional(), stages: z.array(z.enum(['new', 'investigating', 'promising', 'follow_up', 'false_positive', 'confirmed'])).optional(), distMax: z.number().optional(), radiusMin: z.number().optional(), radiusMax: z.number().optional(), periodMin: z.number().optional(), periodMax: z.number().optional(), sort: z.enum(['significance', 'habitability', 'distance', 'recent', 'radius', 'period']).optional(), collection: z.boolean().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(q ?? {})),
+      'lab.detail': (key: string) => this.lab.detail(z.string().max(200).parse(key)),
+      'lab.setStage': (key: string, stage: string, reason: string) => this.lab.setStage(z.string().max(200).parse(key), z.enum(['new', 'investigating', 'promising', 'follow_up', 'false_positive', 'confirmed']).parse(stage), z.string().max(1000).parse(reason ?? '')),
+      'lab.acceptRecommendation': (key: string) => this.lab.acceptRecommendation(z.string().max(200).parse(key)),
+      'lab.save': (key: string, on: boolean, note?: string) => this.lab.save(z.string().max(200).parse(key), !!on, z.string().max(1000).optional().parse(note) ?? ''),
+      'lab.compare': (keys: string[]) => this.lab.compare(z.array(z.string().max(200)).max(6).parse(keys)),
+      'lab.habitability': (o?: { includeFalse?: boolean; minConfidence?: number; limit?: number; kinds?: ('confirmed' | 'toi' | 'koi' | 'jarvis')[] }) => this.lab.habitabilityIndex(o ?? {}),
+      'lab.weights': () => this.lab.weights(),
+      'lab.setWeights': (w: Partial<import('@shared/science/lab').Weights>) => this.lab.setWeights(w ?? {}),
+      'lab.missions': () => this.lab.missions(),
+      'lab.templates': () => this.lab.templates(),
+      'lab.suggest': () => this.lab.suggestMissions(),
+      'lab.createMission': (o: { template?: string; text?: string }) => this.lab.createMission(z.object({ template: z.string().max(60).optional(), text: z.string().max(1000).optional() }).parse(o ?? {})),
+      'lab.rerunMission': (id: number) => this.lab.runMission(z.number().int().positive().parse(id)),
+      'lab.deleteMission': (id: number) => this.lab.deleteMission(z.number().int().positive().parse(id)),
+      'lab.weekly': () => this.lab.weekly(true),
+      'lab.weeklyArchive': () => this.lab.weeklyArchive(),
+      'lab.report': (key: string, ai: boolean) => this.lab.report(z.string().max(200).parse(key), !!ai),
+      'lab.reports': () => this.lab.reports(),
+      'lab.reportGet': (id: number) => this.lab.reportGet(z.number().int().positive().parse(id)),
+      'lab.refresh': () => this.lab.refresh(),
       ...(Object.fromEntries(SYSI_METHODS.map((m) => [m, (...a: unknown[]) => (this.sysintel.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `sysi.${string}`>>),
       ...(Object.fromEntries(DEV_METHODS.map((m) => [m, (...a: unknown[]) => (this.dev.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `dev.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),

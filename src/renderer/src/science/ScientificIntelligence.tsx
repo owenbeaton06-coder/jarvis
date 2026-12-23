@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Orbit } from 'lucide-react'
 import { SCIENCE_MODULES } from '@shared/science/types'
-import { PlanetDiscovery } from './PlanetDiscovery'
+import { PlanetLab } from './PlanetLab'
 
 export function ScientificIntelligence() {
   const [mod, setMod] = useState(SCIENCE_MODULES[0].id)
@@ -16,7 +16,7 @@ export function ScientificIntelligence() {
           </button>
         ))}
       </nav>
-      {mod === 'planets' && <PlanetDiscovery />}
+      {mod === 'planets' && <PlanetLab />}
     </div>
   )
 }

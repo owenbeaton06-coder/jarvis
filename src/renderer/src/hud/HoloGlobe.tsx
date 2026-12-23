@@ -4,6 +4,7 @@
 // no motion with reduced motion.
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
+import { isLite, LITE_FRAME_MS } from '../lib/perf'
 import type { AssistantState } from '@shared/types'
 import { LAND_BITS, LAND_H, LAND_W } from './landmask'
 import { levels } from '../audio/levels'
@@ -173,9 +174,22 @@ export function HoloGlobe({ state, reduceMotion, onClick }: { state: AssistantSt
     const clock = new THREE.Clock()
     let raf = 0
     const tint = new THREE.Color()
+    let liteOn = false
+    let lastDraw = 0
     const loop = () => {
       raf = requestAnimationFrame(loop)
       if (document.hidden) return
+      const lite = isLite()
+      if (lite !== liteOn) {
+        liteOn = lite
+        renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2))
+        resize()
+      }
+      if (lite) {
+        const now = performance.now()
+        if (now - lastDraw < LITE_FRAME_MS) return
+        lastDraw = now
+      }
       const dt = Math.min(0.05, clock.getDelta())
       const t = clock.elapsedTime
       const st = live.current.state

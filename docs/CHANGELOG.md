@@ -1,5 +1,18 @@
 # JARVIS release notes
 
+## 0.5.0 (2026-12-23)
+
+- **Lighter animations.** A Full / Lite button in the top bar. Lite caps the animated core at 24 fps, turns off the glass blur and stops looping effects, which cuts JARVIS's own CPU use roughly in half.
+- **Exoplanet Research Laboratory** (Planet Discovery 2.0). It uses NASA Exoplanet Archive data on about 6,500 confirmed planets, 8,200 TESS candidates and 9,600 Kepler candidates, plus JARVIS's own TESS signals.
+  - **Discovery feed:** search, filters, sorting by significance, your own collection, and side-by-side comparison.
+  - **Candidate Laboratory:** every value is labelled measured, estimated or unknown. It includes a to-scale system diagram with the habitable zone, false-positive checks, evidence numbered for citation, and related papers.
+  - **Six-stage classification:** stages run from New Candidate to Confirmed Planet, with a full history. JARVIS only recommends changes; confirmation comes only from NASA records.
+  - **Habitability Index:** a transparent model with adjustable weights and confidence levels. It ranks targets for habitability research and is not evidence of life.
+  - **Research missions:** start from a template, a JARVIS suggestion or your own words. They run locally at no cost.
+  - **Weekly pick:** a Most Interesting Candidate is chosen each week, with an archive of past picks.
+  - **Reports:** evidence-based research reports with references, optional AI conclusions that must cite their evidence, and PDF export.
+  - **Integration:** a research archive, plus links to JARVIS chat and voice and the Knowledge Graph.
+
 ## 0.4.2 (2026-12-22)
 
 - **Knowledge Graph 2.1.**

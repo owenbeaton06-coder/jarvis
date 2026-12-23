@@ -1,5 +1,9 @@
 # JARVIS release notes
 
+## 0.5.1 (2026-12-23)
+
+- **Claude Code usage: total tokens.** A Total tokens card (with the response count), a Total column in the breakdown table, and today's tokens on the Intelligence Centre widget.
+
 ## 0.5.0 (2026-12-23)
 
 - **Lighter animations.** A Full / Lite button in the top bar. Lite caps the animated core at 24 fps, turns off the glass blur and stops looping effects, which cuts JARVIS's own CPU use roughly in half.

@@ -2,7 +2,8 @@
 // thing, review discoveries, link or correct knowledge (with approval), open the Knowledge Universe, and
 // the Notion export (always asks first).
 import { z } from 'zod'
-import { EDGE_LABEL, EDGE_TYPES, TRUST_LABEL } from '@shared/knowledge'
+import { EDGE_TYPES, relLabel, TRUST_LABEL } from '@shared/knowledge'
+import { validRelation } from '../knowledge/curate'
 import { defineTool, type Tool, type ToolContext } from './registry'
 
 const svc = (ctx: ToolContext) => {
@@ -44,7 +45,7 @@ export const knowledgeTools: Tool[] = [
       const n = find(ctx, i.name)
       if (!n) return `Nothing called “${i.name}” is in the knowledge graph.`
       const d = svc(ctx).detail(n.id)!
-      const edges = d.edges.filter((e) => !e.validTo).slice(0, 25).map((e) => `- ${e.src === n.id ? `${EDGE_LABEL[e.type] ?? e.type} ${e.other.name}` : `${e.other.name} ${EDGE_LABEL[e.type] ?? e.type} this`} (${e.explicit ? 'from your records' : `inferred, ${Math.round(e.confidence * 100)}%`}; evidence: ${e.sources[0]?.evidence.slice(0, 120) ?? '—'})`)
+      const edges = d.edges.filter((e) => !e.validTo).slice(0, 25).map((e) => `- ${e.src === n.id ? `${relLabel(e.type)} ${e.other.name}` : `${e.other.name} ${relLabel(e.type)} this`} (${e.explicit ? 'from your records' : `inferred, ${Math.round(e.confidence * 100)}%`}; evidence: ${e.sources[0]?.evidence.slice(0, 120) ?? '—'})`)
       const hist = d.history.slice(-6).map((h) => `- ${h.at.slice(0, 10)} ${h.action}${h.reason ? `: ${h.reason}` : ''}`)
       return [`#${n.id} ${n.name} [${n.type} · ${TRUST_LABEL[n.trust]} · ${Math.round(n.confidence * 100)}% confidence${n.validTo ? ` · no longer current since ${n.validTo.slice(0, 10)}` : ''}]`, n.description, `Source: ${d.source.label}${d.source.url ? ` (${d.source.url})` : ''}`, edges.length ? `Connections:\n${edges.join('\n')}` : 'No connections yet.', `History:\n${hist.join('\n')}`].filter(Boolean).join('\n\n')
     }
@@ -63,17 +64,17 @@ export const knowledgeTools: Tool[] = [
   }),
   defineTool({
     name: 'knowledge_link',
-    description: `Record a relationship between two things in the knowledge graph (by name or #id), as confirmed by the user. Types: ${EDGE_TYPES.join(', ')}.`,
-    schema: z.object({ from: z.string().min(1).max(300), type: z.enum(EDGE_TYPES), to: z.string().min(1).max(300), note: z.string().max(300).optional() }),
+    description: `Record a relationship between two things in the knowledge graph (by name or #id), as confirmed by the user. Common types: ${EDGE_TYPES.join(', ')}; your own lower_snake_case type is allowed too (e.g. mentors, invested_in).`,
+    schema: z.object({ from: z.string().min(1).max(300), type: z.string().min(2).max(40), to: z.string().min(1).max(300), note: z.string().max(300).optional() }),
     risk: 'confirm',
     defaultMode: 'auto',
     category: 'knowledge',
-    describe: (i) => ({ title: 'Link knowledge', detail: `${i.from} → ${EDGE_LABEL[i.type]} → ${i.to}` }),
+    describe: (i) => ({ title: 'Link knowledge', detail: `${i.from} → ${relLabel(i.type)} → ${i.to}` }),
     run: async (i, ctx) => {
       const a = find(ctx, i.from)
       const b = find(ctx, i.to)
       if (!a || !b) return `Couldn't find ${!a ? `“${i.from}”` : `“${i.to}”`} in the knowledge graph.`
-      const r = svc(ctx).kg.link(a.id, b.id, i.type, i.note ?? '')
+      const r = svc(ctx).kg.link(a.id, b.id, validRelation(i.type), i.note ?? '')
       ctx.emit({ type: 'data-changed', entity: 'knowledge' })
       return r.message
     }
@@ -96,6 +97,54 @@ export const knowledgeTools: Tool[] = [
       const n = find(ctx, i.target)
       if (!n) return `Nothing called “${i.target}” is in the knowledge graph.`
       return i.action === 'confirm' ? (k.kg.confirmNode(n.id), `Confirmed “${n.name}”.`) : k.kg.rejectNode(n.id).message
+    }
+  }),
+  defineTool({
+    name: 'knowledge_history',
+    description: 'Time travel in the knowledge graph. op "as_of": what JARVIS knew about something (by name or #id) on a past date — its description then and what it was connected to (e.g. “what did I know about this project three months ago?”). op "changes": what changed since a date, for one thing or everything (“what changed since my last update?”). Dates are ISO (YYYY-MM-DD); work out relative dates from today.',
+    schema: z.object({ op: z.enum(['as_of', 'changes']), date: z.string().min(10).max(40), target: z.string().max(300).optional() }),
+    risk: 'safe',
+    category: 'knowledge',
+    describe: (i) => ({ title: i.op === 'as_of' ? 'Knowledge as of a date' : 'Knowledge changes', detail: `${i.target ?? 'everything'} · ${i.date}` }),
+    run: async (i, ctx) => {
+      const k = svc(ctx)
+      const n = i.target ? find(ctx, i.target) : null
+      if (i.target && !n) return `Nothing called “${i.target}” is in the knowledge graph.`
+      if (i.op === 'as_of') {
+        if (!n) return 'Say which thing (name or #id).'
+        const a = k.curator.asOf(n.id, i.date)
+        if (!a.existed) return `On ${i.date} JARVIS did not know about “${n.name}” yet.`
+        return `As of ${i.date}: ${a.node.name} (${a.node.type}, ${TRUST_LABEL[a.node.trust]})${a.node.description ? ` — ${a.node.description.slice(0, 600)}` : ''}\nConnected to (${a.relationships.length}): ${a.relationships.slice(0, 25).map((r) => `${r.direction === 'out' ? '→' : '←'} ${relLabel(r.type)} ${r.other}`).join('; ') || 'nothing'}\nChanged since then (${a.changedSince.length}): ${a.changedSince.slice(0, 15).map((c) => `${c.at.slice(0, 10)} ${c.what}`).join('; ') || 'nothing'}`
+      }
+      const ch = k.curator.changes(i.date, { nodeId: n?.id, limit: 200 })
+      if (!ch.length) return `Nothing changed${n ? ` for “${n.name}”` : ''} since ${i.date}.`
+      const by = (a: string) => ch.filter((c) => c.action === a).length
+      return `Since ${i.date}${n ? ` for “${n.name}”` : ''}: ${by('create')} added, ${by('update')} updated, ${by('expire')} no longer current, ${by('merge')} merged.\n${ch.slice(0, 40).map((c) => `• ${c.at.slice(0, 10)} ${c.summary}${c.actor === 'user' ? ' (by you)' : ''}`).join('\n')}`
+    }
+  }),
+  defineTool({
+    name: 'knowledge_edit',
+    description: 'Edit the knowledge graph for the user: "create" an entity (type: person, organization, project, concept, location, event, goal, document… or the user’s own type; optional tags), "update" one (name, description, tags), "merge" two the user says are the same (target is kept, other is merged in; reversible), or "retire" one that is no longer true (kept in history, never deleted).',
+    schema: z.object({ action: z.enum(['create', 'update', 'merge', 'retire']), target: z.string().max(300).optional(), type: z.string().max(30).optional(), name: z.string().max(200).optional(), description: z.string().max(4000).optional(), tags: z.array(z.string().max(40)).max(20).optional(), other: z.string().max(300).optional(), reason: z.string().max(300).optional() }),
+    risk: 'confirm',
+    defaultMode: 'ask',
+    category: 'knowledge',
+    describe: (i) => ({ title: `Knowledge: ${i.action}`, detail: [i.name ?? i.target, i.other].filter(Boolean).join(' ← ') }),
+    run: async (i, ctx) => {
+      const c = svc(ctx).curator
+      ctx.emit({ type: 'data-changed', entity: 'knowledge' })
+      if (i.action === 'create') {
+        const n = c.create({ type: i.type ?? 'concept', name: i.name ?? i.target ?? '', description: i.description, tags: i.tags })
+        return `Added “${n.name}” (${n.type}, #${n.id}).`
+      }
+      const n = i.target ? find(ctx, i.target) : null
+      if (!n) return `Nothing called “${i.target ?? ''}” is in the knowledge graph.`
+      if (i.action === 'update') return (c.update(n.id, { name: i.name, description: i.description, tags: i.tags, type: i.type }), `Updated “${n.name}” (the old version is kept in its history).`)
+      if (i.action === 'retire') return (c.retire(n.id, i.reason ?? ''), `“${n.name}” is no longer current; it stays in the history.`)
+      const o = i.other ? find(ctx, i.other) : null
+      if (!o) return `Nothing called “${i.other ?? ''}” to merge.`
+      c.merge(n.id, o.id)
+      return `Merged “${o.name}” into “${n.name}” (reversible from its history).`
     }
   }),
   defineTool({

@@ -450,6 +450,40 @@ export const ADAPTERS: Adapter[] = [
       const id = w.self({ type: 'custom', name: 'Your hockey', description: `You ${bits}.${d.about ? ` ${d.about}` : ''}`, meta: { kind: 'hockey-me' }, trust: 'user', importance: 0.5, validFrom: S(r.updated_at) })
       w.edge(id, w.ref('self'), 'belongs_to', 'Your own hockey profile')
     }
+  },
+  {
+    // Contacts Intelligence: the people you keep in your CRM (personal: never visible to branches that may only see "normal").
+    type: 'contact',
+    access: 'personal',
+    rows: (db) => all(db, 'contacts', 'SELECT id, name, nickname, category, company, title, location, tags, birthday, notes, summary, favorite, created_at FROM contacts').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const desc = [S(r.title) && S(r.company) ? `${S(r.title)} at ${S(r.company)}` : S(r.title) || S(r.company), S(r.location), S(r.summary) || S(r.notes).slice(0, 600)].filter(Boolean).join(' · ')
+      const id = w.self({ type: 'person', name: S(r.name), aliases: [S(r.nickname)].filter(Boolean), description: desc, meta: { category: r.category, birthday: r.birthday || null, favorite: !!r.favorite, contactId: Number(r.id), tags: J<string[]>(r.tags, []) }, trust: 'user', importance: r.favorite ? 0.75 : 0.55, validFrom: S(r.created_at) })
+      if (S(r.company)) w.edge(id, w.entity('organization', S(r.company), { trust: 'user' }), 'works_at', S(r.title) ? `${S(r.title)} at ${S(r.company)} (from Contacts)` : `Works at ${S(r.company)} (from Contacts)`)
+      if (S(r.location)) w.edge(id, w.entity('location', S(r.location), { trust: 'user' }), 'located_in', `Lives in / based in ${S(r.location)} (from Contacts)`)
+      if (S(r.category) && S(r.category) !== 'Other') w.edge(w.ref('self'), id, 'knows', `${S(r.category)} (from Contacts)`)
+      for (const t of J<string[]>(r.tags, [])) w.edge(id, w.entity('concept', t, { trust: 'user' }), 'about', `Tagged “${t}” in Contacts`)
+    }
+  },
+  {
+    type: 'contact_interaction',
+    access: 'personal',
+    rows: (db) => all(db, 'contact_interactions', 'SELECT i.id, i.contact_id, i.kind, i.occurred_at, i.summary, c.name FROM contact_interactions i JOIN contacts c ON c.id = i.contact_id').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const id = w.self({ type: 'event', name: `${S(r.kind)} with ${S(r.name)} — ${S(r.occurred_at).slice(0, 10)}`, description: S(r.summary), meta: { kind: r.kind, contactId: Number(r.contact_id) }, trust: 'user', importance: 0.35, validFrom: S(r.occurred_at) })
+      w.edge(id, w.ref(`contact:${r.contact_id}`), 'involves', `${S(r.kind)} logged in Contacts`)
+      w.edge(id, w.ref('self'), 'involves', 'You were part of it')
+    }
+  },
+  {
+    // Development Centre tasks (Architect → Claude Code → checks → review) in your code projects.
+    type: 'dev_task',
+    rows: (db) => all(db, 'dev_tasks', 'SELECT t.id, t.objective, t.stage, t.files, t.created_at, p.id AS eng_id FROM dev_tasks t LEFT JOIN eng_projects p ON p.root = t.root').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const files = J<string[]>(r.files, [])
+      const id = w.self({ type: 'task', name: short(S(r.objective)), description: `${S(r.objective)}${files.length ? `\nFiles changed: ${files.slice(0, 20).join(', ')}` : ''}`, meta: { kind: 'engineering task', stage: r.stage, files: files.length }, trust: 'user', importance: r.stage === 'completed' ? 0.35 : 0.55, validFrom: S(r.created_at), validTo: r.stage === 'cancelled' ? S(r.created_at) : null })
+      if (r.eng_id) w.edge(id, w.ref(`eng_project:${r.eng_id}`), 'belongs_to', 'Development Centre task in this repository')
+    }
   }
 ]
 

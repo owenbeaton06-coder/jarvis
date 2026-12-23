@@ -124,3 +124,52 @@ test('Knowledge Universe: build, explore, inspect, discoveries, timeline, ask, 2
   await page.screenshot({ path: 'test-results/knowledge-2d.png' })
   expect(errors).toEqual([])
 })
+
+const call = <T = any>(method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (window as any).jarvis.call(m, ...(a as unknown[])), [method, args] as const) as Promise<T> // eslint-disable-line @typescript-eslint/no-explicit-any
+
+test('Knowledge Graph 2.1: contacts sync live, create / edit / merge, time travel, analytics, integrity, filters', async () => {
+  test.setTimeout(120_000)
+  const ku = page.getByTestId('knowledge-universe')
+  // A new contact reaches the graph by itself (live sync ~15 s after the change, no AI).
+  const c = await call<{ id: number }>('contacts.create', { name: 'Priya Nair', company: 'Helix Bio', title: 'Researcher', location: 'Montreal', category: 'Work' })
+  await call('contacts.addInteraction', { contactId: c.id, kind: 'meeting', occurredAt: new Date().toISOString(), summary: 'Discussed the TaxPilot pilot' })
+  await expect.poll(async () => (await call<{ name: string }[]>('kg.search', 'Priya Nair')).map((n) => n.name), { timeout: 40_000 }).toContain('Priya Nair')
+  const priya = (await call<{ id: number }[]>('kg.search', 'Priya Nair'))[0]
+  const detail = await call<{ edges: { type: string; other: { name: string } }[] }>('kg.node', priya.id)
+  expect(detail.edges.map((e) => `${e.type}:${e.other.name}`)).toEqual(expect.arrayContaining(['works_at:Helix Bio', 'located_in:Montreal', 'knows:You']))
+
+  // Create your own entity in the UI, then edit and tag it.
+  await ku.getByTestId('kg-tab-add').click()
+  await ku.getByTestId('kg-create-name').fill('Helix partnership')
+  await ku.getByTestId('kg-create-go').click()
+  await expect(page.getByTestId('kg-node-name')).toHaveText('Helix partnership')
+  await page.getByTestId('kg-edit').click()
+  await page.getByTestId('kg-edit-tags').fill('client, biotech')
+  await page.getByTestId('kg-edit-save').click()
+  await expect(page.getByTestId('kg-curate')).toContainText('#biotech')
+  // A duplicate made by hand, then merged in from the node panel.
+  await call('kg.create', { type: 'concept', name: 'Helix deal' })
+  await page.getByTestId('kg-merge-search').fill('Helix deal')
+  page.once('dialog', (d) => void d.accept())
+  await page.getByTestId('kg-merge-go').first().click()
+  await expect.poll(async () => (await call<{ name: string }[]>('kg.search', 'Helix deal')).map((n) => n.name)).not.toContain('Helix deal')
+
+  // Time travel: before Priya existed, JARVIS knew nothing about her; changes since lists her arrival.
+  const before = new Date(Date.now() - 86400_000).toISOString()
+  expect((await call<{ existed: boolean }>('kg.asOf', priya.id, before)).existed).toBe(false)
+  expect((await call<{ summary: string }[]>('kg.changes', before)).map((x) => x.summary)).toEqual(expect.arrayContaining(['Learned about Priya Nair']))
+  await ku.getByTestId('kg-tab-travel').click()
+  await expect(page.getByTestId('kg-travel')).toContainText('Changed since')
+
+  // Analytics and integrity.
+  await ku.getByTestId('kg-tab-analytics').click()
+  await expect(page.getByTestId('kg-analytics')).toContainText('Most connected')
+  await ku.getByTestId('kg-tab-integrity').click()
+  await expect(page.getByTestId('kg-integrity')).toContainText(/Checked|No integrity problems/)
+
+  // Relationship filter narrows the graph.
+  await ku.getByTestId('kg-rel-filter').selectOption('works_at')
+  await expect(page.getByTestId('kg-count')).toContainText(/Showing \d+ of \d+/)
+  await ku.getByTestId('kg-rel-filter').selectOption('')
+  expect(errors).toEqual([])
+})

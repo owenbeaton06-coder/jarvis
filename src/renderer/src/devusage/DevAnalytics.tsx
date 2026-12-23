@@ -17,6 +17,7 @@ function useUsage() {
 const n = (x: number) => (x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `${(x / 1e3).toFixed(1)}k` : `${Math.round(x)}`)
 const usd = (x: number) => `$${x.toFixed(2)}`
 const cost = (r: DevUsageRow) => r.cInput + r.cWrite + r.cRead + r.cOutput
+const tokens = (r: DevUsageRow) => r.input + r.cacheWrite + r.cacheRead + r.output
 function Chart({ title, points }: { title: string; points: { x: string; y: number; label: string }[] }) {
   const top = Math.max(...points.map((p) => p.y), 1e-9)
   return (
@@ -74,15 +75,16 @@ export function DevAnalytics() {
         <span className="w-3" />
         {['All', 'JARVIS', 'ULTRON', 'Other'].map((p) => <button key={p} className={btn(project === p)} onClick={() => setProject(p)}>{p}</button>)}
       </div>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
         {[
+          ['Total tokens', n(total[0] + total[1] + total[2] + total[3]), `${(total[0] + total[1] + total[2] + total[3]).toLocaleString()} · ${rows.reduce((a, r) => a + r.responses, 0).toLocaleString()} responses`],
           ['Input', n(total[0]), `${usd(total[5])}`],
           ['Cache write', n(total[1]), usd(total[6])],
           ['Cache read', n(total[2]), usd(total[7])],
           ['Output', n(total[3]), usd(total[8])],
-          ['API-equivalent', usd(total[4]), `${n(total[0] + total[1] + total[2] + total[3])} tokens`]
+          ['API-equivalent', usd(total[4]), 'at list price']
         ].map(([a, b, c]) => (
-          <div key={a} className="hud-panel p-3">
+          <div key={a} className="hud-panel p-3" data-testid={a === 'Total tokens' ? 'usage-total-tokens' : undefined}>
             <div className="text-[10px] tracking-[0.16em] text-muted uppercase">{a}</div>
             <div className="font-display text-[20px] text-ink tabular-nums">{b}</div>
             <div className="text-[11px] text-faint">{c}</div>
@@ -103,13 +105,13 @@ export function DevAnalytics() {
         <div className="mb-2 flex flex-wrap gap-1">{GROUPS.map((g) => <button key={g} className={btn(group === g)} onClick={() => setGroup(g)}>{g}</button>)}</div>
         <table className="w-full text-right text-[12px] tabular-nums" data-testid="usage-table">
           <thead className="text-[10px] text-faint">
-            <tr>{[group, 'Input', 'Cache write', 'Cache read', 'Output', 'Responses', 'Cost'].map((h, i) => <th key={h} className={`font-normal ${i ? '' : 'text-left'}`}>{h}</th>)}</tr>
+            <tr>{[group, 'Input', 'Cache write', 'Cache read', 'Output', 'Total', 'Responses', 'Cost'].map((h, i) => <th key={h} className={`font-normal ${i ? '' : 'text-left'}`}>{h}</th>)}</tr>
           </thead>
           <tbody>
             {list.map(([k, v]) => (
               <tr key={k} className="border-b border-white/[0.05]">
                 <td className="py-0.5 text-left text-ink">{k}</td>
-                <td>{n(v[0])}</td><td>{n(v[1])}</td><td>{n(v[2])}</td><td>{n(v[3])}</td><td>{v[5]}</td><td className="text-ink">{usd(v[4])}</td>
+                <td>{n(v[0])}</td><td>{n(v[1])}</td><td>{n(v[2])}</td><td>{n(v[3])}</td><td className="text-ink">{n(v[0] + v[1] + v[2] + v[3])}</td><td>{v[5]}</td><td className="text-ink">{usd(v[4])}</td>
               </tr>
             ))}
           </tbody>
@@ -123,9 +125,11 @@ export function DevAnalytics() {
 export function UsageWidget() {
   const { d } = useUsage()
   if (!d) return null
+  const today = new Date().toLocaleDateString('en-CA')
+  const todayTokens = d.rows.filter((r) => r.day === today).reduce((a, r) => a + tokens(r), 0)
   return (
     <button className="mb-3 block w-full text-left" data-testid="usage-widget" onClick={() => useStore.setState({ centerView: 'engineering', workspace: null, engFocus: 'analytics' })}>
-      <div className="hud-panel p-3 text-[10px] tracking-[0.18em] text-accent uppercase">Development analytics · Claude Code · today {usd(d.forecast.today)} API-equivalent</div>
+      <div className="hud-panel p-3 text-[10px] tracking-[0.18em] text-accent uppercase">Development analytics · Claude Code · today {n(todayTokens)} tokens · {usd(d.forecast.today)} API-equivalent</div>
     </button>
   )
 }

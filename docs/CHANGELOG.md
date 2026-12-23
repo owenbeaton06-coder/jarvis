@@ -1,5 +1,13 @@
 # JARVIS release notes
 
+## 0.6.0 (2026-12-23)
+
+- **World Simulator.** A 3D globe and a 2D map of 217 countries, coloured by any of 33 World Bank indicators, with a detail panel per country (latest values with year and source, ten-year history, world rank, memberships, exposure to shipping chokepoints).
+- **Scenario builder.** Eleven shock types (GDP growth, oil and commodity prices, trade agreements, tariffs, birth rates, migration, shipping-route closures, interest rates, sanctions, conflict, government spending) across several countries, with sliders and a 1–30 year horizon. Five ready-made examples.
+- **Results.** Baseline vs scenario charts with p10–p90 uncertainty bands from a Monte Carlo run, short/medium/long-term tables, regional and global effects, most-affected countries, geopolitical implications, confidence and the full list of assumptions. Real data, assumptions and projections are labelled separately.
+- **Saved scenarios and side-by-side comparison**, plus a "world_sim" tool so JARVIS can run, explain and answer follow-ups about scenarios in chat. Scenarios appear in the Knowledge Graph.
+- Data: World Bank indicators API and Yahoo commodity prices, stored with timestamps and sources; missing values are left blank, never filled in.
+
 ## 0.5.1 (2026-12-23)
 
 - **Claude Code usage: total tokens.** A Total tokens card (with the response count), a Total column in the breakdown table, and today's tokens on the Intelligence Centre widget.

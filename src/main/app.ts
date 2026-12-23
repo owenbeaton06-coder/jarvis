@@ -24,6 +24,7 @@ import type { AppModule } from './modules/types'
 import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
+import createWorldSimWorker from './worldsim/sim.worker?nodeWorker'
 import createSonicWorker from './sonic/sonic.worker?nodeWorker'
 import createMessagesWorker from './comms/messages.worker?nodeWorker'
 import { workerMessages } from './comms/imessage'
@@ -39,6 +40,7 @@ import { createSonicModule, type SonicModule } from './sonic/module'
 import { DevCentre } from './devcentre/service'
 import { SysIntel } from './sysintel/service'
 import { PlanetLab } from './science/lab'
+import { WorldSim } from './worldsim/service'
 import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -354,6 +356,19 @@ export class JarvisApp {
     if (this.labRefreshing || process.env.JARVIS_USER_DATA || !this.lab.needsEnrichment()) return
     this.labRefreshing = true
     void this.lab.refresh().catch((e) => this.log('lab refresh failed', e)).finally(() => (this.labRefreshing = false))
+  }
+
+  /** World Simulator (World Bank data + documented scenario model). */
+  private worldSim: WorldSim | null = null
+  get world(): WorldSim {
+    this.worldSim ??= new WorldSim({
+      db: this.repos.db.$raw,
+      worker: () => createWorldSimWorker({}),
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
+      emit: () => this.emit({ type: 'data-changed', entity: 'worldsim' }),
+      log: this.log
+    })
+    return this.worldSim
   }
 
   constructor(readonly paths: Paths) {
@@ -748,6 +763,9 @@ export class JarvisApp {
         },
         get planetLab() {
           return app.lab
+        },
+        get worldSim() {
+          return app.world
         },
         get engineering() {
           return app.engineering
@@ -2813,6 +2831,7 @@ export class JarvisApp {
     for (const m of this.modules) void Promise.resolve(m.stop?.()).catch(() => undefined)
     this.devCentre?.stop()
     this.sysIntel?.stop()
+    this.worldSim?.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -3753,6 +3772,27 @@ export class JarvisApp {
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
+      // ---- World Simulator
+      'wsim.status': () => {
+        const st = this.world.status()
+        // First open (or monthly): fetch the World Bank data in the background (free, public).
+        if ((st.stale || !st.countries) && !st.refreshing && !process.env.JARVIS_USER_DATA) void this.world.refresh().catch((e) => this.log('world sim refresh failed', e))
+        return this.world.status()
+      },
+      'wsim.refresh': () => this.world.refresh(),
+      'wsim.map': (key: string) => this.world.map(z.string().max(40).parse(key)),
+      'wsim.country': (iso3: string) => this.world.country(z.string().length(3).parse(iso3)),
+      'wsim.countries': () => this.world.dataset().countries,
+      'wsim.presets': () => this.world.presets(),
+      'wsim.run': (spec: import('@shared/worldsim').ScenarioSpec, save?: boolean) => this.world.run(spec, save !== false),
+      'wsim.plan': (text: string) => this.world.plan(z.string().min(3).max(1000).parse(text)),
+      'wsim.list': () => this.world.list(),
+      'wsim.get': (id: number) => this.world.get(z.number().int().positive().parse(id)),
+      'wsim.delete': (id: number) => this.world.remove(z.number().int().positive().parse(id)),
+      'wsim.notes': (id: number, notes: string) => this.world.setNotes(z.number().int().positive().parse(id), z.string().max(4000).parse(notes)),
+      'wsim.compare': (ids: number[]) => this.world.compare(z.array(z.number().int().positive()).max(4).parse(ids)),
+      'wsim.implications': (id: number) => { const r = this.world.get(z.number().int().positive().parse(id)).result; return r ? this.world.implications(r) : [] },
+      'wsim.explain': (id: number, q?: string) => this.world.explain(z.number().int().positive().parse(id), q ? z.string().max(1000).parse(q) : undefined),
       // ---- Exoplanet Research Laboratory
       'lab.overview': () => (this.enrichLab(), { ...this.lab.overview(), refreshing: this.labRefreshing }),
       'lab.feed': (q?: import('./science/lab').FeedQuery) => this.lab.feed(z.object({ q: z.string().max(200).optional(), kinds: z.array(z.enum(['confirmed', 'toi', 'koi', 'jarvis'])).optional(), stages: z.array(z.enum(['new', 'investigating', 'promising', 'follow_up', 'false_positive', 'confirmed'])).optional(), distMax: z.number().optional(), radiusMin: z.number().optional(), radiusMax: z.number().optional(), periodMin: z.number().optional(), periodMax: z.number().optional(), sort: z.enum(['significance', 'habitability', 'distance', 'recent', 'radius', 'period']).optional(), collection: z.boolean().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(q ?? {})),

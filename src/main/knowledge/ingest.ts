@@ -504,6 +504,16 @@ export const ADAPTERS: Adapter[] = [
       const id = w.self({ type: 'research', name: `Mission: ${S(r.title)}`, description: `${S(r.objective)} Top findings: ${findings.slice(0, 8).map((f) => f.name).join(', ')}.`, meta: { kind: 'exoplanet-mission', findings: findings.length }, trust: 'verified', importance: 0.4, validFrom: S(r.created_at) })
       for (const f of findings.slice(0, 5)) w.edge(id, w.entity('concept', f.name, { trust: 'verified', description: 'Exoplanet or candidate (NASA Exoplanet Archive)' }), 'mentions', 'Finding of the mission')
     }
+  },
+  {
+    // World Simulator: saved what-if scenarios (hypothetical model projections, labelled as such).
+    type: 'wsim_scenario',
+    rows: (db) => all(db, 'wsim_scenarios', 'SELECT id, name, spec, summary, created_at FROM wsim_scenarios').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const spec = J<{ focus?: string[] }>(r.spec, {})
+      const id = w.self({ type: 'research', name: `Scenario: ${S(r.name)}`, description: `Hypothetical simulation (model projection, not a forecast). ${S(r.summary)}`, meta: { kind: 'world-scenario', countries: spec.focus ?? [] }, trust: 'inferred', confidence: 0.6, importance: 0.4, validFrom: S(r.created_at) })
+      w.edge(id, w.ref('self'), 'belongs_to', 'Your World Simulator scenario')
+    }
   }
 ]
 

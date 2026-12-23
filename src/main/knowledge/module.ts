@@ -4,13 +4,15 @@
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import type { KFullStatus, KMaintenanceSummary, KNodeDetail } from '@shared/knowledge'
-import { EDGE_TYPES, sourceLink } from '@shared/knowledge'
+import { sourceLink } from '@shared/knowledge'
 import type { MainEvent } from '@shared/types'
 import type { JobEngine } from '../jobs/engine'
 import type { AppModule } from '../modules/types'
 import { KnowledgeService, type EmbedderLike, type MaintenanceReport } from './service'
 import { mirrorState, setMirror, syncMirror, type NotionWriter } from './notion'
 import { KnowledgeStore } from './store'
+import { Curator, validRelation } from './curate'
+import { ingestAll } from './ingest'
 
 export interface KnowledgeHost {
   db: Database.Database
@@ -51,6 +53,38 @@ export function createKnowledgeModule(h: KnowledgeHost) {
     if (r.ingest.changed || r.embedded || r.discoveries || r.ingest.expired) changed()
     if (r.discoveries) h.onDiscoveries?.(r.discoveries)
     return summary(r)
+  }
+
+  const curator = new Curator(store)
+  // Live sync: when memories, contacts, tasks, notes or projects change, their structure (deterministic,
+  // no AI) is in the graph within ~15 s; AI entity extraction and discovery stay in the 30-minute job.
+  let nudgeTimer: NodeJS.Timeout | null = null
+  let lastSync: { at: string; changed: number; ms: number } | null = null
+  const LIVE = ['memory', 'contact', 'contact_interaction', 'task', 'note', 'project', 'goal', 'milestone', 'conversation', 'dev_task']
+  const syncNow = (only: string[] = LIVE) => {
+    const t0 = Date.now()
+    const r = ingestAll(store, only)
+    lastSync = { at: store.now(), changed: r.changed + r.expired, ms: Date.now() - t0 }
+    if (r.changed || r.expired) changed()
+    if (r.errors.length) h.log(`knowledge live sync: ${r.errors.slice(0, 3).join(' · ')}`)
+    return { ...r, ms: lastSync.ms }
+  }
+  const nudge = () => {
+    if (nudgeTimer) clearTimeout(nudgeTimer)
+    nudgeTimer = setTimeout(() => {
+      nudgeTimer = null
+      try {
+        syncNow()
+      } catch (e) {
+        h.log('knowledge live sync failed', e)
+      }
+    }, 15_000)
+    nudgeTimer.unref?.()
+  }
+  const mutate = <T,>(f: () => T): T => {
+    const r = f()
+    changed()
+    return r
   }
 
   const status = async (): Promise<KFullStatus> => ({ ...(await kg.status()), notion: { ...mirrorState(store), connected: !!h.notion() } })
@@ -100,11 +134,23 @@ export function createKnowledgeModule(h: KnowledgeHost) {
       return r
     },
     'kg.link': (src: number, dst: number, type: string, note?: string) => {
-      const r = kg.link(num.parse(src), num.parse(dst), z.enum(EDGE_TYPES).parse(type), z.string().max(300).optional().parse(note) ?? '')
+      const r = kg.link(num.parse(src), num.parse(dst), validRelation(z.string().max(40).parse(type)), z.string().max(300).optional().parse(note) ?? '')
       changed()
       return r
     },
     'kg.maintain': () => maintain(),
+    // ---- Knowledge Graph 2.1: curation, time travel, analytics, integrity, live sync
+    'kg.create': (o: { type: string; name: string; description?: string; tags?: string[] }) => mutate(() => curator.create(z.object({ type: z.string().max(30), name: z.string().min(2).max(200), description: z.string().max(8000).optional(), tags: z.array(z.string().max(40)).max(30).optional() }).parse(o))),
+    'kg.update': (id: number, p: { name?: string; description?: string; tags?: string[]; type?: string }) => mutate(() => curator.update(num.parse(id), z.object({ name: z.string().min(2).max(200).optional(), description: z.string().max(8000).optional(), tags: z.array(z.string().max(40)).max(30).optional(), type: z.string().max(30).optional() }).parse(p))),
+    'kg.retire': (id: number, reason?: string) => mutate(() => curator.retire(num.parse(id), z.string().max(300).optional().parse(reason) ?? '')),
+    'kg.merge': (keepId: number, dropId: number) => mutate(() => curator.merge(num.parse(keepId), num.parse(dropId))),
+    'kg.asOf': (id: number, date: string) => curator.asOf(num.parse(id), z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}/)).parse(date)),
+    'kg.changes': (since: string, nodeId?: number) => curator.changes(z.string().max(40).parse(since), { nodeId: nodeId ? num.parse(nodeId) : undefined }),
+    'kg.analytics': () => curator.analytics(store.allowedSql(branch)),
+    'kg.integrity': (fix?: boolean) => mutate(() => curator.integrity(fix === true)),
+    'kg.relations': () => (h.db.prepare('SELECT type, count(*) AS n FROM kg_edges WHERE valid_to IS NULL GROUP BY type ORDER BY n DESC').all() as { type: string; n: number }[]),
+    'kg.sources': () => (h.db.prepare("SELECT source_type AS source, count(*) AS n FROM kg_nodes WHERE valid_to IS NULL GROUP BY source_type ORDER BY n DESC").all() as { source: string; n: number }[]),
+    'kg.syncNow': () => ({ ...syncNow(), lastSync }),
     // Turning the mirror on is the user's decision (an export): only reachable from their own UI click or an always-confirm tool.
     'kg.setNotion': (o: { enabled: boolean; parentPageId?: string | null }) => ({ ...setMirror(store, z.object({ enabled: z.boolean(), parentPageId: z.string().max(400).nullable().optional() }).parse(o)), connected: !!h.notion() }),
     'kg.syncNotion': async () => {
@@ -116,9 +162,11 @@ export function createKnowledgeModule(h: KnowledgeHost) {
 
   const setNotion = (o: { enabled: boolean; parentPageId?: string | null }) => ({ ...setMirror(store, o), connected: !!h.notion() })
   const syncNotion = () => syncMirror(store, h.notion()).finally(changed)
-  const module: AppModule & { handlers: typeof handlers; kg: KnowledgeService; store: KnowledgeStore; maintain: typeof maintain; status: typeof status; detail: typeof detail; setNotion: typeof setNotion; syncNotion: typeof syncNotion } = {
+  const module: AppModule & { handlers: typeof handlers; kg: KnowledgeService; store: KnowledgeStore; curator: Curator; nudge: typeof nudge; maintain: typeof maintain; status: typeof status; detail: typeof detail; setNotion: typeof setNotion; syncNotion: typeof syncNotion } = {
     id: 'knowledge',
     handlers,
+    curator,
+    nudge,
     setNotion,
     syncNotion,
     kg,

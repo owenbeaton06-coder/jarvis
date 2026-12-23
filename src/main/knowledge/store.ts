@@ -257,6 +257,10 @@ export class KnowledgeStore {
   }
 
   // ---------------------------------------------------------------- queries
+  /** SQL list of the access tags a branch may see (for callers outside the store). */
+  allowedSql(branch: string): string {
+    return this.allowed(branch)
+  }
   private allowed(branch: string): string {
     // SQL list of access tags this branch may see (never 'secret').
     return ['normal', 'personal', 'finance', 'mail'].filter((a) => mayAccess(branch, a as Access)).map((a) => `'${a}'`).join(',') || "'normal'"
@@ -296,7 +300,7 @@ export class KnowledgeStore {
     return { nodes, edges: [...edges.values()].filter((e) => ids.has(e.src) && ids.has(e.dst)), total: this.counts(), truncated: seen.size >= (o.limit ?? 120) }
   }
   /** A bounded view for visualisation: the most important / most connected current nodes and their edges. */
-  slice(o: { branch: string; limit?: number; types?: string[]; minImportance?: number; since?: string; until?: string; trust?: Trust[]; includeExpired?: boolean; group?: string[] }): GraphSlice {
+  slice(o: { branch: string; limit?: number; types?: string[]; minImportance?: number; since?: string; until?: string; trust?: Trust[]; includeExpired?: boolean; group?: string[]; sources?: string[]; edgeTypes?: string[]; tag?: string }): GraphSlice {
     const limit = Math.max(10, Math.min(1500, o.limit ?? 400))
     const where: string[] = [`n.access IN (${this.allowed(o.branch)})`, "json_extract(n.meta, '$.mergedInto') IS NULL"]
     const args: unknown[] = []
@@ -306,6 +310,8 @@ export class KnowledgeStore {
     if (o.minImportance) (where.push('n.importance >= ?'), args.push(o.minImportance))
     if (o.since) (where.push('n.created_at >= ?'), args.push(o.since))
     if (o.until) (where.push('n.created_at <= ?'), args.push(o.until))
+    if (o.sources?.length) (where.push(`n.source_type IN (${o.sources.map(() => '?').join(',')})`), args.push(...o.sources))
+    if (o.tag) (where.push("EXISTS (SELECT 1 FROM json_each(n.meta, '$.tags') t WHERE t.value = ?)"), args.push(o.tag.toLowerCase()))
     const group = (o.group ?? []).filter((g) => g in CLUSTERABLE)
     const filters = [...where]
     const filterArgs = [...args]
@@ -313,7 +319,7 @@ export class KnowledgeStore {
     const rows = this.db.prepare(`SELECT n.*, (SELECT count(*) FROM kg_edges e WHERE (e.src = n.id OR e.dst = n.id) AND e.valid_to IS NULL) AS degree FROM kg_nodes n WHERE ${where.join(' AND ')} ORDER BY n.importance * 2 + min(degree, 20) / 10.0 DESC LIMIT ?`).all(...args, limit) as Record<string, unknown>[]
     const nodes = rows.map((r) => this.toNode(r))
     const ids = nodes.map((n) => n.id)
-    const edges = ids.length ? (this.db.prepare(`SELECT * FROM kg_edges WHERE src IN (${ids.map(() => '?').join(',')}) AND dst IN (${ids.map(() => '?').join(',')}) ${o.includeExpired ? '' : 'AND valid_to IS NULL'} AND access IN (${this.allowed(o.branch)}) LIMIT 6000`).all(...ids, ...ids) as Record<string, unknown>[]).map((r) => this.toEdge(r)) : []
+    const edges = ids.length ? (this.db.prepare(`SELECT * FROM kg_edges WHERE src IN (${ids.map(() => '?').join(',')}) AND dst IN (${ids.map(() => '?').join(',')}) ${o.includeExpired ? '' : 'AND valid_to IS NULL'} AND access IN (${this.allowed(o.branch)}) ${o.edgeTypes?.length ? `AND type IN (${o.edgeTypes.map(() => '?').join(',')})` : ''} LIMIT 6000`).all(...ids, ...ids, ...(o.edgeTypes ?? [])) as Record<string, unknown>[]).map((r) => this.toEdge(r)) : []
     const total = this.counts()
     const clusters: NonNullable<GraphSlice['clusters']> = []
     group.forEach((g, i) => {

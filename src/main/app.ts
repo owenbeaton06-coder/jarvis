@@ -2686,6 +2686,8 @@ export class JarvisApp {
   }
 
   emit(e: MainEvent): void {
+    // Knowledge Graph live sync: records that feed the graph changed (debounced; structure only, no AI).
+    if (e.type === 'data-changed' && ['memories', 'contacts', 'tasks', 'notes', 'projects', 'performance', 'conversations'].includes(e.entity)) this.knowledge?.nudge()
     const w = this.window
     if (w && !w.isDestroyed()) w.webContents.send('event', e)
     // The companion windows share the same state: every event reaches them too.

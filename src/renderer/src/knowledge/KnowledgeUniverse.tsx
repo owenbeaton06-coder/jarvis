@@ -13,8 +13,9 @@ import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { webglAvailable } from '../memory/universeScene'
 import { KnowledgeScene, typeColor, type ViewMode } from './knowledgeScene'
+import { Analytics, CreateNode, Curate, Integrity, TimeTravel } from './KnowledgeExtras'
 
-type Tab = 'explore' | 'relations' | 'discoveries' | 'timeline' | 'ask'
+type Tab = 'explore' | 'relations' | 'discoveries' | 'timeline' | 'ask' | 'analytics' | 'travel' | 'integrity' | 'add'
 const PAGE = 400
 const SINCE = [
   { id: 'all', label: 'All time', days: 0 },
@@ -44,6 +45,11 @@ export function KnowledgeUniverse() {
   const [trust, setTrust] = useState<Set<Trust>>(new Set(TRUSTS))
   const [since, setSince] = useState<(typeof SINCE)[number]['id']>('all')
   const [expired, setExpired] = useState(false)
+  const [relFilter, setRelFilter] = useState('')
+  const [srcFilter, setSrcFilter] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
+  const [rels, setRels] = useState<{ type: string; n: number }[]>([])
+  const [srcs, setSrcs] = useState<{ source: string; n: number }[]>([])
   // Large homogeneous sources (149 science candidates) start as one cluster so they don't crowd the view.
   const [grouped, setGrouped] = useState<Set<string>>(new Set(Object.keys(CLUSTERABLE)))
   const [tab, setTab] = useState<Tab>('explore')
@@ -56,8 +62,8 @@ export function KnowledgeUniverse() {
 
   const query = useMemo(() => {
     const d = SINCE.find((s) => s.id === since)!.days
-    return { limit, trust: trust.size === TRUSTS.length ? undefined : [...trust], since: d ? new Date(Date.now() - d * 86400000).toISOString() : undefined, includeExpired: expired, group: [...grouped] }
-  }, [limit, trust, since, expired, grouped])
+    return { limit, trust: trust.size === TRUSTS.length ? undefined : [...trust], since: d ? new Date(Date.now() - d * 86400000).toISOString() : undefined, includeExpired: expired, group: [...grouped], edgeTypes: relFilter ? [relFilter] : undefined, sources: srcFilter ? [srcFilter] : undefined, tag: tagFilter.trim() || undefined }
+  }, [limit, trust, since, expired, grouped, relFilter, srcFilter, tagFilter])
   const ungroup = (sourceType: string) => setGrouped((g) => new Set([...g].filter((x) => x !== sourceType)))
 
   const loadSlice = () =>
@@ -68,6 +74,10 @@ export function KnowledgeUniverse() {
   const loadStatus = () => void call('kg.status').then(setStatus, () => undefined)
   useEffect(loadSlice, [query])
   useEffect(loadStatus, [])
+  useEffect(() => {
+    void call('kg.relations').then(setRels, () => undefined)
+    void call('kg.sources').then(setSrcs, () => undefined)
+  }, [status])
   useEffect(() => window.jarvis.on((e) => e.type === 'data-changed' && e.entity === 'knowledge' && (loadSlice(), loadStatus())), [query])
 
   useEffect(() => {
@@ -173,6 +183,23 @@ export function KnowledgeUniverse() {
         <label className="flex items-center gap-1 text-[11px] text-muted">
           <input type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} /> Show no-longer-current
         </label>
+        <select className="hud-input !h-7 !w-36 !py-0 text-[11px]" aria-label="Relationship type" value={relFilter} onChange={(e) => setRelFilter(e.target.value)} data-testid="kg-rel-filter">
+          <option value="">All relationships</option>
+          {rels.map((r) => (
+            <option key={r.type} value={r.type}>
+              {EDGE_LABEL[r.type] ?? r.type.replace(/_/g, ' ')} ({r.n})
+            </option>
+          ))}
+        </select>
+        <select className="hud-input !h-7 !w-32 !py-0 text-[11px]" aria-label="Source" value={srcFilter} onChange={(e) => setSrcFilter(e.target.value)} data-testid="kg-src-filter">
+          <option value="">All sources</option>
+          {srcs.map((r) => (
+            <option key={r.source} value={r.source}>
+              {r.source} ({r.n})
+            </option>
+          ))}
+        </select>
+        <input className="hud-input !h-7 !w-24 !py-0 text-[11px]" placeholder="#tag" aria-label="Tag" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} />
         {Object.entries(CLUSTERABLE).map(([k, label]) => (
           <label key={k} className="flex items-center gap-1 text-[11px] text-muted" title={`Show all ${label.toLowerCase()} as one node`}>
             <input type="checkbox" checked={grouped.has(k)} onChange={(e) => setGrouped((g) => (e.target.checked ? new Set([...g, k]) : new Set([...g].filter((x) => x !== k))))} /> Group {label.toLowerCase()}
@@ -214,17 +241,21 @@ export function KnowledgeUniverse() {
       <div className="flex min-h-0 flex-1">
         {/* Left: explorers */}
         <div className="flex w-[300px] shrink-0 flex-col border-r border-white/8">
-          <div className="flex border-b border-white/8 text-[10.5px]" role="tablist">
+          <div className="flex flex-wrap border-b border-white/8 text-[10.5px]" role="tablist">
             {(
               [
                 ['explore', 'Explorer'],
                 ['relations', 'Relations'],
                 ['discoveries', `Discoveries${status?.discoveriesNew ? ` (${status.discoveriesNew})` : ''}`],
                 ['timeline', 'Timeline'],
-                ['ask', 'Ask']
+                ['ask', 'Ask'],
+                ['analytics', 'Analytics'],
+                ['travel', 'Time travel'],
+                ['integrity', 'Integrity'],
+                ['add', '+ Add']
               ] as [Tab, string][]
             ).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex-1 px-1 py-1.5 ${tab === id ? 'border-b border-accent text-accent' : 'text-muted hover:text-ink'}`}>
+              <button key={id} role="tab" data-testid={`kg-tab-${id}`} aria-selected={tab === id} onClick={() => setTab(id)} className={`basis-1/5 grow px-1 py-1.5 ${tab === id ? 'border-b border-accent text-accent' : 'text-muted hover:text-ink'}`}>
                 {label}
               </button>
             ))}
@@ -235,6 +266,10 @@ export function KnowledgeUniverse() {
             {tab === 'discoveries' && <Discoveries onPick={setSelected} onChanged={loadStatus} />}
             {tab === 'timeline' && <Timeline onPick={setSelected} />}
             {tab === 'ask' && <Ask onPick={setSelected} highlight={(ids) => scene.current?.highlight(ids)} />}
+            {tab === 'analytics' && <Analytics onPick={setSelected} />}
+            {tab === 'travel' && <TimeTravel selected={selected} onPick={setSelected} />}
+            {tab === 'integrity' && <Integrity onChanged={() => (loadSlice(), loadStatus())} />}
+            {tab === 'add' && <CreateNode onCreated={(id) => (setSelected(id), loadSlice(), loadStatus())} />}
           </div>
           <StatusFooter status={status} />
         </div>
@@ -273,7 +308,7 @@ export function KnowledgeUniverse() {
         {/* Right: node panel + source inspector */}
         {selected !== null && (
           <div className="w-[340px] shrink-0 overflow-y-auto border-l border-white/8 p-3 scroll-thin" data-testid="kg-node">
-            <NodePanel id={selected} onPick={setSelected} onClose={() => setSelected(null)} onExpand={(id) => void expand(id)} onShowRelations={() => setTab('relations')} />
+            <NodePanel id={selected} onPick={setSelected} onClose={() => setSelected(null)} onExpand={(id) => void expand(id)} onShowRelations={() => setTab('relations')} onTravel={() => setTab('travel')} onCurated={() => (loadSlice(), loadStatus())} />
           </div>
         )}
       </div>
@@ -291,8 +326,8 @@ function useNode(id: number | null): [KNodeDetail | null, () => void] {
 
 const TrustBadge = ({ t }: { t: Trust }) => <span className={`rounded-sm border px-1 text-[9.5px] ${t === 'user' ? 'border-accent/50 text-accent' : t === 'verified' ? 'border-emerald-400/40 text-emerald-300' : t === 'inferred' ? 'border-amber/50 text-amber' : 'border-white/20 text-faint'}`}>{TRUST_LABEL[t]}</span>
 
-function NodePanel({ id, onPick, onClose, onExpand, onShowRelations }: { id: number; onPick: (id: number) => void; onClose: () => void; onExpand: (id: number) => void; onShowRelations: () => void }) {
-  const [d] = useNode(id)
+function NodePanel({ id, onPick, onClose, onExpand, onShowRelations, onTravel, onCurated }: { id: number; onPick: (id: number) => void; onClose: () => void; onExpand: (id: number) => void; onShowRelations: () => void; onTravel: () => void; onCurated: () => void }) {
+  const [d, reload] = useNode(id)
   if (!d) return <div className="text-[11px] text-muted">Loading…</div>
   const n = d.node
   const act = async (p: Promise<{ ok: boolean; message: string } | boolean>) => {
@@ -311,7 +346,7 @@ function NodePanel({ id, onPick, onClose, onExpand, onShowRelations }: { id: num
     else if (o.view === 'workforce') s({ centerView: 'workforce', workforceFocus: { missionId: String(o.id), at: Date.now() } })
     else if (o.view === 'sonic') s({ centerView: 'sonic', sonicFocus: { tab: String(o.id ?? 'overview'), at: Date.now() } })
     else if (o.view === 'hockey') s({ centerView: 'hockey', hockeyFocus: { tab: String(o.id ?? 'dashboard'), at: Date.now() } })
-    else if (['performance', 'science', 'engineering', 'strategy', 'documents', 'finance', 'evolution'].includes(o.view)) s({ centerView: o.view as 'performance' })
+    else if (['performance', 'science', 'engineering', 'strategy', 'documents', 'finance', 'evolution', 'contacts', 'dev'].includes(o.view)) s({ centerView: o.view as 'performance' })
     else s({ centerView: null })
   }
   const current = d.edges.filter((e) => !e.validTo)
@@ -335,6 +370,7 @@ function NodePanel({ id, onPick, onClose, onExpand, onShowRelations }: { id: num
       </div>
       {n.validTo && <div className="rounded-sm border border-amber/40 px-2 py-1 text-amber">No longer current since {n.validTo.slice(0, 10)}{d.mergedInto ? ' (merged into another node)' : ''}.</div>}
       {n.description && n.description !== n.name && <div className="whitespace-pre-wrap text-muted">{n.description.slice(0, 1200)}</div>}
+      <Curate d={d} onPick={onPick} onTravel={onTravel} onDone={() => (reload(), onCurated())} />
 
       <section className="rounded-sm border border-white/8 p-2" data-testid="kg-source">
         <div className="mb-1 font-display text-[9px] tracking-[0.18em] text-accent uppercase">Source inspector</div>

@@ -5,7 +5,7 @@
 export const NODE_TYPES = ['person', 'organization', 'project', 'memory', 'conversation', 'document', 'event', 'decision', 'goal', 'task', 'concept', 'technology', 'location', 'research', 'financial', 'software', 'video', 'note', 'custom'] as const
 export type NodeType = (typeof NODE_TYPES)[number]
 
-export const EDGE_TYPES = ['related_to', 'part_of', 'created_by', 'depends_on', 'influences', 'contradicts', 'supports', 'derived_from', 'connected_to', 'replaces', 'occurred_before', 'occurred_after', 'belongs_to', 'mentions', 'about'] as const
+export const EDGE_TYPES = ['related_to', 'part_of', 'created_by', 'depends_on', 'influences', 'contradicts', 'supports', 'derived_from', 'connected_to', 'replaces', 'occurred_before', 'occurred_after', 'belongs_to', 'mentions', 'about', 'works_at', 'knows', 'involves', 'inspired_by', 'blocked_by', 'references', 'located_in'] as const
 export type EdgeType = (typeof EDGE_TYPES)[number]
 
 export const EDGE_LABEL: Record<string, string> = {
@@ -23,8 +23,21 @@ export const EDGE_LABEL: Record<string, string> = {
   occurred_after: 'occurred after',
   belongs_to: 'belongs to',
   mentions: 'mentions',
-  about: 'about'
+  about: 'about',
+  works_at: 'works at',
+  knows: 'knows',
+  involves: 'involves',
+  inspired_by: 'inspired by',
+  blocked_by: 'blocked by',
+  references: 'references',
+  located_in: 'located in'
 }
+
+/** Your own relationship types are allowed too (lower_snake_case), e.g. “mentors”, “invested_in”. */
+export const CUSTOM_REL = /^[a-z][a-z0-9_]{1,39}$/
+export const relLabel = (t: string): string => EDGE_LABEL[t] ?? t.replace(/_/g, ' ')
+/** Your own entity types are allowed too (lower-case words), e.g. “recipe”, “car”. */
+export const CUSTOM_TYPE = /^[a-z][a-z0-9 _-]{1,29}$/
 
 /** user: the user said or confirmed it · verified: from an external source with a citation · inferred: AI · unverified: an assumption. */
 export type Trust = 'user' | 'verified' | 'inferred' | 'unverified'
@@ -209,6 +222,12 @@ export interface KSliceQuery {
   minImportance?: number
   /** Source types to show as one cluster node each (keys of CLUSTERABLE). */
   group?: string[]
+  /** Only nodes from these sources (memory, contact, note, user…). */
+  sources?: string[]
+  /** Only relationships of these types. */
+  edgeTypes?: string[]
+  /** Only nodes carrying this tag. */
+  tag?: string
 }
 export interface KMaintenanceSummary {
   sources: number
@@ -229,6 +248,9 @@ export function sourceLink(sourceType: string, sourceId: string | null, meta: Re
   const id = sourceId ?? undefined
   const url = typeof meta.url === 'string' ? meta.url : undefined
   switch (sourceType) {
+    case 'user': return { label: 'Added by you', open: null, url }
+    case 'contact': case 'contact_interaction': return { label: 'Contacts', open: { view: 'contacts' }, url }
+    case 'dev_task': return { label: 'Development Centre', open: { view: 'dev' }, url }
     case 'memory': return { label: 'Memory', open: { view: 'memory', id }, url }
     case 'conversation': return { label: 'Conversation', open: { view: 'conversation', id }, url }
     case 'project': return { label: 'Project', open: { view: 'project', id }, url }
@@ -252,4 +274,40 @@ export function sourceLink(sourceType: string, sourceId: string | null, meta: Re
     case 'entity': return { label: 'Found in your records (see its connections)', open: null, url }
     default: return { label: 'JARVIS', open: null, url }
   }
+}
+
+// ---------------------------------------------------------------- Knowledge Graph 2.1 additions
+export interface KAnalytics {
+  nodes: number
+  edges: number
+  byType: { type: string; n: number }[]
+  byRelation: { type: string; n: number }[]
+  byTrust: { trust: string; n: number }[]
+  bySource: { source: string; n: number }[]
+  topConnected: { id: number; name: string; type: string; degree: number }[]
+  growth: { week: string; nodes: number; edges: number }[]
+  recentNodes: { id: number; name: string; type: string; at: string; trust: string }[]
+  recentEdges: { id: number; src: number; dst: number; srcName: string; dstName: string; type: string; explicit: boolean; at: string }[]
+  inferredShare: number
+}
+export interface KAsOf {
+  date: string
+  existed: boolean
+  node: Pick<KNode, 'id' | 'name' | 'type' | 'description' | 'trust' | 'confidence'> & { meta: Record<string, unknown>; validTo: string | null }
+  relationships: { other: string; otherId: number; type: string; direction: 'out' | 'in'; explicit: boolean; since: string }[]
+  changedSince: { at: string; action: string; what: string }[]
+}
+export interface KChange {
+  at: string
+  entity: 'node' | 'edge'
+  entityId: number
+  action: string
+  actor: string
+  summary: string
+  nodeIds: number[]
+}
+export interface KIntegrity {
+  checkedAt: string
+  issues: { kind: string; count: number; detail: string; sample: string[] }[]
+  fixed: number
 }

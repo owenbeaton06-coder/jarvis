@@ -1,5 +1,16 @@
 # JARVIS release notes
 
+## 0.4.2 (2026-12-22)
+
+- **Knowledge Graph 2.1.**
+  - **More connected:** contacts (where people work and live, how you know them, your interactions) and Development Centre tasks are now part of the graph. New memories, contacts, tasks and notes appear within about 15 seconds instead of 30 minutes.
+  - **New relationship types:** works at, knows, involves, inspired by, blocked by, references and located in, plus your own types.
+  - **Curation:** create your own entities (with custom types and tags), edit them, merge duplicates (reversible) and retire things that are no longer true. Every change is kept in history.
+  - **Time travel:** see what JARVIS knew about something on a past date, and everything that changed since.
+  - **Analytics:** growth over time, what the graph holds, most-connected entities and the newest connections.
+  - **Integrity:** an integrity check with one-click repair, and filters by relationship type, source and tag.
+  - **Ask JARVIS:** “what did I know about X three months ago?” and “what changed since…?” now work in chat or by voice.
+
 ## 0.4.1 (2026-12-22)
 
 - **System Intelligence.** The System view now has seven tabs: Overview with a health score, Processes, Thermal, Security, Crypto miners, History and Optimisation.

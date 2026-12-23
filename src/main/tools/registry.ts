@@ -60,6 +60,8 @@ export interface ToolServices {
   sysintel?: import('../sysintel/service').SysIntel
   /** Exoplanet Research Laboratory (Mac only). */
   planetLab?: import('../science/lab').PlanetLab
+  /** World Simulator (Mac only). */
+  worldSim?: import('../worldsim/service').WorldSim
   strategy?: import('../strategy/service').StrategyService
   /** Video watching (and its downloader). */
   video?: import('../video/service').VideoService

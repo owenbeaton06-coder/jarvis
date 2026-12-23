@@ -1,6 +1,7 @@
 // The JARVIS core: a single canvas rendered with requestAnimationFrame (no React renders per
 // frame). Geometry, motion and colour are driven by the assistant state, the operating mode,
 // real audio waveforms (mic while listening, voice while speaking) and live telemetry.
+import { isLite } from '../lib/perf'
 import { useEffect, useRef } from 'react'
 import type { AnimationIntensity, AssistantState, OperatingMode } from '@shared/types'
 import { levels } from '../audio/levels'
@@ -85,15 +86,15 @@ export function Core(p: Props) {
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame)
       const P = props.current
-      // Low intensity renders at ~30 fps.
-      if (P.intensity === 'low') {
+      // Low intensity (and lighter animations) render at ~30 fps.
+      if (P.intensity === 'low' || isLite()) {
         frameSkip = !frameSkip
         if (frameSkip) return
       }
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       const motion = P.reduceMotion ? 0.3 : 1
-      const nParticles = P.reduceMotion ? 0 : P.intensity === 'high' ? 180 : P.intensity === 'medium' ? 90 : 0
+      const nParticles = P.reduceMotion || isLite() ? 0 : P.intensity === 'high' ? 180 : P.intensity === 'medium' ? 90 : 0
       if (particles.length < nParticles) particles.push(...Array.from({ length: nParticles - particles.length }, spawn))
       else if (particles.length > nParticles) particles = particles.slice(0, nParticles)
 

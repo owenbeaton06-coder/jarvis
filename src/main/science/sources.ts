@@ -102,6 +102,8 @@ export interface CatalogRow {
   discovered: string | null
   reference: string | null
   updated: string | null
+  /** Extra archive columns (stored as JSON; read by the research laboratory). */
+  extra?: Record<string, unknown>
 }
 const num = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
 const ticOf = (v: unknown) => {
@@ -109,17 +111,29 @@ const ticOf = (v: unknown) => {
   return m ? Number(m[1]) : null
 }
 
+/** Archive columns kept as-is in sci_catalog.extra (the Exoplanet Research Laboratory reads them). */
+const pick = (r: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== null && r[k] !== undefined && r[k] !== '').map((k) => [k, r[k]]))
+const PS_EXTRA = ['sy_dist', 'st_spectype', 'st_teff', 'st_rad', 'st_mass', 'st_lum', 'pl_orbsmax', 'pl_insol', 'discoverymethod', 'pl_orbeccen', 'sy_pnum', 'pl_dens', 'pl_radeerr1', 'pl_radeerr2', 'pl_bmassprov', 'sy_vmag']
+const TOI_EXTRA = ['st_dist', 'st_teff', 'st_rad', 'st_tmag', 'st_logg', 'pl_insol', 'pl_trandep', 'pl_trandurh', 'pl_radeerr1', 'pl_radeerr2']
+const KOI_EXTRA = ['kepler_name', 'koi_insol', 'koi_steff', 'koi_srad', 'koi_fpflag_nt', 'koi_fpflag_ss', 'koi_fpflag_co', 'koi_fpflag_ec', 'koi_score', 'koi_model_snr', 'koi_depth', 'koi_duration', 'koi_kepmag', 'koi_pdisposition', 'koi_prad_err1', 'koi_prad_err2']
+
 export async function fetchCatalog(http: Http, kind: CatalogRow['kind']): Promise<CatalogRow[]> {
   if (kind === 'confirmed') {
-    const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl('select pl_name,hostname,tic_id,pl_orbper,pl_rade,pl_bmasse,pl_eqt,ra,dec,disc_year,disc_refname,disc_facility from pscomppars'))
-    return rows.map((r) => ({ kind, name: String(r.pl_name), tic: ticOf(r.tic_id), kic: null, host: String(r.hostname ?? '') || null, period: num(r.pl_orbper), radiusEarth: num(r.pl_rade), massEarth: num(r.pl_bmasse), eqTemp: num(r.pl_eqt), disposition: 'CONFIRMED', ra: num(r.ra), dec: num(r.dec), discovered: r.disc_year ? String(r.disc_year) : null, reference: r.disc_refname ? String(r.disc_refname).replace(/<[^>]+>/g, '') : null, updated: null }))
+    const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl(`select pl_name,hostname,tic_id,pl_orbper,pl_rade,pl_bmasse,pl_eqt,ra,dec,disc_year,disc_refname,disc_facility,${PS_EXTRA.join(',')} from pscomppars`))
+    return rows.map((r) => ({ kind, name: String(r.pl_name), tic: ticOf(r.tic_id), kic: null, host: String(r.hostname ?? '') || null, period: num(r.pl_orbper), radiusEarth: num(r.pl_rade), massEarth: num(r.pl_bmasse), eqTemp: num(r.pl_eqt), disposition: 'CONFIRMED', ra: num(r.ra), dec: num(r.dec), discovered: r.disc_year ? String(r.disc_year) : null, reference: r.disc_refname ? String(r.disc_refname).replace(/<[^>]+>/g, '') : null, updated: null, extra: { ...pick(r, PS_EXTRA), ...(r.disc_facility ? { disc_facility: r.disc_facility } : {}) } }))
   }
   if (kind === 'toi') {
-    const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl('select toi,tid,tfopwg_disp,pl_orbper,pl_rade,pl_eqt,ra,dec,toi_created,rowupdate from toi'))
-    return rows.map((r) => ({ kind, name: `TOI-${r.toi}`, tic: num(r.tid), kic: null, host: null, period: num(r.pl_orbper), radiusEarth: num(r.pl_rade), massEarth: null, eqTemp: num(r.pl_eqt), disposition: r.tfopwg_disp ? String(r.tfopwg_disp) : null, ra: num(r.ra), dec: num(r.dec), discovered: r.toi_created ? String(r.toi_created).slice(0, 10) : null, reference: null, updated: r.rowupdate ? String(r.rowupdate) : null }))
+    const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl(`select toi,tid,tfopwg_disp,pl_orbper,pl_rade,pl_eqt,ra,dec,toi_created,rowupdate,${TOI_EXTRA.join(',')} from toi`))
+    return rows.map((r) => ({ kind, name: `TOI-${r.toi}`, tic: num(r.tid), kic: null, host: null, period: num(r.pl_orbper), radiusEarth: num(r.pl_rade), massEarth: null, eqTemp: num(r.pl_eqt), disposition: r.tfopwg_disp ? String(r.tfopwg_disp) : null, ra: num(r.ra), dec: num(r.dec), discovered: r.toi_created ? String(r.toi_created).slice(0, 10) : null, reference: null, updated: r.rowupdate ? String(r.rowupdate) : null, extra: pick(r, TOI_EXTRA) }))
   }
-  const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl('select kepoi_name,kepid,koi_disposition,koi_period,koi_prad,koi_teq,ra,dec from cumulative'))
-  return rows.map((r) => ({ kind, name: String(r.kepoi_name), tic: null, kic: num(r.kepid), host: null, period: num(r.koi_period), radiusEarth: num(r.koi_prad), massEarth: null, eqTemp: num(r.koi_teq), disposition: r.koi_disposition ? String(r.koi_disposition) : null, ra: num(r.ra), dec: num(r.dec), discovered: null, reference: null, updated: null }))
+  const rows = await http.json<Record<string, unknown>[]>('exoplanetArchive', tapUrl(`select kepoi_name,kepid,koi_disposition,koi_period,koi_prad,koi_teq,ra,dec,${KOI_EXTRA.join(',')} from cumulative`))
+  return rows.map((r) => ({ kind, name: String(r.kepoi_name), tic: null, kic: num(r.kepid), host: null, period: num(r.koi_period), radiusEarth: num(r.koi_prad), massEarth: null, eqTemp: num(r.koi_teq), disposition: r.koi_disposition ? String(r.koi_disposition) : null, ra: num(r.ra), dec: num(r.dec), discovered: null, reference: null, updated: null, extra: pick(r, KOI_EXTRA) }))
+}
+
+/** Planets with atmospheric spectroscopy in the archive (transmission, emission or direct imaging spectra). */
+export async function fetchSpectraPlanets(http: Http): Promise<string[]> {
+  const rows = await http.json<{ pl_name: string }[]>('exoplanetArchive', tapUrl('select distinct pl_name from spectra'))
+  return rows.map((r) => String(r.pl_name)).filter(Boolean)
 }
 
 // ------------------------------------------------------------------ MAST

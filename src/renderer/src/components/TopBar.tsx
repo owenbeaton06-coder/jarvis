@@ -72,6 +72,7 @@ export function TopBar() {
         <PrivacyIndicators />
         <MicToggle />
         <StatusClock />
+        <AnimationToggle />
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} testid="open-settings" />
         <button
           className="no-drag flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] px-2.5 font-display text-[10.5px] tracking-[0.16em] text-ink uppercase shadow-[0_0_14px_-4px_rgba(var(--accent-rgb),0.6)] transition-colors hover:bg-[rgba(var(--accent-rgb),0.2)]"
@@ -314,6 +315,25 @@ function IconChip({ icon, tone, title, onClick, badge, testid }: { icon: React.R
     <button onClick={onClick} disabled={!onClick} title={title} aria-label={title} data-testid={testid} className="no-drag relative flex h-8 w-8 items-center justify-center rounded-md border border-white/12 transition hover:border-[rgba(var(--accent-rgb),0.45)] disabled:cursor-default" style={{ color }}>
       {icon}
       {badge && <span className="absolute -top-1 -right-1 rounded-full bg-amber px-1 text-[9px] text-black">{badge}</span>}
+    </button>
+  )
+}
+
+/** Normal or lighter animations (lighter: ~24 fps, no glass blur, no looping effects — much less CPU/GPU). */
+function AnimationToggle() {
+  const a = useStore((s) => s.settings?.appearance)
+  if (!a) return null
+  const lite = !!a.lite
+  return (
+    <button
+      onClick={() => void updateSettings({ appearance: { ...a, lite: !lite } })}
+      title={lite ? 'Animations: lighter (less CPU). Click for normal.' : 'Animations: normal. Click for lighter (less CPU and battery).'}
+      aria-label={lite ? 'Switch to normal animations' : 'Switch to lighter animations'}
+      aria-pressed={lite}
+      data-testid="animation-toggle"
+      className={`no-drag flex h-8 shrink-0 items-center gap-1 rounded-md border px-2 font-display text-[10px] tracking-[0.14em] uppercase transition ${lite ? 'border-ok/50 text-ok' : 'border-white/12 text-muted hover:border-[rgba(var(--accent-rgb),0.45)] hover:text-ink'}`}
+    >
+      <Gauge size={14} /> <span className="hidden xl:inline">{lite ? 'Lite' : 'Full'}</span>
     </button>
   )
 }

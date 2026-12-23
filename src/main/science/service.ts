@@ -339,13 +339,13 @@ export class ScienceService {
     const vid = Number(this.db.prepare('INSERT INTO sci_catalog_versions (kind, url, retrieved_at, rows, hash) VALUES (?, ?, ?, ?, ?)').run(kind, tapUrl(urlMap[kind]), this.iso(), rows.length, hash).lastInsertRowid)
     const added: CatalogRow[] = []
     const changed: { row: CatalogRow; from: string | null }[] = []
-    const up = this.db.prepare('INSERT INTO sci_catalog (kind, name, tic, kic, host, period, radius_earth, mass_earth, eq_temp, disposition, ra, dec, discovered, reference, updated, version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, name) DO UPDATE SET tic = excluded.tic, kic = excluded.kic, host = excluded.host, period = excluded.period, radius_earth = excluded.radius_earth, mass_earth = excluded.mass_earth, eq_temp = excluded.eq_temp, disposition = excluded.disposition, ra = excluded.ra, dec = excluded.dec, discovered = excluded.discovered, reference = excluded.reference, updated = excluded.updated, version_id = excluded.version_id')
+    const up = this.db.prepare('INSERT INTO sci_catalog (kind, name, tic, kic, host, period, radius_earth, mass_earth, eq_temp, disposition, ra, dec, discovered, reference, updated, version_id, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, name) DO UPDATE SET tic = excluded.tic, kic = excluded.kic, host = excluded.host, period = excluded.period, radius_earth = excluded.radius_earth, mass_earth = excluded.mass_earth, eq_temp = excluded.eq_temp, disposition = excluded.disposition, ra = excluded.ra, dec = excluded.dec, discovered = excluded.discovered, reference = excluded.reference, updated = excluded.updated, version_id = excluded.version_id, extra = excluded.extra')
     this.db.transaction(() => {
       for (const r of rows) {
         const b = before.get(r.name)
         if (!b) added.push(r)
         else if ((b.disposition ?? '') !== (r.disposition ?? '')) changed.push({ row: r, from: b.disposition })
-        up.run(kind, r.name, r.tic, r.kic, r.host, r.period, r.radiusEarth, r.massEarth, r.eqTemp, r.disposition, r.ra, r.dec, r.discovered, r.reference, r.updated, vid)
+        up.run(kind, r.name, r.tic, r.kic, r.host, r.period, r.radiusEarth, r.massEarth, r.eqTemp, r.disposition, r.ra, r.dec, r.discovered, r.reference, r.updated, vid, JSON.stringify(r.extra ?? {}))
       }
     })()
     this.db.prepare('UPDATE sci_catalog_versions SET changes = ? WHERE id = ?').run(JSON.stringify({ added: added.length, changed: changed.length, sample: added.slice(0, 20).map((r) => r.name) }), vid)

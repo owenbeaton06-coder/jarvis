@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   devEnv: { app: 'Cursor', path: '' },
   allowedFolders: [],
-  appearance: { theme: 'arc', accent: 'azure', reduceMotion: false, intensity: 'medium', customAccent: '#3fe6ff', look: 2 },
+  appearance: { theme: 'arc', accent: 'azure', reduceMotion: false, lite: false, intensity: 'medium', customAccent: '#3fe6ff', look: 2 },
   transparency: {
     mode: 'standard',
     level: 'glass',

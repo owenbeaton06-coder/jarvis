@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { TopBar } from './components/TopBar'
 // The Development Centre (Monaco, xterm) loads only when you open it.
 const DevCentre = lazy(() => import('./devcentre/DevCentre').then((m) => ({ default: m.DevCentre })))
@@ -249,6 +249,8 @@ export function App() {
   }
 
   return (
+    // Lighter animations: page transitions become instant.
+    <MotionConfig reducedMotion={settings?.appearance.lite ? 'always' : 'user'}>
     <div
       className="backdrop flex h-full flex-col"
       onDragOver={(e) => {
@@ -305,5 +307,6 @@ export function App() {
       <FeatureHub />
       <Toasts />
     </div>
+    </MotionConfig>
   )
 }

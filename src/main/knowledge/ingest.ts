@@ -484,6 +484,26 @@ export const ADAPTERS: Adapter[] = [
       const id = w.self({ type: 'task', name: short(S(r.objective)), description: `${S(r.objective)}${files.length ? `\nFiles changed: ${files.slice(0, 20).join(', ')}` : ''}`, meta: { kind: 'engineering task', stage: r.stage, files: files.length }, trust: 'user', importance: r.stage === 'completed' ? 0.35 : 0.55, validFrom: S(r.created_at), validTo: r.stage === 'cancelled' ? S(r.created_at) : null })
       if (r.eng_id) w.edge(id, w.ref(`eng_project:${r.eng_id}`), 'belongs_to', 'Development Centre task in this repository')
     }
+  },
+  {
+    // Exoplanet Research Laboratory: your research reports and missions, linked to the objects they study.
+    type: 'lab_report',
+    rows: (db) => all(db, 'lab_reports', 'SELECT id, key, title, ai, created_at FROM lab_reports').map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const id = w.self({ type: 'research', name: S(r.title), description: `Exoplanet research report${r.ai ? ' (AI-drafted from cited evidence)' : ''}.`, meta: { kind: 'exoplanet-report', target: r.key }, trust: r.ai ? 'inferred' : 'verified', confidence: r.ai ? 0.8 : 0.95, importance: 0.45, validFrom: S(r.created_at) })
+      const obj = S(r.key).split(':').slice(1).join(':')
+      if (obj) w.edge(id, w.entity('concept', obj, { trust: 'verified', description: 'Exoplanet or candidate (NASA Exoplanet Archive)' }), 'about', 'Report about this object')
+      w.edge(id, w.ref('self'), 'belongs_to', 'Your exoplanet research')
+    }
+  },
+  {
+    type: 'lab_mission',
+    rows: (db) => all(db, 'lab_missions', "SELECT id, title, objective, findings, finished_at, created_at FROM lab_missions WHERE status = 'done'").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const findings = J<{ name: string }[]>(r.findings, [])
+      const id = w.self({ type: 'research', name: `Mission: ${S(r.title)}`, description: `${S(r.objective)} Top findings: ${findings.slice(0, 8).map((f) => f.name).join(', ')}.`, meta: { kind: 'exoplanet-mission', findings: findings.length }, trust: 'verified', importance: 0.4, validFrom: S(r.created_at) })
+      for (const f of findings.slice(0, 5)) w.edge(id, w.entity('concept', f.name, { trust: 'verified', description: 'Exoplanet or candidate (NASA Exoplanet Archive)' }), 'mentions', 'Finding of the mission')
+    }
   }
 ]
 

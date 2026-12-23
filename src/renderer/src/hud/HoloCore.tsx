@@ -9,6 +9,7 @@
 // renders a still frame on state changes only.
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { isLite, LITE_FRAME_MS } from '../lib/perf'
 import type { AssistantState, OperatingMode } from '@shared/types'
 import { levels } from '../audio/levels'
 
@@ -516,11 +517,25 @@ export function HoloCore({ state, mode, reduceMotion, onActivate }: { state: Ass
       }
     }
 
+    let liteOn = false
+    let lastDraw = 0
     const loop = () => {
       raf = requestAnimationFrame(loop)
       if (document.hidden) {
         clock.getDelta()
         return
+      }
+      // Lighter animations: lowest quality tier, 1x pixels, ~24 fps.
+      const lite = isLite()
+      if (lite !== liteOn) {
+        liteOn = lite
+        tier = lite ? 0 : initialTier()
+        applyTier()
+      }
+      if (lite) {
+        const t = performance.now()
+        if (t - lastDraw < LITE_FRAME_MS) return
+        lastDraw = t
       }
       const dt = Math.min(0.05, clock.getDelta())
       step(dt)
@@ -530,7 +545,7 @@ export function HoloCore({ state, mode, reduceMotion, onActivate }: { state: Ass
       if (dt > 1 / 40) slowFrames++
       const now = performance.now()
       if (now > checkAt) {
-        if (slowFrames / Math.max(1, frames) > 0.25 && tier > 0) {
+        if (!liteOn && slowFrames / Math.max(1, frames) > 0.25 && tier > 0) {
           tier = (tier - 1) as 0 | 1
           applyTier()
         }

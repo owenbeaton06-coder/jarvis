@@ -37,6 +37,7 @@ import { planRequest } from './brain/coordinator'
 import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
 import { DevCentre } from './devcentre/service'
+import { SysIntel } from './sysintel/service'
 import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
 import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
@@ -172,6 +173,7 @@ async function openStripe(url: string): Promise<void> {
 const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
 
 const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
+const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
 
 export class JarvisApp {
   readonly repos: Repos
@@ -310,6 +312,25 @@ export class JarvisApp {
       note: (summary, detail) => this.repos.activity.log({ tool: 'devcentre', args: { summary }, status: 'ok', approvedBy: 'user', result: detail })
     })
     return this.devCentre
+  }
+
+  /** System Intelligence investigation layer (on top of the System Monitor). */
+  private sysIntel: SysIntel | null = null
+  get sysintel(): SysIntel {
+    this.sysIntel ??= new SysIntel({
+      db: this.repos.db.$raw,
+      dataDir: this.paths.dataDir,
+      samples: (ms) => this.monitor.samples(ms),
+      detail: () => this.monitor.detail(),
+      monitorPaused: () => this.settings.monitor.paused,
+      notify: (title, body) => this.notifier?.notify(title, body, 'system', 'warn'),
+      log: this.log,
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
+      trashItem: (abs) => shell.trashItem(abs),
+      quitApp: (name) => this.mac.quitApp(name),
+      changed: () => this.emit({ type: 'data-changed', entity: 'sysintel' })
+    })
+    return this.sysIntel
   }
 
   constructor(readonly paths: Paths) {
@@ -698,6 +719,9 @@ export class JarvisApp {
         },
         get devcentre() {
           return app.dev
+        },
+        get sysintel() {
+          return app.sysintel
         },
         get engineering() {
           return app.engineering
@@ -2308,7 +2332,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -2348,9 +2372,11 @@ export class JarvisApp {
       this.speech.stop()
       this.notifier.stop()
       this.monitor.stop()
+      this.sysIntel?.stop()
     } else if (!first) {
       this.notifier.start()
       this.monitor.start()
+      if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) this.sysintel.start()
     }
   }
 
@@ -2758,6 +2784,7 @@ export class JarvisApp {
     this.looks.stop()
     for (const m of this.modules) void Promise.resolve(m.stop?.()).catch(() => undefined)
     this.devCentre?.stop()
+    this.sysIntel?.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
       try {
@@ -3365,7 +3392,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -3698,6 +3725,7 @@ export class JarvisApp {
       ...(this.hockey.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `hockey.${string}`>>),
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
+      ...(Object.fromEntries(SYSI_METHODS.map((m) => [m, (...a: unknown[]) => (this.sysintel.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `sysi.${string}`>>),
       ...(Object.fromEntries(DEV_METHODS.map((m) => [m, (...a: unknown[]) => (this.dev.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `dev.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),
       'jobs.get': (id) => {

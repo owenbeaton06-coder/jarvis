@@ -565,6 +565,8 @@ app.whenReady().then(async () => {
   if (!jarvis.locked) {
     jarvis.notifier.start()
     jarvis.monitor.start()
+    // System Intelligence's light tracker (skipped in isolated test profiles unless asked for).
+    if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) jarvis.sysintel.start()
   }
   if (process.argv.includes('--diagnose')) void jarvis.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
   setInterval(() => {

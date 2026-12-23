@@ -10,7 +10,7 @@ import { useStore as useDocStore } from '../state/store'
 import { ArchiveHub } from '../archive/ArchiveHub'
 import { LearningMode } from '../learn/LearningMode'
 import { Finance } from '../finance/Finance'
-import { SystemIntelligence } from '../system/SystemIntelligence'
+import { SystemCentre } from '../system/SystemCentre'
 import { useStore } from '../state/store'
 
 const ToolsView = lazy(() => import('../tools/ToolsView').then((m) => ({ default: m.ToolsView })))
@@ -203,7 +203,7 @@ export function CenterView({ view, wide }: { view: 'system' | 'finance' | 'learn
           <ArchiveHub />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemIntelligence /> : <Finance />}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin">{view === 'system' ? <SystemCentre /> : <Finance />}</div>
       )}
     </section>
   )

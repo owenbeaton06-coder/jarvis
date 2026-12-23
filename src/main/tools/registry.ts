@@ -56,6 +56,8 @@ export interface ToolServices {
   engineering?: import('../engineering/service').EngineeringService
   /** Development Centre (Mac only): projects, Claude Code agents and engineering tasks. */
   devcentre?: import('../devcentre/service').DevCentre
+  /** System Intelligence investigations and approved system actions (Mac only). */
+  sysintel?: import('../sysintel/service').SysIntel
   strategy?: import('../strategy/service').StrategyService
   /** Video watching (and its downloader). */
   video?: import('../video/service').VideoService

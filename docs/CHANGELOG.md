@@ -1,5 +1,16 @@
 # JARVIS release notes
 
+## 0.4.1 (2026-12-22)
+
+- **System Intelligence.** The System view now has seven tabs: Overview with a health score, Processes, Thermal, Security, Crypto miners, History and Optimisation.
+  - **Processes:** every process shows where its file is, who signed it, what it connects to and whether it starts automatically, with a plain-English explanation on request.
+  - **Thermal:** explains why the Mac is hot or slow and which apps are responsible. Temperatures are never invented.
+  - **Security:** checks for unusual processes, remote-access software and startup items, and shows the state of Gatekeeper, SIP, FileVault, the firewall and XProtect.
+  - **Crypto miners:** every verdict comes with evidence and a confidence level. CPU use alone never counts as mining.
+  - **History:** 30 days of performance history, plus an audit log of every action and investigation.
+  - **Optimisation:** suggestions for apps to close, possible memory leaks and startup items. Every change asks first, and disabled startup items and quarantined files can be restored.
+  - **In the background:** a light check runs every minute. You can ask JARVIS about all of this in chat or by voice.
+
 ## 0.4.0 (2026-12-21)
 
 - **Development Centre.** A full development environment inside JARVIS (Feature Hub → Development Centre):

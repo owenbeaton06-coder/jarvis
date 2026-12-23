@@ -155,7 +155,7 @@ export const SYSTEMS: SystemDef[] = [
       m('improve-performance', 'Personal Performance', 'performance', view('performance'), 'Goals, habits, time, weekly and monthly analytics, completion estimates.', 'You'),
       m('improve-human', 'Personal Development', 'evolution', view('evolution'), 'Skills, assessments, plans and insights for you.', 'You'),
       m('improve-jarvis', 'JARVIS Self-Improvement', 'evolution', view('evolution'), 'Capability monitoring, diagnostics, proposals, experiments and approvals.', 'JARVIS'),
-      m('improve-system', 'System Health', 'evolution', view('system'), 'CPU, memory, storage, thermal and resource use on this Mac.', 'JARVIS')
+      m('improve-system', 'System Intelligence', 'evolution', view('system'), 'Health, processes, why the Mac is hot, security investigation, crypto-miner detection, history and optimisation for this Mac.', 'JARVIS')
     ]
   },
   {

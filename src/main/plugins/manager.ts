@@ -1,7 +1,6 @@
 // Plugin manager: one standard interface for every integration (identity, authentication, state,
 // permissions, capabilities, test, sync, errors), modular adapters, and a persistent record of each
 // plugin's last test and sync. Adding a plugin = adding an adapter to the list.
-import { createHash } from 'node:crypto'
 import type { PluginCapability, PluginField, PluginId, PluginInfo, PluginMethod, PluginState } from '@shared/plugins'
 import type { GoogleStatus, Settings } from '@shared/types'
 import type { Repos } from '../db'
@@ -10,7 +9,8 @@ import type { GoogleAuth } from '../integrations/google/oauth'
 import { GmailClient } from '../integrations/google/gmail'
 import { GoogleCalendarClient } from '../integrations/google/calendar'
 import type { NativeBridge } from '../integrations/native'
-import { NotionAuth, NotionClient, type NotionPageRef } from '../integrations/notion'
+import { NotionAuth, NotionClient, NotionPace } from '../integrations/notion'
+import type { NotionIntel } from '../notion/service'
 import { MacMailClient } from '../integrations/macmail'
 import { CANVA_SCOPES, CanvaAuth, CanvaClient } from '../integrations/canva'
 import { mediaPlugins } from './media'
@@ -50,6 +50,10 @@ export interface PluginDeps {
   changed: (entity: 'mail' | 'calendar' | 'tasks') => void
   /** Ask macOS for Calendar access (the system prompt, attributed to JARVIS). */
   requestCalendar: () => Promise<{ calendar: string }>
+  /** Notion Intelligence keeps the index; this manager only connects and tests. */
+  notionIntel?: () => NotionIntel | undefined
+  /** A stand-in server, in isolated test profiles only. */
+  notionBase?: string
 }
 
 type Row = { id: string; last_test_at: string | null; last_test_ok: number | null; last_test_detail: string | null; last_sync_at: string | null; last_sync_ok_at: string | null; last_sync_detail: string | null; last_error: string | null }
@@ -60,12 +64,17 @@ export class PluginManager {
   readonly canva: { auth: CanvaAuth; client: CanvaClient }
   readonly notionAuth: NotionAuth
   readonly macMail = new MacMailClient()
+  private pace = new NotionPace()
   private busy = new Map<PluginId, string>()
 
   constructor(private d: PluginDeps) {
+    // One client per token, so everything that reads Notion shares the same pace.
+    let kept: { token: string; client: NotionClient } | null = null
     this.notion = () => {
-      const t = d.vault.get('notion')
-      return t ? new NotionClient(t) : null
+      const token = d.vault.get('notion')
+      if (!token) return (kept = null)
+      if (kept?.token !== token) kept = { token, client: new NotionClient(token, fetch, { base: d.notionBase, pace: this.pace, canWrite: () => d.notionIntel?.()?.settings().allowWrites === true, renew: async () => ((await this.notionAuth.refresh()) ? d.vault.get('notion') : null) }) }
+      return kept.client
     }
     const auth = new CanvaAuth(d.vault, () => d.settings().plugins.canva, d.openExternal)
     this.canva = { auth, client: new CanvaClient(() => auth.accessToken()) }
@@ -433,14 +442,14 @@ function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAu
     id: 'notion',
     name: 'Notion',
     vendor: 'Notion',
-    description: 'Search and read the pages and databases you choose, create pages and database entries, and keep a local mirror for JARVIS’s knowledge.',
+    description: 'Search and read the pages and databases you choose. Read-only unless you allow changes. Open Notion Intelligence from All features to use it.',
     auth: 'oauth',
     syncMode: 'mirror',
-    syncDescribe: 'The pages you shared are mirrored locally (title, link, text) so JARVIS can find them quickly; Sync refreshes only pages edited since last time.',
+    syncDescribe: 'The pages you shared are indexed on this Mac so JARVIS can find them quickly; only pages edited since last time are read again.',
     capabilities: [
-      { id: 'search', label: 'Search workspace', description: 'Pages and databases you shared with JARVIS', tools: ['notion_search'], confirm: false },
+      { id: 'search', label: 'Search workspace', description: 'Pages and databases you shared with JARVIS', tools: ['notion_search', 'notion_ask', 'notion_status'], confirm: false },
       { id: 'read', label: 'Read pages and databases', description: 'Page text and database rows', tools: ['notion_read', 'notion_query_database'], confirm: false },
-      { id: 'write', label: 'Create and update', description: 'New pages, database entries, appending to pages', tools: ['notion_create_page', 'notion_append'], confirm: true }
+      { id: 'write', label: 'Create and update', description: 'Off unless you allow it in Notion Intelligence: new pages, database entries, appending to pages', tools: ['notion_create_page', 'notion_append'], confirm: true }
     ],
     state: async () => {
       const has = !!d.vault.get('notion')
@@ -451,7 +460,7 @@ function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAu
       return {
         state: has ? 'connected' : 'disconnected',
         message: has ? null : registered ? 'Ready: press “Sign in with Notion”.' : 'Register JARVIS with Notion once (below), then sign in.',
-        account: has ? `${info?.workspace ? `${info.workspace}${info.owner ? ` · ${info.owner}` : ''} · ` : ''}${mirrored} page(s) mirrored` : null,
+        account: has ? `${info?.workspace ? `${info.workspace}${info.owner ? ` · ${info.owner}` : ''} · ` : ''}${mirrored} page(s) indexed` : null,
         permissions: has ? [{ label: 'Pages and databases you selected in Notion', granted: true }] : [],
         via: has ? (info ? 'oauth' : 'token') : null,
         methods: [
@@ -466,7 +475,8 @@ function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAu
             { id: 'token', label: 'Or: internal integration token (advanced)', secret: true, placeholder: 'ntn_… or secret_…', stored: has && !info }
           ],
           steps: [
-            'One time: open Notion’s integrations page (link below) → New integration → type Public.',
+            'Easiest: open Notion Intelligence from All features → Connection. It takes one token and needs no sign-in setup.',
+            'Or, to sign in through the browser, one time: open Notion’s integrations page (link below) → New integration → type Public.',
             'Add the redirect URI shown below exactly, fill in the required company/website fields (anything describing your own use is fine).',
             'Copy the OAuth client ID and secret into the form below and save.',
             'Then press “Sign in with Notion” and pick the pages JARVIS may use. Next time it’s just the sign-in.'
@@ -478,7 +488,7 @@ function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAu
     configure: async (v) => {
       const token = v.token?.trim()
       if (token) {
-        const me = await new NotionClient(token).me() // verify before storing: no fake "connected"
+        const me = await new NotionClient(token, fetch, { base: d.notionBase }).me() // verify before storing: no fake "connected"
         d.vault.set('notion', token)
         d.vault.clear('notion_oauth')
         d.log(`notion connected with a token (${me.workspace ?? 'workspace'})`)
@@ -502,69 +512,22 @@ function notion(d: PluginDeps, client: () => NotionClient | null, auth: NotionAu
     cancel: () => auth.cancel(),
     disconnect: async () => {
       auth.disconnect()
-      d.repos.db.$raw.prepare('DELETE FROM notion_pages').run()
+      if (d.notionIntel?.()) d.notionIntel()!.clear()
+      else d.repos.db.$raw.prepare('DELETE FROM notion_pages').run()
     },
     test: async () => {
-      let c = client()
+      const c = client()
       if (!c) throw new Error('Notion is not connected.')
-      let me
-      try {
-        me = await c.me()
-      } catch (e) {
-        // An expired sign-in: refresh once (rotating refresh token), then retry.
-        if ((e as { status?: number }).status === 401 && (await auth.refresh().catch(() => false))) {
-          c = client()!
-          me = await c.me()
-        } else throw e
-      }
+      const me = await c.me() // an expired sign-in is refreshed inside the client
       const s = await c.search('', { limit: 5 })
       return `Connected to ${me.workspace ?? 'the workspace'} as ${me.name ?? 'JARVIS'}; ${s.items.length ? `${s.items.length}+ page(s) visible` : 'no pages shared with JARVIS yet'}`
     },
-    sync: async () => syncNotion(d, client())
-  }
-}
-
-/** Mirror pages shared with the integration: list everything, fetch text only for pages edited since last sync. */
-export async function syncNotion(d: Pick<PluginDeps, 'repos'>, c: NotionClient | null, opts: { maxFetch?: number; pause?: number } = {}): Promise<string> {
-  if (!c) throw new Error('Notion is not connected.')
-  const db = d.repos.db.$raw
-  const seen: NotionPageRef[] = []
-  let cursor: string | undefined
-  do {
-    const r = await c.search('', { limit: 100, cursor })
-    seen.push(...r.items)
-    cursor = r.next ?? undefined
-  } while (cursor && seen.length < 1000)
-  const known = new Map((db.prepare('SELECT id, last_edited FROM notion_pages').all() as { id: string; last_edited: string }[]).map((r) => [r.id, r.last_edited]))
-  const now = new Date().toISOString()
-  let fetched = 0
-  let unchanged = 0
-  let deferred = 0
-  for (const p of seen) {
-    if (known.get(p.id) === p.lastEdited) {
-      unchanged++
-      continue
+    sync: async () => {
+      const n = d.notionIntel?.()
+      if (!n) throw new Error('Notion Intelligence runs in the JARVIS Mac app.')
+      return n.say(await n.sync({ full: true }))
     }
-    if (fetched >= (opts.maxFetch ?? 60)) {
-      deferred++
-      continue
-    }
-    let text = ''
-    if (p.object === 'page') {
-      text = (await c.pageText(p.id, 8000)).text
-      fetched++
-      await new Promise((r) => setTimeout(r, opts.pause ?? 350)) // stay under Notion's ~3 requests/second
-    }
-    const hash = createHash('sha256').update(`${p.title}\n${text}`).digest('hex').slice(0, 16)
-    db.prepare('INSERT INTO notion_pages (id, object, title, url, parent, last_edited, text, hash, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET object = excluded.object, title = excluded.title, url = excluded.url, parent = excluded.parent, last_edited = excluded.last_edited, text = excluded.text, hash = excluded.hash, synced_at = excluded.synced_at').run(p.id, p.object, p.title, p.url, p.parent, p.lastEdited, text, hash, now)
   }
-  // Pages no longer shared (complete listing only) leave the mirror.
-  let removed = 0
-  if (!cursor) {
-    const ids = new Set(seen.map((p) => p.id))
-    for (const id of known.keys()) if (!ids.has(id)) removed += db.prepare('DELETE FROM notion_pages WHERE id = ?').run(id).changes
-  }
-  return `${seen.length} shared item(s): ${fetched} updated, ${unchanged} unchanged${deferred ? `, ${deferred} left for the next sync` : ''}${removed ? `, ${removed} removed (no longer shared)` : ''}`
 }
 
 function canva(d: PluginDeps, cv: { auth: CanvaAuth; client: CanvaClient }): PluginAdapter {

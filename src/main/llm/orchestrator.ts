@@ -50,7 +50,7 @@ export interface OrchestratorDeps {
   /** Where this conversation is happening, when it is not the Mac app (shapes what JARVIS offers). */
   surface?: string
   /** Tool groups to include on every turn right now (e.g. vision while the camera is open). */
-  alwaysGroups?: () => ToolGroup[]
+  alwaysGroups?: (text: string) => ToolGroup[]
   /** Desktop Awareness: the active app line (null when off or private). */
   desktop?: () => string | null
   /** Background work: which tools this run may use (a reason string = not allowed). */
@@ -232,7 +232,7 @@ export class Orchestrator {
     const turn: NeutralMessage[] = [{ role: 'user', content: JSON.parse(userRow.content) as Block[] }]
     const system = jarvisSystemPrompt(settings) + (this.d.systemExtra ? `\n\n${this.d.systemExtra}` : '')
     // Tool routing: only the groups this request needs (plus load_tools to add more mid-turn).
-    const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.() ?? [])
+    const groups = routeGroups(userRow.text, settings.mode, this.recentGroups(conversationId, userRow.id), this.d.alwaysGroups?.(userRow.text) ?? [])
     // Semantic layer (on-device): adds a group the keyword rules missed. Never removes any; best effort.
     if (this.d.semanticGroups && userRow.text.trim()) {
       const extra = await Promise.race([this.d.semanticGroups(userRow.text).catch(() => [] as ToolGroup[]), new Promise<ToolGroup[]>((r) => setTimeout(() => r([]), 400))])

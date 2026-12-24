@@ -544,6 +544,18 @@ export interface Rpc {
   'chess.targetedLesson': (concept: string) => import('./chess/curriculum').Lesson
   'chess.resetAll': () => void
   // Universal File Intelligence
+  'nt.overview': () => import('./notion').NotionOverview
+  'nt.search': (q: string, f?: import('./notion').NotionFilters, offset?: number) => import('./notion').NotionSearchResult
+  'nt.page': (id: string) => import('./notion').NotionPageView
+  'nt.databases': () => import('./notion').NotionDatabase[]
+  'nt.entries': (id: string, o?: { offset?: number; open?: boolean; query?: string }) => { rows: import('./notion').NotionRow[]; total: number }
+  'nt.ask': (q: string, o?: { ai?: boolean; confirmed?: boolean }) => import('./notion').NotionAnswer
+  'nt.connections': () => import('./notion').NotionLink[]
+  'nt.sync': () => import('./notion').NotionProgress
+  'nt.diagnose': () => import('./notion').NotionDiagnostics
+  'nt.setSettings': (p: Partial<import('./notion').NotionSettings>) => import('./notion').NotionSettings
+  'nt.memoryIdeas': () => import('./notion').NotionMemoryIdea[]
+  'nt.remember': (id: string) => string
   'fi.dashboard': () => import('./fileintel').FiDashboard
   'fi.search': (q: string, filters?: import('./fileintel').FiFilters, sort?: import('./fileintel').FiSort) => import('./fileintel').FiSearch
   'fi.insight': (id: number) => import('./fileintel').FiInsight
@@ -1451,6 +1463,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',
   'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',
   'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',
+  'nt.overview', 'nt.search', 'nt.page', 'nt.databases', 'nt.entries', 'nt.ask', 'nt.connections', 'nt.sync', 'nt.diagnose', 'nt.setSettings', 'nt.memoryIdeas', 'nt.remember',
   'fi.dashboard', 'fi.search', 'fi.insight', 'fi.ask', 'fi.compare', 'fi.aiReport', 'fi.aiInfo', 'fi.duplicates', 'fi.dismissDup', 'fi.planTrash', 'fi.planGroup', 'fi.planOrganize', 'fi.planFinding', 'fi.unneeded', 'fi.clusters', 'fi.map', 'fi.problems', 'fi.folders', 'fi.addFolder', 'fi.setFolder', 'fi.settings', 'fi.setSettings', 'fi.index', 'fi.pause', 'fi.audit', 'fi.open', 'fi.reveal', 'fi.remember', 'fi.archive', 'fi.watch',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
   'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',

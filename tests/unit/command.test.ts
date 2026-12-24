@@ -115,6 +115,7 @@ describe('Command Centre service (real database)', () => {
     await cc.seen()
     const before = (await cc.overview()).changes.length
     expect(before).toBe(0)
+    await new Promise((r) => setTimeout(r, 5)) // a task made in the same millisecond as the visit is not newer than it
     cc.addTask({ title: 'Urgent: call bank', level: 'critical', dueAt: new Date().toISOString() })
     const ch = (await cc.overview()).changes
     expect(ch.map((c) => c.what)).toEqual(['New task: “Urgent: call bank”'])

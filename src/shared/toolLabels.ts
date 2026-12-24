@@ -39,6 +39,8 @@ export const TOOL_LABEL: Record<string, string> = {
   finance_afford: 'Checking affordability',
   finance_forecast: 'Running a forecast',
   finance_record: 'Recording in your ledger',
+  notion_ask: 'Asking Notion',
+  notion_status: 'Checking Notion',
   notion_search: 'Searching Notion',
   notion_read: 'Reading Notion',
   notion_query_database: 'Reading a Notion database',

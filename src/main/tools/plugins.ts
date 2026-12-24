@@ -3,6 +3,9 @@
 // not connected the tool says so (and where to connect) instead of pretending.
 import { z } from 'zod'
 import { CanvaError } from '../integrations/canva'
+import { sensitiveKinds } from '@shared/fileintel'
+import { ROLES } from '@shared/notion'
+import { answerText } from '../notion/service'
 import { defineTool, type Tool, type ToolContext } from './registry'
 
 const NOT_NOTION = 'Notion is not connected. The user can connect it in Settings → Plugins & Integrations → Notion.'
@@ -17,6 +20,11 @@ const notion = (ctx: ToolContext) => {
   if (!c) throw new Error(NOT_NOTION)
   return c
 }
+const intel = (ctx: ToolContext) => {
+  if (!ctx.notion) throw new Error('Notion Intelligence runs in the JARVIS Mac app.')
+  return ctx.notion
+}
+const rowsText = (rows: { id: string; url: string; values: Record<string, string> }[]) => rows.map((r) => { const t = Object.entries(r.values).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · '); return `- ${sensitiveKinds('', t).length ? 'An entry that looks sensitive; not shared with an AI' : t} (${r.url})` }).join('\n') || 'The database has no rows.'
 /** Accepts a Notion URL or id and returns the id (32 hex chars, dashed or not). */
 export function notionId(s: string): string {
   const m = s.replace(/-/g, '').match(/([0-9a-f]{32})(?:\?|$|#)/i) ?? s.replace(/-/g, '').match(/([0-9a-f]{32})/i)
@@ -27,29 +35,39 @@ export function notionId(s: string): string {
 
 export const pluginTools: Tool[] = [
   defineTool({
+    name: 'notion_ask',
+    description:
+      'Answer from the user’s own Notion workspace: their projects, outstanding tasks, goals, ideas, contacts, book logs, what to prioritise, connections between pages, everything related to a topic, or a direct question. Returns facts with the page each came from, kept apart from conclusions. Use it for “what projects am I working on?”, “what are my outstanding tasks?”, “summarise my latest ideas”.',
+    schema: z.object({ question: z.string().min(2).max(1000).describe('The user’s question in their own words') }),
+    risk: 'safe',
+    category: 'notion',
+    describe: (i) => ({ title: 'Ask Notion', detail: i.question }),
+    run: async (i, ctx) => {
+      notion(ctx)
+      return answerText(await intel(ctx).ask(i.question))
+    }
+  }),
+  defineTool({
     name: 'notion_search',
-    description: 'Search the user’s Notion (pages and databases shared with the JARVIS integration) by title/content. Returns titles, links, ids and last edit time. Use for “find my business plan in Notion”.',
-    schema: z.object({ query: z.string().describe('Words to search for; empty for recently edited'), limit: z.number().int().min(1).max(25).default(10) }),
+    description: 'Search the user’s Notion (pages and databases shared with JARVIS) by title, words and meaning. Returns titles, links, ids, why each matches and the passage. Filter by kind, or open (not done) items. Use for “find my business plan in Notion”.',
+    schema: z.object({ query: z.string().describe('Words to search for; empty for recently edited'), limit: z.number().int().min(1).max(25).default(10), kind: z.enum(ROLES).optional(), open: z.boolean().optional().describe('Only entries not marked done'), offset: z.number().int().min(0).default(0) }),
     risk: 'safe',
     category: 'notion',
     describe: (i) => ({ title: 'Search Notion', detail: i.query }),
     run: async (i, ctx) => {
-      try {
-        const r = await notion(ctx).search(i.query, { limit: i.limit })
-        if (!r.items.length) return `No Notion pages match “${i.query}” among the pages shared with the integration.`
-        return r.items.map((p) => `- ${p.title} (${p.object}, edited ${p.lastEdited.slice(0, 10)}) id ${p.id} ${p.url}`).join('\n')
-      } catch (e) {
-        if (e instanceof Error && e.message === NOT_NOTION) throw e
-        // Offline or Notion unavailable: fall back to the local mirror, saying so.
-        const rows = ctx.repos.db.$raw.prepare('SELECT p.id, p.title, p.url, p.last_edited AS edited, p.synced_at AS synced FROM notion_pages_fts f JOIN notion_pages p ON p.rowid = f.rowid WHERE notion_pages_fts MATCH ? LIMIT ?').all(i.query.replace(/["*]/g, ' ').trim().split(/\s+/).filter(Boolean).map((w) => `"${w}"`).join(' OR ') || '""', i.limit) as { id: string; title: string; url: string; edited: string; synced: string }[]
-        if (!rows.length) throw e
-        return `Notion could not be reached (${e instanceof Error ? e.message : e}); from JARVIS's local mirror (last synced ${rows[0].synced.slice(0, 16).replace('T', ' ')}):\n${rows.map((p) => `- ${p.title} (edited ${p.edited.slice(0, 10)}) id ${p.id} ${p.url}`).join('\n')}`
+      const c = notion(ctx)
+      if (!ctx.notion) {
+        const r = await c.search(i.query, { limit: i.limit })
+        return r.items.map((p) => `- ${p.title} (${p.object}, edited ${p.lastEdited.slice(0, 10)}) id ${p.id} ${p.url}`).join('\n') || `No Notion page titles match “${i.query}”.`
       }
+      const r = await ctx.notion.search(i.query, { ...(i.kind ? { role: i.kind } : {}), ...(i.open ? { open: true } : {}) }, i.offset, i.limit)
+      if (!r.hits.length) return `${r.note ? `${r.note} ` : ''}No Notion pages match “${i.query}” among the pages shared with JARVIS.`
+      return `${r.note ? `${r.note}\n` : ''}${r.total} result(s)${r.next !== null ? `, more from offset ${r.next}` : ''}\n${r.hits.map(({ item: p, reasons, passage }) => `- ${p.title} (${p.object}${p.status ? `, ${p.status}` : ''}${p.due ? `, ${p.dueName} ${p.due}` : ''}, edited ${p.edited.slice(0, 10)}) id ${p.id} ${p.url}${reasons.length ? `\n  Why: ${reasons.join('; ')}` : ''}${passage && !p.sensitive.length ? `\n  “${passage}”` : ''}`).join('\n')}`
     }
   }),
   defineTool({
     name: 'notion_read',
-    description: 'Read a Notion page’s text (or a database’s rows) by link or id from notion_search.',
+    description: 'Read a Notion page in full (properties, nested text, tables, sub-pages) or a database’s entries, by link or id from notion_search.',
     schema: z.object({ page: z.string().describe('Notion URL or id'), maxChars: z.number().int().min(500).max(30000).default(8000) }),
     risk: 'safe',
     category: 'notion',
@@ -57,27 +75,42 @@ export const pluginTools: Tool[] = [
     run: async (i, ctx) => {
       const c = notion(ctx)
       const id = notionId(i.page)
+      if (ctx.notion?.item(id)?.object === 'database') return rowsText(await c.queryDatabase(id, 25))
       try {
-        const { ref, text } = await c.pageText(id, i.maxChars)
-        return `# ${ref.title}\n${ref.url}\n\n${text || '(this page has no text blocks)'}`
+        if (!ctx.notion) { const { ref, text } = await c.pageText(id, i.maxChars); return `# ${ref.title}\n${ref.url}\n\n${text || '(this page has no text blocks)'}` }
+        const v = await ctx.notion.page(id)
+        if (v.item.sensitive.length) return `“${v.item.title}” looks sensitive (${v.item.sensitive.join(', ')}), so its contents are not shared with an AI. The user can read it in Notion Intelligence or at ${v.item.url}`
+        const lost = [v.live ? '' : 'Notion could not be reached: this is the copy from the last sync.', v.truncated ? 'Very long page: only the first part was read.' : '', ...v.unreadable.map((u) => `A part could not be read (${u}).`), v.unsupported.length ? `Not readable through Notion’s API: ${v.unsupported.map((u) => `${u.n} ${u.type.replace(/_/g, ' ')}`).join(', ')}.` : ''].filter(Boolean)
+        return `# ${v.item.title}\n${v.item.url}\n${v.props.filter((p) => p.text && p.type !== 'title').map((p) => `${p.name}: ${p.text}`).join('\n')}\n\n${v.text.slice(0, i.maxChars) || '(this page has no text)'}${v.text.length > i.maxChars ? `\n\n(${v.text.length - i.maxChars} more characters; ask with a larger maxChars)` : ''}${lost.length ? `\n\nLimits: ${lost.join(' ')}` : ''}`
       } catch (e) {
         // A database id: return its rows instead.
         const rows = await c.queryDatabase(id, 25).catch(() => null)
         if (!rows) throw e
-        return rows.length ? rows.map((r) => `- ${Object.entries(r.values).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ')}`).join('\n') : 'The database has no rows.'
+        return rowsText(rows)
       }
     }
   }),
   defineTool({
     name: 'notion_query_database',
-    description: 'List rows of a Notion database (link or id) with their property values.',
+    description: 'List entries of a Notion database (link or id) with all their properties.',
     schema: z.object({ database: z.string(), limit: z.number().int().min(1).max(100).default(25) }),
     risk: 'safe',
     category: 'notion',
     describe: (i) => ({ title: 'Read Notion database', detail: i.database }),
-    run: async (i, ctx) => {
-      const rows = await notion(ctx).queryDatabase(notionId(i.database), i.limit)
-      return rows.length ? rows.map((r) => `- ${Object.entries(r.values).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ')} (${r.url})`).join('\n') : 'The database has no rows.'
+    run: async (i, ctx) => rowsText(await notion(ctx).queryDatabase(notionId(i.database), i.limit))
+  }),
+  defineTool({
+    name: 'notion_status',
+    description: 'What JARVIS can see in Notion: workspace, pages, databases with their columns, last sync, recent changes, and what could not be read.',
+    schema: z.object({}),
+    risk: 'safe',
+    category: 'notion',
+    describe: () => ({ title: 'Notion status', detail: '' }),
+    run: async (_i, ctx) => {
+      notion(ctx)
+      const n = intel(ctx)
+      const o = n.overview()
+      return [`Workspace: ${o.workspace ?? 'unknown'}. ${o.pages} pages (${o.entries} of them database entries), ${o.databases} databases. Last sync: ${o.lastSync?.slice(0, 16).replace('T', ' ') ?? 'never'}. Read: ${o.readable.ok} in full, ${o.readable.partial} partly, ${o.readable.pending} waiting, ${o.readable.error} failed.`, `Databases:\n${n.databases().slice(0, 40).map((d) => `- ${d.item.title} (${d.entries} entries) id ${d.item.id}: ${d.schema.map((p) => `${p.name} [${p.type}]`).join(', ')}`).join('\n') || '- none shared'}`, `Recent changes:\n${o.events.map((e) => `- ${e.at.slice(0, 10)} ${e.kind}: ${e.title}`).join('\n') || '- none noticed'}`].join('\n\n')
     }
   }),
   defineTool({

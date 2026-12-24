@@ -296,12 +296,34 @@ export const ADAPTERS: Adapter[] = [
   },
   {
     type: 'notion',
-    rows: (db) => all(db, 'notion_pages', 'SELECT id, object, title, url, parent, last_edited, substr(text, 1, 3000) AS text FROM notion_pages').map((r) => ({ id: S(r.id), row: r })),
+    // Titles, kinds, dates and a short line, with the link: the page itself stays in Notion.
+    rows: (db) => all(db, 'notion_pages', "SELECT p.id, p.object, p.title, p.url, p.parent, p.last_edited, p.role, p.status, p.done, p.due, p.due_name, p.props, substr(p.text, 1, 280) AS text, u.object AS up FROM notion_pages p LEFT JOIN notion_pages u ON u.id = p.parent ORDER BY p.object, p.created").map((r) => ({ id: S(r.id), row: r })),
     apply: (w, r) => {
       // Pages JARVIS itself wrote to Notion are not read back in (no loops).
       if (w.s.kv(`notion:own:${S(r.id)}`)) return
-      const id = w.self({ type: 'document', name: S(r.title) || 'Untitled', description: S(r.text), meta: { url: r.url, notion: true }, trust: 'user', importance: 0.45, validFrom: S(r.last_edited) })
-      if (r.parent) w.edge(id, w.ref(`notion:${r.parent}`), 'part_of', 'Notion sub-page')
+      const role = S(r.role)
+      const type = r.object === 'database' ? 'document' : (({ project: 'project', task: 'task', goal: 'goal', idea: 'concept', event: 'event' }) as Record<string, string>)[role] ?? 'document'
+      const name = S(r.title) || 'Untitled'
+      const id = w.self({ type, name, description: short(S(r.text), 280), meta: { url: r.url, notion: true, kind: r.object === 'database' ? 'notion database' : role, ...(r.status ? { status: r.status } : {}) }, trust: 'user', importance: type === 'project' || type === 'goal' ? 0.6 : 0.4, validFrom: S(r.last_edited) })
+      if (r.parent) w.edge(id, w.ref(`notion:${r.parent}`), r.up === 'database' ? 'belongs_to' : 'part_of', r.up === 'database' ? 'Entry in this Notion database' : 'Notion sub-page')
+      // Goal → deadline
+      if (r.due && (role === 'goal' || role === 'project') && !r.done) w.edge(id, w.self({ key: `notiondue:${S(r.id)}`, type: 'event', name: `${S(r.due_name) || 'Due'} ${S(r.due).slice(0, 10)}: ${short(name, 60)}`, description: `The “${S(r.due_name)}” date of “${name}” in Notion.`, meta: { url: r.url, notion: true, kind: 'deadline', date: r.due }, trust: 'user', importance: 0.4, validFrom: S(r.last_edited) }), 'occurred_before', `“${S(r.due_name)}” in Notion`)
+      // Person → project, task or goal
+      for (const p of JSON.parse(S(r.props) || '[]') as { name: string; people?: string[] }[]) for (const n of (p.people ?? []).slice(0, 8)) w.edge(id, w.entity('person', n, { trust: 'user', importance: 0.4 }), 'involves', `“${p.name}” in Notion`)
+      if (role === 'contact' && r.object === 'page') w.edge(id, w.entity('person', name, { trust: 'user', importance: 0.5 }), 'about', 'Contact entry in Notion')
+    }
+  },
+  {
+    // How Notion pages connect: relations and links they state, and what JARVIS worked out (marked as inferred).
+    type: 'notionlink',
+    rows: (db) => all(db, 'notion_links', "SELECT l.a, l.b, l.kind, l.why, l.strength, a.role AS ra, b.role AS rb FROM notion_links l JOIN notion_pages a ON a.id = l.a JOIN notion_pages b ON b.id = l.b WHERE l.kind <> 'child' ORDER BY l.strength DESC LIMIT 6000").map((r) => ({ id: `${S(r.a)}-${S(r.b)}-${S(r.kind)}`, row: r })),
+    apply: (w, r) => {
+      const stated = r.kind === 'relation' || r.kind === 'link'
+      const [a, b] = [w.ref(`notion:${S(r.a)}`), w.ref(`notion:${S(r.b)}`)]
+      // Project → tasks, whichever side the relation was made on.
+      if (r.kind === 'relation' && r.ra === 'task' && r.rb === 'project') return w.edge(a, b, 'part_of', S(r.why))
+      if (r.kind === 'relation' && r.ra === 'project' && r.rb === 'task') return w.edge(b, a, 'part_of', S(r.why))
+      w.edge(a, b, r.kind === 'mention' ? 'mentions' : r.kind === 'link' ? 'references' : 'related_to', S(r.why), { confidence: stated ? 1 : Math.min(0.9, Number(r.strength)), explicit: stated })
     }
   },
   {

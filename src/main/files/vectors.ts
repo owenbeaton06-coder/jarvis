@@ -15,7 +15,8 @@ export class Vectors {
   private timer: NodeJS.Timeout | null = null
   private version = 0
 
-  constructor(private db: () => Database.Database) {}
+  /** `source` = a table (or bracketed query) with id, file_id and embedding. */
+  constructor(private db: () => Database.Database, private source = 'doc_chunks') {}
 
   invalidate(): void {
     this.version++
@@ -34,10 +35,10 @@ export class Vectors {
   private async load(): Promise<void> {
     while (!this.data) {
       const v = this.version
-      const total = (this.db().prepare('SELECT count(*) AS n FROM doc_chunks WHERE embedding IS NOT NULL').get() as { n: number }).n
+      const total = (this.db().prepare(`SELECT count(*) AS n FROM ${this.source} WHERE embedding IS NOT NULL`).get() as { n: number }).n
       const data = new Int8Array(total * EMBED_DIM)
       const chunk = new Int32Array(total), file = new Int32Array(total)
-      const q = this.db().prepare('SELECT id, file_id, embedding FROM doc_chunks WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?')
+      const q = this.db().prepare(`SELECT id, file_id, embedding FROM ${this.source} WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?`)
       let i = 0, last = 0
       for (;;) {
         const rows = q.all(last, PAGE) as { id: number; file_id: number; embedding: Buffer }[]

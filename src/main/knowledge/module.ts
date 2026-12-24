@@ -69,12 +69,16 @@ export function createKnowledgeModule(h: KnowledgeHost) {
     if (r.errors.length) h.log(`knowledge live sync: ${r.errors.slice(0, 3).join(' · ')}`)
     return { ...r, ms: lastSync.ms }
   }
-  const nudge = () => {
+  const wanted = new Set<string>()
+  const nudge = (also: string[] = []) => {
+    also.forEach((t) => wanted.add(t))
     if (nudgeTimer) clearTimeout(nudgeTimer)
     nudgeTimer = setTimeout(() => {
       nudgeTimer = null
       try {
-        syncNow()
+        const extra = [...wanted]
+        wanted.clear()
+        syncNow([...LIVE, ...extra])
       } catch (e) {
         h.log('knowledge live sync failed', e)
       }
@@ -150,7 +154,7 @@ export function createKnowledgeModule(h: KnowledgeHost) {
     'kg.integrity': (fix?: boolean) => mutate(() => curator.integrity(fix === true)),
     'kg.relations': () => (h.db.prepare('SELECT type, count(*) AS n FROM kg_edges WHERE valid_to IS NULL GROUP BY type ORDER BY n DESC').all() as { type: string; n: number }[]),
     'kg.sources': () => (h.db.prepare("SELECT source_type AS source, count(*) AS n FROM kg_nodes WHERE valid_to IS NULL GROUP BY source_type ORDER BY n DESC").all() as { source: string; n: number }[]),
-    'kg.syncNow': () => ({ ...syncNow([...LIVE, 'doc', 'doclink']), lastSync }),
+    'kg.syncNow': () => ({ ...syncNow([...LIVE, 'doc', 'doclink', 'notion', 'notionlink']), lastSync }),
     // Turning the mirror on is the user's decision (an export): only reachable from their own UI click or an always-confirm tool.
     'kg.setNotion': (o: { enabled: boolean; parentPageId?: string | null }) => ({ ...setMirror(store, z.object({ enabled: z.boolean(), parentPageId: z.string().max(400).nullable().optional() }).parse(o)), connected: !!h.notion() }),
     'kg.syncNotion': async () => {

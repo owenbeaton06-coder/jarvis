@@ -4,8 +4,7 @@
 // stand-in, never to a real service; nothing here is used by the app at runtime.
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { PluginManager, syncNotion } from '../../src/main/plugins/manager'
-import { NotionClient } from '../../src/main/integrations/notion'
+import { PluginManager } from '../../src/main/plugins/manager'
 import { CanvaAuth, CanvaClient } from '../../src/main/integrations/canva'
 import { notionId } from '../../src/main/tools/plugins'
 import { routeGroups } from '../../src/main/llm/toolRouter'
@@ -97,43 +96,7 @@ describe('Notion', () => {
     expect(info.state).toBe('connected')
     vi.unstubAllGlobals()
   })
-
-  it('reads pages, maps database properties, and syncs the mirror incrementally', async () => {
-    const pages = [
-      { object: 'page', id: 'p1', url: 'https://notion.so/p1', last_edited_time: '2026-12-01T10:00:00.000Z', parent: { type: 'workspace' }, properties: { Name: { type: 'title', title: [{ plain_text: 'Business plan' }] } } },
-      { object: 'page', id: 'p2', url: 'https://notion.so/p2', last_edited_time: '2026-12-02T10:00:00.000Z', parent: { type: 'page_id', page_id: 'p1' }, properties: { title: { type: 'title', title: [{ plain_text: 'Market research' }] } } }
-    ]
-    let pageFetches = 0
-    const { f, calls } = fakeFetch((url, init) => {
-      if (url.endsWith('/search')) return json(200, { results: pages, next_cursor: null })
-      if (/\/pages\/p\d$/.test(url)) return json(200, pages.find((p) => url.endsWith(p.id)))
-      if (/\/blocks\/p\d\/children/.test(url)) {
-        pageFetches++
-        return json(200, { results: [{ type: 'heading_2', heading_2: { rich_text: [{ plain_text: 'Goals' }] } }, { type: 'to_do', to_do: { rich_text: [{ plain_text: 'Launch' }], checked: true } }, { type: 'paragraph', paragraph: { rich_text: [{ plain_text: 'Sell robots.' }] } }], next_cursor: null })
-      }
-      if (url.endsWith('/databases/db1')) return json(200, { properties: { Name: { type: 'title' }, Status: { type: 'select' }, Due: { type: 'date' } } })
-      if (url.endsWith('/pages') && init.method === 'POST') return json(200, { object: 'page', id: 'p9', url: 'https://notion.so/p9', last_edited_time: '', properties: { Name: { type: 'title', title: [{ plain_text: 'Study' }] } } })
-      return json(404, { message: 'nope' })
-    })
-    const c = new NotionClient('secret_x', f)
-    const t = await c.pageText('p1')
-    expect(t.text).toBe('## Goals\n[x] Launch\nSell robots.')
-    await c.createPage({ databaseId: 'db1' }, 'Study', 'Chapter 3', { Status: 'Doing', Due: '2026-12-10', Ignored: 'x' })
-    const body = JSON.parse(String(calls.find((x) => x.url.endsWith('/pages') && x.init.method === 'POST')!.init.body))
-    expect(body.properties).toEqual({ Name: { title: [{ text: { content: 'Study' } }] }, Status: { select: { name: 'Doing' } }, Due: { date: { start: '2026-12-10' } } })
-    expect(calls[0].init.headers).toMatchObject({ 'Notion-Version': '2022-06-28', Authorization: 'Bearer secret_x' })
-
-    const h = harness()
-    pageFetches = 0
-    expect(await syncNotion(h, c, { pause: 0 })).toMatch(/2 shared item\(s\): 2 updated, 0 unchanged/)
-    expect(pageFetches).toBe(2)
-    expect(await syncNotion(h, c, { pause: 0 })).toMatch(/0 updated, 2 unchanged/)
-    expect(pageFetches).toBe(2) // unchanged pages are not fetched again
-    const hit = h.repos.db.$raw.prepare("SELECT p.title FROM notion_pages_fts f JOIN notion_pages p ON p.rowid = f.rowid WHERE notion_pages_fts MATCH 'robots'").all()
-    expect(hit).toHaveLength(2)
-    pages.pop() // p2 is no longer shared
-    expect(await syncNotion(h, c, { pause: 0 })).toMatch(/1 removed/)
-  })
+  // Reading, syncing and answering: tests/unit/notion.test.ts.
 })
 
 describe('Notion sign-in', () => {

@@ -42,6 +42,7 @@ import { DevCentre } from './devcentre/service'
 import { SysIntel } from './sysintel/service'
 import { AnomalyEngine } from './anomaly/service'
 import { FileIntel } from './files/service'
+import { NotionIntel } from './notion/service'
 import { readAny } from './files/readers'
 import { PlanetLab } from './science/lab'
 import { WorldSim } from './worldsim/service'
@@ -180,6 +181,9 @@ async function openStripe(url: string): Promise<void> {
 const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
 
 const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
+/** With Notion connected, questions about the user’s own work look there too, without having to say “Notion”. */
+const NOTION_TOPICS = /\b(my|i|i'm|i've|me|everything|jarvis)\b.*\b(projects?|tasks?|to-?dos?|goals?|ideas?|notes?|books?|contacts?|prioriti[sz]e|related|connections?)\b|\b(projects?|tasks?|goals?|ideas?|notes?|everything|connections?)\b.*\b(i|my|me|related|about)\b/i
+const NT_METHODS = RPC_METHODS.filter((m) => m.startsWith('nt.'))
 const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
@@ -210,6 +214,7 @@ export class JarvisApp {
   readonly account: AccountService
   updates?: UpdateChecker
   files!: FileIntel
+  notion!: NotionIntel
   readonly library: LibraryService
   readonly archive: ArchiveService
   readonly studio: StudioService
@@ -806,6 +811,7 @@ export class JarvisApp {
         memory: this.memory,
         library: this.library,
         files: this.files,
+        get notion() { return app.notion },
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
@@ -902,7 +908,27 @@ export class JarvisApp {
     const browser = (url: string) => shell.openExternal(url)
     this.google = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-status', status }), GOOGLE_ENDPOINTS, GMAIL_SERVICE, () => this.googleCalendar?.getStatus().connected ?? false)
     this.googleCalendar = new GoogleAuth(this.vault, clientId, browser, (status) => this.emit({ type: 'google-calendar-status', status }), GOOGLE_ENDPOINTS, CALENDAR_SERVICE, () => this.google.getStatus().connected)
+    this.notion = new NotionIntel({
+      db: this.repos.db.$raw,
+      client: () => this.plugins?.notion() ?? null,
+      tokenFrom: () => this.vault.source('notion'),
+      model: () => this.memory.embeddingModel(),
+      changed: () => this.emit({ type: 'data-changed', entity: 'notion' }),
+      synced: (r) => {
+        if (!r.fresh.length && !r.updated.length && !r.removed.length) return
+        this.knowledge?.nudge(['notion', 'notionlink'])
+        if (r.first) return // the first look is not a change
+        const data = { added: r.fresh.length, updated: r.updated.length, removed: r.removed.length, pages: [...new Set([...r.fresh, ...r.updated])].slice(0, 5).map((id) => this.notion.item(id)?.title ?? '').filter(Boolean).join(', ') }
+        void this.autonomy?.trigger('notion.changed', data)
+        void this.workforce?.wf.onEvent('notion.changed', data)
+      },
+      ai: { info: () => { const c = this.providers.canSend(); return { ready: c.ok, label: c.ok ? `your AI (${this.provider().model})` : '' } }, complete: (p) => this.provider().complete(p) },
+      remember: (text) => this.memory.save(text, { category: 'fact', source: 'user', importance: 0.5, approved: true }),
+      log: this.log
+    })
     this.plugins = new PluginManager({
+      notionIntel: () => this.notion,
+      notionBase: process.env.JARVIS_USER_DATA ? process.env.JARVIS_NOTION_URL : undefined,
       repos: this.repos,
       vault: this.vault,
       settings: () => this.settings,
@@ -961,7 +987,7 @@ export class JarvisApp {
       log: this.log,
       memory: this.memory,
       knowledge: (text) => this.knowledge?.kg.promptLines(text, 'brain') ?? Promise.resolve([]),
-      alwaysGroups: () => [...(this.visionSession.active || this.settings.awareness.mode === 'screen' ? (['vision'] as const) : []), ...(this.visual.session ? (['visual'] as const) : [])],
+      alwaysGroups: (text) => [...(this.vault.get('notion') && NOTION_TOPICS.test(text) ? (['notion'] as const) : []), ...(this.visionSession.active || this.settings.awareness.mode === 'screen' ? (['vision'] as const) : []), ...(this.visual.session ? (['visual'] as const) : [])],
       // What JARVIS can see of your context right now: the active app (if allowed) and the open lesson.
       desktop: () => [this.awareness.context(), this.visual.context(), this.toolsStudio?.contextLine() ?? null].filter(Boolean).join('\n') || null,
       // The Brain: record planned/used branches per turn, and tell the model which planned ones are unavailable.
@@ -1573,6 +1599,7 @@ export class JarvisApp {
     setTimeout(() => {
       if (this.locked || this.stopping) return
       this.files.start()
+      this.notion.start()
       if (this.files.settings().schedule > 0) indexLibrary()
     }, 30_000)
     // One scheduler for everything JARVIS does on its own: the morning briefing is a recurring job.
@@ -2501,9 +2528,11 @@ export class JarvisApp {
       this.sysIntel?.stop()
       this.anomalyEngine?.stop()
       this.files.stop()
+      this.notion.stop()
     } else if (!first) {
       this.notifier.start()
       this.files.start()
+      this.notion.start()
       this.monitor.start()
       if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) this.startMonitoring()
     }
@@ -2906,6 +2935,7 @@ export class JarvisApp {
     this.jobs.stop()
     this.stopping = true
     this.files.stop()
+    this.notion.stop()
     this.archive.stop()
     this.account.stop()
     this.notifier.stop()
@@ -3969,6 +3999,7 @@ export class JarvisApp {
         await this.anomaly.addFolder(dir)
         return true
       },
+      ...(Object.fromEntries(NT_METHODS.map((m) => [m, (...a: unknown[]) => (this.notion.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `nt.${string}`>>),
       ...(Object.fromEntries(FI_METHODS.map((m) => [m, (...a: unknown[]) => (this.files.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `fi.${string}`>>, 'fi.addFolder'>),
       'fi.addFolder': async (path) => {
         // The folder always comes from the system picker; a path is accepted only in isolated test profiles.

@@ -1,5 +1,17 @@
 # JARVIS release notes
 
+## 0.11.0 (2026-12-24)
+
+- **Notion Intelligence.** Open it from All features. Connect with one token; JARVIS sees only the pages you share with it in Notion.
+  - **Ask:** “What projects am I currently working on?”, “What are my outstanding tasks?”, “What should I prioritise?”. Facts come with the page they are from. Conclusions are shown apart and say whether JARVIS's rules or your AI drew them.
+  - **Search** by title, words and meaning, with filters and the reason each page matches.
+  - **Reads whole pages:** nested lists, toggles, columns, tables, to-dos, sub-pages and every readable property. What Notion's API does not share is named, not skipped.
+  - **Databases, related pages and changes:** entries with their columns, relations stated in Notion kept apart from links JARVIS worked out, and a list of new, edited, removed and trashed pages.
+  - **Follows Notion:** checks for edits every 10 minutes and reads only what changed. A page leaves the index only after Notion confirms it is gone.
+  - **Everywhere else in JARVIS:** chat and agents can ask Notion, projects, tasks, goals, people and deadlines appear in the Knowledge Graph with links back, and automations can start when something changes in Notion.
+- **Notion is now read-only by default.** Creating pages, adding text, and the Knowledge Graph and report exports to Notion work only after you turn on “Allow changes in Notion”.
+- Notion requests are paced, wait when Notion asks, and retry after hiccups.
+
 ## 0.10.0 (2026-12-24)
 
 - **Universal File Intelligence.** Open it from All features. JARVIS reads only the folders you choose, on this computer.

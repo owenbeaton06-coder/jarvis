@@ -25,6 +25,6 @@ export const ROUTING_EXAMPLES: Partial<Record<ToolGroup, string[]>> = {
   design: ['design a kitchen in 3D', 'plan the layout of my bedroom', 'add a pool to the backyard design'],
   browser: ['click the button on the page I have open in Safari', 'read the page in my current tab', 'scroll down in Safari', 'download the file from my open tab'],
   accessibility: ['press the save button in Pages', 'choose File then Export in Keynote', 'type my name into the field in this app'],
-  notion: ['add this to my Notion workspace', 'search my Notion pages'],
+  notion: ['add this to my Notion workspace', 'search my Notion pages', 'what projects am I currently working on', 'summarise my latest ideas', 'what goals have I set'],
   canva: ['make a presentation in Canva', 'design a poster for the event']
 }

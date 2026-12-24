@@ -53,7 +53,7 @@ export interface WorkforceDeps {
   clock?: () => Date
 }
 
-const RESEARCH_TOOL = /search|_read$|^web_|news|knowledge|library|notion_(search|read|query)|science_|tickr_|opp_(list|get)|_status$|_overview$|_list$|^eng_ask$|finance_/
+const RESEARCH_TOOL = /search|_read$|^web_|news|knowledge|library|notion_(ask|search|read|query|status)|science_|tickr_|opp_(list|get)|_status$|_overview$|_list$|^eng_ask$|finance_/
 const ACTIVE_STATES: AgentState[] = ['thinking', 'researching', 'executing', 'collaborating', 'reviewing']
 const clip = (s: string | null | undefined, n: number) => (!s ? '' : s.length > n ? `${s.slice(0, n)}…` : s)
 const DAY = 86400_000

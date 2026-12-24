@@ -254,7 +254,8 @@ export const WORKFORCE_EVENTS: Record<string, string> = {
   'opportunity.discovered': 'Strategic Intelligence found a high-priority opportunity',
   'security.finding': 'Engineering found a high or critical security issue',
   'repo.changed': 'A watched repository changed',
-  'knowledge.discovery': 'The knowledge graph found new discoveries'
+  'knowledge.discovery': 'The knowledge graph found new discoveries',
+  'notion.changed': 'Pages were added, edited or removed in Notion'
 }
 
 export interface WorkforceSettings {

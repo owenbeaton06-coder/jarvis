@@ -594,6 +594,7 @@ const TRIGGERS: { id: WorkflowTrigger; label: string }[] = [
   { id: 'repo.changed', label: 'When a watched repository changes' },
   { id: 'security.finding', label: 'When a review finds a security issue' },
   { id: 'anomaly.detected', label: 'When Anomaly Detection finds something serious' },
+  { id: 'notion.changed', label: 'When something changes in Notion' },
   { id: 'schedule', label: 'On a schedule' }
 ]
 const ACTIONS: { id: WorkflowAction; label: string }[] = [

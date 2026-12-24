@@ -51,6 +51,8 @@ export class SysIntel {
   private settingsFile: string
   private qDir: string
   private checking = false
+  /** Anomaly Detection listens here, so the process list is read once a minute for both. */
+  onTick: ((procs: ProcInfo[], t: number) => void) | null = null
 
   constructor(private d: SysIntelDeps) {
     this.settingsFile = join(d.dataDir, 'sysintel.json')
@@ -108,12 +110,13 @@ export class SysIntel {
       // Minute history from the monitor's samples (the monitor already reads CPU, GPU, thermal…).
       const ss = this.d.samples(60_000)
       const avg = (k: keyof SystemSample) => {
-        const v = ss.map((s) => s[k]).filter((x): x is number => typeof x === 'number')
+        const v = ss.map((s) => s[k]).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
         return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
       }
       const top = [...procs].sort((a, b) => b.cpu - a.cpu).slice(0, 5).map((p) => ({ n: p.name, c: Math.round(p.cpu), m: Math.round(p.memBytes / 1048576) }))
       const thermal = ss.length ? Math.max(...ss.map((s) => s.thermal ?? 0)) : null
       this.d.db.prepare('INSERT OR REPLACE INTO sys_history (t, cpu, mem, gpu, thermal, pressure, swap, battery, net_rx, net_tx, idle, top) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(Math.floor(t / 60_000) * 60_000, avg('cpu'), avg('mem'), avg('gpu'), thermal, null, null, avg('battery'), avg('rx'), avg('tx'), idle !== null && idle > 120 ? 1 : 0, JSON.stringify(top))
+      this.onTick?.(procs, t)
       if (++this.ticks % 60 === 0) this.d.db.prepare('DELETE FROM sys_history WHERE t < ?').run(t - 30 * 86400_000)
       if (this.ticks % this.settings().checkEveryMin === 0) {
         const c0 = performance.now()
@@ -137,6 +140,10 @@ export class SysIntel {
       out.push({ pid, name: s.name, path: s.path, avgCpu: pts.reduce((a, p) => a + p.cpu, 0) / pts.length, busyMin: pts.filter((p) => p.cpu >= 50).length, since: s.first, memNow: pts[pts.length - 1].mem, memGrowth: pts[pts.length - 1].mem - pts[0].mem, energy: null })
     }
     return out.sort((a, b) => b.avgCpu - a.avgCpu)
+  }
+  /** Per-process memory series kept by the tracker (for leak detection). */
+  leakSeries() {
+    return [...this.series].map(([pid, s]) => [pid, s] as const)
   }
   private observed(pid: number): { avg: number | null; min: number; idleBusy: boolean } {
     const s = this.series.get(pid)
@@ -250,6 +257,21 @@ export class SysIntel {
   }
 
   /** Security investigation: posture, unusual processes, remote access, startup items, listening ports, privacy grants. */
+  /** Which apps macOS lets record the screen, use the camera and so on. */
+  grants(): ReturnType<typeof P.privacyGrants> {
+    return P.privacyGrants((path) => {
+      try {
+        const db = new Database(path, { readonly: true, fileMustExist: true })
+        try {
+          return db.prepare('SELECT client, service, auth_value AS auth FROM access').all() as { client: string; service: string; auth: number }[]
+        } finally {
+          db.close()
+        }
+      } catch {
+        return null
+      }
+    })
+  }
   async security(deep = false) {
     const [procs, conns, launch, posture] = await Promise.all([P.processes(), P.connections().catch(() => [] as Connection[]), P.launchItems(), P.posture(deep)])
     const outside = procs.filter((p) => !SYSTEM_PATH.test(p.path))
@@ -270,18 +292,7 @@ export class SysIntel {
     })
     for (const s of startup.filter((x) => x.issues.length && !x.apple)) this.record('startup', { pid: s.pid, subject: s.label, path: s.plist, verdict: s.issues.length >= 2 ? 'HIGH RISK' : 'INVESTIGATE', confidence: 0.4 + s.issues.length * 0.15, evidence: s.issues.map((x) => ({ signal: 'Startup item', detail: x, weight: 1 })), summary: `${s.label} starts automatically: ${s.issues.join(', ')}.` })
     const remote = outside.filter((p) => remoteAccessTool(p.name)).map((p) => p.name)
-    const grants = P.privacyGrants((path) => {
-      try {
-        const db = new Database(path, { readonly: true, fileMustExist: true })
-        try {
-          return db.prepare('SELECT client, service, auth_value AS auth FROM access').all() as { client: string; service: string; auth: number }[]
-        } finally {
-          db.close()
-        }
-      } catch {
-        return null
-      }
-    })
+    const grants = this.grants()
     this.audit('security investigation', deep ? 'deep' : 'standard', 'you', `${assessments.length} process finding(s)`, true)
     return {
       posture,

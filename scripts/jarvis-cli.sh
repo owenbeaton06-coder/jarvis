@@ -3,6 +3,8 @@
 #   scripts/jarvis-cli.sh ask   "What's on my calendar tomorrow?"
 #   scripts/jarvis-cli.sh learn "text, a file path or a URL"     → JARVIS keeps it (memory / Notes)
 #   scripts/jarvis-cli.sh watch "https://youtu.be/…|optional question|refresh"  → JARVIS watches the video (refresh = again)
+#   scripts/jarvis-cli.sh trade '{"accountId":1,"symbol":"AAPL","exchange":"NASDAQ","side":"buy","date":"2026-01-15","shares":3,"price":100,"currency":"USD"}'
+#                                                                → records a trade you made, as in TickR (undo it there)
 # The request runs inside the already-running app; the result (JSON) is printed when it is ready.
 set -e
 cmd="$1"
@@ -12,7 +14,8 @@ case "$cmd" in
   ask) flag=--ask; out=ask.json ;;
   learn) flag=--learn; out=learn.json ;;
   watch) flag=--watch; out=watch.json ;;
-  *) echo "usage: $0 ask|learn|watch \"…\"" >&2; exit 2 ;;
+  trade) flag=--trade; out=trade.json ;;
+  *) echo "usage: $0 ask|learn|watch|trade \"…\"" >&2; exit 2 ;;
 esac
 [ -n "$arg" ] || { echo "Nothing to send." >&2; exit 2; }
 APP="${JARVIS_APP:-$(cd "$(dirname "$0")/.." && pwd)/dist/mac-arm64/JARVIS.app}"

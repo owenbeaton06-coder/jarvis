@@ -180,6 +180,12 @@ app.on('second-instance', (_e, argv) => {
     void jarvis?.learnToFile(learn).then((f) => console.log(`[jarvis] learn result written to ${f}`))
     return
   }
+  // `--trade=<JSON>`: a trade the user made and shared through Claude Code, recorded like in TickR (trade.json).
+  const trade = argv.find((a) => a.startsWith('--trade='))?.slice('--trade='.length).trim()
+  if (trade) {
+    void jarvis?.tradeToFile(trade).then((f) => console.log(`[jarvis] trade result written to ${f}`))
+    return
+  }
   // `--watch=<URL or path>[|question]`: watch a video in the running app (watch.json).
   const watch = argv.find((a) => a.startsWith('--watch='))?.slice('--watch='.length).trim()
   if (watch) {
@@ -566,7 +572,7 @@ app.whenReady().then(async () => {
     jarvis.notifier.start()
     jarvis.monitor.start()
     // System Intelligence's light tracker (skipped in isolated test profiles unless asked for).
-    if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) jarvis.sysintel.start()
+    if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) jarvis.startMonitoring()
   }
   if (process.argv.includes('--diagnose')) void jarvis.diagnoseToFile().then((f) => console.log(`[jarvis] diagnostics written to ${f}`))
   setInterval(() => {

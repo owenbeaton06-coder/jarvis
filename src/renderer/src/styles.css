@@ -1459,3 +1459,11 @@ button:hover > .nexus-chat-orb {
 @keyframes wsim-flow { to { stroke-dashoffset: -17; } }
 :root[data-perf='lite'] .wsim-flow { animation: none; }
 @media (prefers-reduced-motion: reduce) { .wsim-flow { animation: none; } }
+
+/* Anomaly Detection: quiet signs of life (still in lite mode and with reduced motion). */
+.anom-sweep { transform-origin: 55px 55px; animation: anom-sweep 40s linear infinite; }
+.anom-pulse { animation: anom-pulse 2.6s ease-in-out infinite; }
+@keyframes anom-sweep { to { transform: rotate(360deg); } }
+@keyframes anom-pulse { 50% { opacity: 0.35; } }
+:root[data-perf='lite'] .anom-sweep, :root[data-perf='lite'] .anom-pulse { animation: none; }
+@media (prefers-reduced-motion: reduce) { .anom-sweep, .anom-pulse { animation: none; } }

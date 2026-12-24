@@ -60,7 +60,8 @@ export async function buildServer(d: ServerDeps) {
   const app = Fastify({ logger: d.log ? { level: 'info', redact: ['req.headers.authorization', 'req.headers["x-device-secret"]'] } : false, bodyLimit: 8 * 1024 * 1024, trustProxy: true })
   const bus = d.bus ?? new Bus()
 
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute' })
+  // The site's own files (hundreds of small ones) don't count, or a few quick page loads would lock a visitor out.
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', allowList: (req) => req.method === 'GET' && req.url.startsWith('/assets/') })
   await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } })
 
   // Security headers for every response (API and web app).

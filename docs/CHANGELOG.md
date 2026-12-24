@@ -1,5 +1,21 @@
 # JARVIS release notes
 
+## 0.7.0 (2026-12-23)
+
+- **World Simulator 2.0.** Twelve sections built on the existing simulator; earlier scenarios still open. Results are model projections with ranges, not forecasts.
+  - **Domino effect:** a clickable network and an animated map show how a change spreads from the event to the country, its trade partners and their partners.
+  - **Country development:** ten policy levers compared with a baseline, with debt and other trade-offs.
+  - **Trade and supply chains:** observed trade for about 180 countries, import dependence by product, shipping chokepoints, and a test of what breaks when a supplier cuts back.
+  - **Technology, disasters and resource discovery:** each with adjustable assumptions and published ranges.
+  - **Global power index:** you set the weights; every score is explained.
+  - **Futures to 2100, alternative history and a world timeline** of about 60 documented events linked to simulations. Alternative history is always marked speculative.
+  - **World builder:** draw, save and simulate fictional countries.
+  - **Scenario lab:** projects, notes, duplicates, comparison of up to six scenarios, run history, suggestions, and export as a report, CSV or JSON.
+  - **Ask box and chat:** for example, “compare three energy policies for Germany”.
+- **More accurate model.** Effects now spread through observed trade where it exists. When a temporary oil-price change ends, its drag on growth now ends too; before, it stayed forever. Sensitivity analysis shows which assumptions matter most. Results saved in 0.6.0 may differ if you run them again.
+- **New data sources**, all free and without a key: UN Comtrade (through the World Bank's WITS), IMF World Economic Outlook, Our World in Data and 29 more World Bank indicators.
+- **Charts:** labels at the ends of lines no longer overlap.
+
 ## 0.6.0 (2026-12-23)
 
 - **World Simulator.** A 3D globe and a 2D map of 217 countries, coloured by any of 33 World Bank indicators, with a detail panel per country (latest values with year and source, ten-year history, world rank, memberships, exposure to shipping chokepoints).

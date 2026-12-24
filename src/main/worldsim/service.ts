@@ -7,7 +7,9 @@
 //   the result numbers).
 import type { Worker } from 'node:worker_threads'
 import type Database from 'better-sqlite3'
-import { CHOKEPOINTS, COMMODITIES, INDICATORS, INDICATOR_SOURCE, ORGANIZATIONS, PRESETS, SHOCK_LABEL, latest, type CountryMeta, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/worldsim'
+import { CHOKEPOINTS, COMMODITIES, INDICATORS, INDICATOR_SOURCE, ORGANIZATIONS, PRESETS, SHOCK_LABEL, latest, MODEL_VERSION, type CountryMeta, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/worldsim'
+import { EXTRA_SOURCES, pool, refreshExtra } from './sources'
+import { moduleTitle, validateModule } from '@shared/wsim/modules'
 
 export interface WorldSimDeps {
   db: Database.Database
@@ -21,16 +23,19 @@ export interface WorldSimDeps {
 const WB = 'https://api.worldbank.org/v2'
 const now = () => new Date().toISOString()
 
+export interface ScenarioRow { id: number; name: string; summary: string; notes: string; createdAt: string; kind: string; projectId: number | null; description: string; modelVersion: string }
+
 export class WorldSim {
+  private sentDs: Dataset | null = null
   private ds: Dataset | null = null
   private refreshing: Promise<{ ok: string[]; failed: string[] }> | null = null
   private progress = { done: 0, total: 0, label: '' }
   private w: Worker | null = null
   private next = 1
-  private pending = new Map<number, { ok: (r: SimResult) => void; fail: (e: Error) => void }>()
+  private pending = new Map<number, { ok: (r: never) => void; fail: (e: Error) => void }>()
   private fetch: typeof fetch
 
-  constructor(private d: WorldSimDeps) {
+  constructor(readonly d: WorldSimDeps) {
     this.fetch = d.fetch ?? ((u, i) => fetch(u, i))
   }
 
@@ -39,15 +44,18 @@ export class WorldSim {
     const sources = this.d.db.prepare('SELECT indicator, source, url, fetched_at AS fetchedAt, rows, latest_year AS latestYear, error FROM wsim_sources').all() as { indicator: string; source: string; url: string; fetchedAt: string; rows: number; latestYear: number | null; error: string | null }[]
     const countries = (this.d.db.prepare('SELECT count(*) AS n FROM wsim_countries').get() as { n: number }).n
     const fetched = sources.map((s) => s.fetchedAt).sort()[0] ?? null
-    return { countries, sources, fetchedAt: fetched, refreshing: !!this.refreshing, progress: this.progress, stale: !fetched || Date.now() - Date.parse(fetched) > 30 * 86400_000, commodities: this.commodities() }
+    return { countries, sources, fetchedAt: fetched, refreshing: !!this.refreshing, progress: this.progress, stale: !fetched || EXTRA_SOURCES.some((x) => !sources.some((s) => s.indicator === x)) || Date.now() - Date.parse(fetched) > 30 * 86400_000, commodities: this.commodities() }
   }
-  private async json<T>(url: string, tries = 3): Promise<T> {
+  private async json<T>(url: string): Promise<T> {
+    return JSON.parse(await this.text(url)) as T
+  }
+  private async text(url: string, tries = 3): Promise<string> {
     let last: unknown
     for (let i = 0; i < tries; i++) {
       try {
-        const r = await this.fetch(url, { headers: { 'User-Agent': 'JARVIS World Simulator', Accept: 'application/json' }, signal: AbortSignal.timeout(60_000) })
+        const r = await this.fetch(url, { headers: { 'User-Agent': 'JARVIS World Simulator' }, signal: AbortSignal.timeout(60_000) })
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return (await r.json()) as T
+        return await r.text()
       } catch (e) {
         last = e
         await new Promise((res) => setTimeout(res, 800 * (i + 1)))
@@ -69,7 +77,7 @@ export class WorldSim {
     const ok: string[] = []
     const failed: string[] = []
     const db = this.d.db
-    this.progress = { done: 0, total: INDICATORS.length + 2, label: 'Countries' }
+    this.progress = { done: 0, total: INDICATORS.length + 2 + EXTRA_SOURCES.length, label: 'Countries' }
     try {
       const res = await this.json<[unknown, { id: string; iso2Code: string; name: string; region: { value: string }; incomeLevel: { value: string }; capitalCity: string; latitude: string; longitude: string }[]]>(`${WB}/country?format=json&per_page=400`)
       const rows = (res[1] ?? []).filter((c) => c.region?.value && c.region.value !== 'Aggregates')
@@ -82,7 +90,7 @@ export class WorldSim {
     }
     const known = new Set((db.prepare('SELECT iso3 FROM wsim_countries').all() as { iso3: string }[]).map((r) => r.iso3))
     const year = new Date().getFullYear()
-    for (const ind of INDICATORS) {
+    await pool(INDICATORS.filter((i) => !i.owid), 3, async (ind) => {
       this.progress = { ...this.progress, done: this.progress.done + 1, label: ind.label }
       const url = `${WB}/country/all/indicator/${ind.code}?format=json&date=2000:${year}&per_page=20000`
       try {
@@ -100,7 +108,7 @@ export class WorldSim {
         failed.push(`${ind.label}: ${(e as Error).message}`)
         db.prepare("INSERT INTO wsim_sources (indicator, source, url, fetched_at, rows, latest_year, error) VALUES (?,?,?,?,0,NULL,?) ON CONFLICT(indicator) DO UPDATE SET error=excluded.error").run(ind.key, INDICATOR_SOURCE(ind.code), url, now(), (e as Error).message.slice(0, 300))
       }
-    }
+    })
     this.progress = { ...this.progress, done: this.progress.done + 1, label: 'Commodity prices' }
     for (const c of COMMODITIES) {
       try {
@@ -115,6 +123,9 @@ export class WorldSim {
         failed.push(`${c.label} prices: ${(e as Error).message}`)
       }
     }
+    const extra = await refreshExtra(db, (u) => this.text(u), (label) => (this.progress = { ...this.progress, done: Math.min(this.progress.total - 1, this.progress.done + (label.includes('/') ? 0 : 1)), label }))
+    ok.push(...extra.ok)
+    failed.push(...extra.failed)
     this.progress = { ...this.progress, done: this.progress.total, label: 'Done' }
     return { ok, failed }
   }
@@ -135,13 +146,24 @@ export class WorldSim {
       ;((values[r.iso3] ??= {})[r.indicator] ??= {})[r.year] = r.value
     }
     const commodity = Object.fromEntries(this.commodities().map((c) => [c.id, { price: c.price, at: c.at }]))
-    this.ds = { countries, values, commodity }
+    const trade: NonNullable<Dataset['trade']> = {}
+    for (const r of this.d.db.prepare("SELECT reporter, partner, value FROM wsim_trade WHERE product = 'Total' AND flow = 'X' AND partner <> 'WLD'").iterate() as Iterable<{ reporter: string; partner: string; value: number }>) (trade[r.reporter] ??= {})[r.partner] = r.value * 1000
+    const imf: NonNullable<Dataset['imf']> = {}
+    for (const r of this.d.db.prepare("SELECT series, code, year, value FROM wsim_long WHERE series LIKE 'imf.%'").iterate() as Iterable<{ series: string; code: string; year: number; value: number }>) ((imf[r.code] ??= {})[r.series.slice(4) as 'growth'] ??= {})[r.year] = r.value
+    this.ds = { countries, values, commodity, ...(Object.keys(trade).length ? { trade } : {}), ...(Object.keys(imf).length ? { imf } : {}) }
     return this.ds
   }
 
   /** One indicator for every country (latest value within 12 years) — for the map. */
-  map(key: string): { iso3: string; v: number; year: number }[] {
+  map(key: string, year?: number): { iso3: string; v: number; year: number }[] {
     const ds = this.dataset()
+    if (key.startsWith('long:')) {
+      const s = key.slice(5)
+      const y = year ?? 2020
+      // Within 10 years of a record for income (sparse early on); exact years for population.
+      return (this.d.db.prepare(`SELECT code AS iso3, value AS v, year FROM wsim_long l WHERE series IN (${s === 'pop' ? "'pop','popProj'" : "'gdppc'"}) AND year = (SELECT max(year) FROM wsim_long WHERE series = l.series AND code = l.code AND year <= ? AND year >= ?) AND length(code) = 3`).all(y, y - 10) as { iso3: string; v: number; year: number }[]).sort((a, b) => a.year - b.year)
+    }
+    if (year) return ds.countries.flatMap((c) => { const v = ds.values[c.iso3]?.[key]?.[year]; return v === undefined ? [] : [{ iso3: c.iso3, v, year }] })
     return ds.countries.map((c) => ({ iso3: c.iso3, l: latest(ds.values[c.iso3]?.[key]) })).filter((x) => x.l).map((x) => ({ iso3: x.iso3, v: x.l!.v, year: x.l!.year }))
   }
 
@@ -163,6 +185,17 @@ export class WorldSim {
   }
 
   // ======================================================== scenarios
+  /** Sends work to the background thread; the data set travels only when it changed. */
+  compute<T>(job: { kind: 'simulate'; ds: Dataset; spec: ScenarioSpec } | { kind: 'future'; ds: Dataset; input: unknown; unPop: unknown; temp0: number | null }): Promise<T> {
+    const id = this.next++
+    const w = this.worker()
+    const same = job.ds === this.sentDs
+    this.sentDs = job.ds
+    return new Promise<T>((ok, fail) => {
+      this.pending.set(id, { ok: ok as (r: never) => void, fail })
+      w.postMessage({ ...job, id, seed: 42, ds: same ? null : job.ds })
+    })
+  }
   private worker(): Worker {
     if (this.w) return this.w
     const w = this.d.worker()
@@ -172,10 +205,10 @@ export class WorldSim {
       if (!p) return
       this.pending.delete(m.id)
       if (m.error) p.fail(new Error(m.error))
-      else p.ok(m.result!)
+      else p.ok(m.result as never)
     })
     const down = (why: string) => {
-      if (this.w === w) this.w = null
+      if (this.w === w) ((this.w = null), (this.sentDs = null))
       for (const p of this.pending.values()) p.fail(new Error(`The simulator stopped: ${why}`))
       this.pending.clear()
     }
@@ -184,30 +217,29 @@ export class WorldSim {
     this.w = w
     return w
   }
-  async run(spec: ScenarioSpec, save = true): Promise<{ id: number | null; result: SimResult; summary: string }> {
-    const ds = this.dataset()
+  async run(spec: ScenarioSpec, save = true, o: { ds?: Dataset; worldId?: number; projectId?: number | null } = {}): Promise<{ id: number | null; result: SimResult; summary: string }> {
+    const ds = o.ds ?? this.dataset()
     if (!ds.countries.length) throw new Error('No data yet — refresh the World Bank data first.')
     validate(spec, ds)
-    const id = this.next++
-    const result = await new Promise<SimResult>((ok, fail) => {
-      this.pending.set(id, { ok, fail })
-      this.worker().postMessage({ id, ds, spec, seed: 42 })
-    })
+    const result = await this.compute<SimResult>({ kind: 'simulate', ds, spec })
     const summary = this.summarize(result)
-    let saved: number | null = null
-    if (save) {
-      saved = Number(this.d.db.prepare('INSERT INTO wsim_scenarios (name, spec, result, summary, created_at, updated_at) VALUES (?,?,?,?,?,?)').run(spec.name.slice(0, 120), JSON.stringify(spec), JSON.stringify(result), summary, now(), now()).lastInsertRowid)
-      this.d.emit()
-    }
-    return { id: saved, result, summary }
+    return { id: this.store(o.worldId ? 'world' : 'scenario', spec.name, spec, result, summary, save, o), result, summary }
+  }
+  /** Every run goes into the history; saved ones also become scenarios. */
+  store(kind: string, name: string, spec: unknown, result: unknown, summary: string, save: boolean, o: { worldId?: number; projectId?: number | null } = {}): number | null {
+    let id: number | null = null
+    if (save) id = Number(this.d.db.prepare('INSERT INTO wsim_scenarios (name, spec, result, summary, created_at, updated_at, kind, model_version, world_id, project_id) VALUES (?,?,?,?,?,?,?,?,?,?)').run(name.slice(0, 120), JSON.stringify(spec), JSON.stringify(result), summary, now(), now(), kind, MODEL_VERSION, o.worldId ?? null, o.projectId ?? null).lastInsertRowid)
+    this.d.db.prepare('INSERT INTO wsim_runs (scenario_id, kind, name, spec, seed, model_version, summary, ran_at) VALUES (?,?,?,?,?,?,?,?)').run(id, kind, name.slice(0, 120), JSON.stringify(spec), 42, MODEL_VERSION, summary, now())
+    if (save) this.d.emit()
+    return id
   }
   list() {
-    return this.d.db.prepare('SELECT id, name, summary, notes, created_at AS createdAt FROM wsim_scenarios ORDER BY id DESC LIMIT 200').all() as { id: number; name: string; summary: string; notes: string; createdAt: string }[]
+    return this.d.db.prepare('SELECT id, name, summary, notes, created_at AS createdAt, kind, project_id AS projectId, description, model_version AS modelVersion FROM wsim_scenarios ORDER BY id DESC LIMIT 5000').all() as ScenarioRow[]
   }
-  get(id: number): { id: number; name: string; spec: ScenarioSpec; result: SimResult | null; summary: string; notes: string; createdAt: string } {
+  get(id: number): { id: number; name: string; spec: ScenarioSpec; result: SimResult | null; summary: string; notes: string; createdAt: string; kind: string; description: string; projectId: number | null; modelVersion: string } {
     const r = this.d.db.prepare('SELECT * FROM wsim_scenarios WHERE id = ?').get(id) as Record<string, unknown> | undefined
     if (!r) throw new Error('That scenario no longer exists.')
-    return { id: r.id as number, name: r.name as string, spec: JSON.parse(r.spec as string), result: r.result ? JSON.parse(r.result as string) : null, summary: r.summary as string, notes: r.notes as string, createdAt: r.created_at as string }
+    return { id: r.id as number, name: r.name as string, spec: JSON.parse(r.spec as string), result: r.result ? JSON.parse(r.result as string) : null, summary: r.summary as string, notes: r.notes as string, createdAt: r.created_at as string, kind: r.kind as string, description: r.description as string, projectId: r.project_id as number | null, modelVersion: r.model_version as string }
   }
   remove(id: number): void {
     this.d.db.prepare('DELETE FROM wsim_scenarios WHERE id = ?').run(id)
@@ -222,7 +254,8 @@ export class WorldSim {
 
   /** Side-by-side numbers for several saved scenarios (world, regions and chosen countries at the horizon). */
   compare(ids: number[]) {
-    const items = ids.slice(0, 4).map((i) => this.get(i)).filter((x) => x.result)
+    const items = ids.slice(0, 6).map((i) => this.get(i)).filter((x) => x.result && (x.kind === 'scenario' || x.kind === 'world'))
+    if (items.length < 2) throw new Error('Choose at least two economic scenarios. Futures and histories are compared on their own pages.')
     const countries = [...new Set(items.flatMap((x) => x.result!.countries))]
     return {
       scenarios: items.map((x) => {
@@ -246,8 +279,12 @@ export class WorldSim {
   }
 
   // ======================================================== interpretation
+  nameOf(iso3: string): string {
+    return this.dataset().countries.find((x) => x.iso3 === iso3)?.name ?? iso3
+  }
   summarize(r: SimResult): string {
     const H = r.years.length - 1
+    if (r.spec.baseline) return `Projection to ${r.years[H]} without any change (model projection, ${r.confidence} confidence): ${r.countries.slice(0, 3).map((c) => `${this.nameOf(c)} GDP ${((r.scenario[c].gdp[H].p50 / r.baseline[c].gdp[0]) * 100 - 100).toFixed(0)}% above ${r.years[0]} (range ${((r.scenario[c].gdp[H].p10 / r.baseline[c].gdp[0]) * 100 - 100).toFixed(0)} to ${((r.scenario[c].gdp[H].p90 / r.baseline[c].gdp[0]) * 100 - 100).toFixed(0)}%)`).join('; ')}.`
     const w = (r.world.gdp[H].p50 / r.world.gdpBaseline[H] - 1) * 100
     const top = r.effects.slice(0, 5).map((e) => `${e.name} ${e.gdpPct.p50 >= 0 ? '+' : ''}${e.gdpPct.p50.toFixed(2)}%`)
     return `By ${r.years[H]}: world GDP ${w >= 0 ? '+' : ''}${w.toFixed(2)}% vs baseline (model projection, ${r.confidence} confidence). Largest effects: ${top.join(', ') || 'none'}.`
@@ -288,6 +325,7 @@ export class WorldSim {
   async explain(id: number, question?: string): Promise<{ text: string; ai: boolean }> {
     const s = this.get(id)
     if (!s.result) throw new Error('This scenario has no result.')
+    if (s.kind === 'future' || s.kind === 'history') return { text: `${s.summary}\n\nThis is a hypothetical pathway, not a forecast or evidence about the past.`, ai: false }
     const r = s.result
     const H = r.years.length - 1
     const lines = [
@@ -308,7 +346,7 @@ export class WorldSim {
     const find = (name: string) => ds.countries.find((c) => c.name.toLowerCase() === name.toLowerCase() || c.iso3 === name.toUpperCase() || c.iso2 === name.toUpperCase())?.iso3 ?? ds.countries.find((c) => c.name.toLowerCase().startsWith(name.toLowerCase()))?.iso3
     if (this.d.ai.ready()) {
       try {
-        const raw = await this.d.ai.complete({ system: `Turn a what-if question into JSON {"name": string, "horizon": years 1-30, "focus": [ISO3], "shocks": [...]}. Shock types: {"type":"growth","countries":[ISO3],"delta":pp,"years":n} | {"type":"commodity","commodity":"oil"|"gas"|"metals"|"food"|"gold","change":percent,"years":n} | {"type":"fta","a":[ISO3],"b":[ISO3]} | {"type":"sanctions","a":[ISO3],"b":[ISO3],"severity":0-1} | {"type":"birthRate","countries":[ISO3] or "world","change":percent} | {"type":"chokepoint","route":"suez"|"hormuz"|"malacca"|"panama"|"babelmandeb"|"bosporus","years":n} | {"type":"rate","countries":[ISO3],"delta":pp,"years":n} | {"type":"currency","countries":[ISO3],"change":percent depreciation} | {"type":"fiscal","countries":[ISO3],"delta":% of GDP per year,"years":n} | {"type":"migration","countries":[ISO3],"delta":extra people per year} | {"type":"stability","countries":[ISO3],"delta":WGI units}. "Doubled growth" means delta = current growth. JSON only.`, prompt: text, maxTokens: 400 })
+        const raw = await this.d.ai.complete({ system: `Turn a what-if question into JSON {"name": string, "horizon": years 1-30, "focus": [ISO3], "shocks": [...]}. Shock types: {"type":"growth","countries":[ISO3],"delta":pp,"years":n} | {"type":"commodity","commodity":"oil"|"gas"|"metals"|"food"|"gold","change":percent,"years":n} | {"type":"fta","a":[ISO3],"b":[ISO3]} | {"type":"sanctions","a":[ISO3],"b":[ISO3],"severity":0-1} | {"type":"birthRate","countries":[ISO3] or "world","change":percent} | {"type":"chokepoint","route":"suez"|"hormuz"|"malacca"|"panama"|"babelmandeb"|"bosporus","years":n} | {"type":"rate","countries":[ISO3],"delta":pp,"years":n} | {"type":"currency","countries":[ISO3],"change":percent depreciation} | {"type":"fiscal","countries":[ISO3],"delta":% of GDP per year,"years":n} | {"type":"migration","countries":[ISO3],"delta":extra people per year} | {"type":"stability","countries":[ISO3],"delta":WGI units} | {"type":"module","module":"policy","input":{"country":ISO3,"years":n,"levers":{"tax"|"spending"|"education"|"healthcare"|"infrastructure"|"rnd"|"industrial"|"energy":pp of GDP a year,"immigration":per 1000 people,"trade":pp of GDP}}}. "Doubled growth" means delta = current growth. JSON only.`, prompt: text, maxTokens: 400 })
         const j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as ScenarioSpec
         const spec: ScenarioSpec = { name: String(j.name ?? text).slice(0, 120), horizon: Number(j.horizon) || 10, runs: 200, focus: (j.focus ?? []).filter((c) => ds.values[c]), shocks: j.shocks ?? [] }
         validate(spec, ds)
@@ -370,6 +408,8 @@ export function describeShock(s: Shock): string {
       return `${s.countries.join(', ')} government spending ${s.delta >= 0 ? '+' : ''}${s.delta}% of GDP for ${s.years} years`
     case 'migration':
       return `${s.countries.join(', ')} net migration ${s.delta >= 0 ? '+' : ''}${s.delta.toLocaleString()} people a year`
+    case 'module':
+      return moduleTitle(s)
     case 'stability':
       return `${s.countries.join(', ')} political stability ${s.delta >= 0 ? '+' : ''}${s.delta} (WGI units)`
   }
@@ -377,7 +417,7 @@ export function describeShock(s: Shock): string {
 
 export function validate(spec: ScenarioSpec, ds: Dataset): void {
   if (!spec.name?.trim()) throw new Error('Give the scenario a name.')
-  if (!Array.isArray(spec.shocks) || !spec.shocks.length) throw new Error('Add at least one change to simulate.')
+  if (!Array.isArray(spec.shocks) || (!spec.shocks.length && !spec.baseline)) throw new Error('Add at least one change to simulate.')
   if (spec.shocks.length > 12) throw new Error('At most 12 changes per scenario.')
   const has = (c: string) => !!ds.values[c]
   const chk = (cs: string[], what: string) => {
@@ -388,6 +428,10 @@ export function validate(spec: ScenarioSpec, ds: Dataset): void {
   for (const s of spec.shocks) {
     const lim = (v: number, lo: number, hi: number, what: string) => {
       if (!Number.isFinite(v) || v < lo || v > hi) throw new Error(`${what} must be between ${lo} and ${hi}.`)
+    }
+    if (s.type === 'module') {
+      validateModule(s, has)
+      continue
     }
     if (!(s.type in SHOCK_LABEL)) throw new Error(`Unknown change type “${(s as Shock).type}”.`)
     if ('countries' in s && s.countries !== 'world') chk(s.countries as string[], SHOCK_LABEL[s.type])

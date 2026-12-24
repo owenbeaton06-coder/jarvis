@@ -6,14 +6,22 @@
 // countries from a gravity model. Everything the model assumes is listed with the result. Projections are
 // hypothetical model outputs, never facts.
 
+import { compileModule, moduleTitle, type ChannelItem, type ModuleShock } from './wsim/modules'
+
+/** Saved with every result, so an old scenario says which model produced it. */
+export const MODEL_VERSION = '2.0'
+
 export interface IndicatorDef {
   key: string
   code: string
   label: string
   unit: string
-  group: 'economy' | 'trade' | 'demography' | 'geography' | 'governance'
+  group: 'economy' | 'trade' | 'demography' | 'geography' | 'governance' | 'technology' | 'development' | 'environment' | 'resources'
   /** Ratio/rates are not summed across regions. */
   kind: 'level' | 'rate'
+  /** Our World in Data grapher file (slug, value column) instead of a World Bank code. */
+  owid?: [string, string]
+  origin?: string
 }
 const WDI = 'World Bank — World Development Indicators'
 export const INDICATORS: IndicatorDef[] = [
@@ -49,9 +57,42 @@ export const INDICATORS: IndicatorDef[] = [
   { key: 'electricity', code: 'EG.ELC.ACCS.ZS', label: 'Access to electricity', unit: '% of population', group: 'geography', kind: 'rate' },
   { key: 'internet', code: 'IT.NET.USER.ZS', label: 'Internet users', unit: '% of population', group: 'geography', kind: 'rate' },
   { key: 'stability', code: 'GOV_WGI_PV.EST', label: 'Political stability', unit: 'WGI estimate (−2.5 to +2.5)', group: 'governance', kind: 'rate' },
-  { key: 'govEffect', code: 'GOV_WGI_GE.EST', label: 'Government effectiveness', unit: 'WGI estimate (−2.5 to +2.5)', group: 'governance', kind: 'rate' }
+  { key: 'govEffect', code: 'GOV_WGI_GE.EST', label: 'Government effectiveness', unit: 'WGI estimate (−2.5 to +2.5)', group: 'governance', kind: 'rate' },
+  { key: 'tax', code: 'GC.TAX.TOTL.GD.ZS', label: 'Tax revenue (central government)', unit: '% of GDP', group: 'economy', kind: 'rate' },
+  { key: 'govSpend', code: 'GC.XPN.TOTL.GD.ZS', label: 'Government expense', unit: '% of GDP', group: 'economy', kind: 'rate' },
+  { key: 'investment', code: 'NE.GDI.TOTL.ZS', label: 'Gross capital formation', unit: '% of GDP', group: 'economy', kind: 'rate' },
+  { key: 'gdpPpp', code: 'NY.GDP.MKTP.PP.CD', label: 'GDP at purchasing-power parity', unit: 'intl $', group: 'economy', kind: 'level' },
+  { key: 'military', code: 'MS.MIL.XPND.GD.ZS', label: 'Military expenditure', unit: '% of GDP', group: 'economy', kind: 'rate' },
+  { key: 'manufShare', code: 'NV.IND.MANF.ZS', label: 'Manufacturing', unit: '% of GDP', group: 'technology', kind: 'rate' },
+  { key: 'manufValue', code: 'NV.IND.MANF.CD', label: 'Manufacturing value added', unit: 'US$', group: 'technology', kind: 'level' },
+  { key: 'rnd', code: 'GB.XPD.RSDV.GD.ZS', label: 'R&D spending', unit: '% of GDP', group: 'technology', kind: 'rate' },
+  { key: 'patents', code: 'IP.PAT.RESD', label: 'Patent applications by residents', unit: 'applications', group: 'technology', kind: 'level' },
+  { key: 'hightech', code: 'TX.VAL.TECH.MF.ZS', label: 'High-tech exports', unit: '% of manufactured exports', group: 'technology', kind: 'rate' },
+  { key: 'education', code: 'SE.XPD.TOTL.GD.ZS', label: 'Public education spending', unit: '% of GDP', group: 'development', kind: 'rate' },
+  { key: 'health', code: 'SH.XPD.CHEX.GD.ZS', label: 'Health spending', unit: '% of GDP', group: 'development', kind: 'rate' },
+  { key: 'lifeExp', code: 'SP.DYN.LE00.IN', label: 'Life expectancy', unit: 'years', group: 'development', kind: 'rate' },
+  { key: 'secondary', code: 'SE.SEC.ENRR', label: 'Secondary school enrolment', unit: '% gross', group: 'development', kind: 'rate' },
+  { key: 'humanCapital', code: 'HD.HCI.OVRL', label: 'Human Capital Index', unit: '0 to 1', group: 'development', kind: 'rate' },
+  { key: 'logistics', code: 'LP.LPI.OVRL.XQ', label: 'Logistics performance', unit: '1 to 5', group: 'development', kind: 'rate' },
+  { key: 'agriShare', code: 'NV.AGR.TOTL.ZS', label: 'Agriculture, forestry and fishing', unit: '% of GDP', group: 'environment', kind: 'rate' },
+  { key: 'agriJobs', code: 'SL.AGR.EMPL.ZS', label: 'Employment in agriculture', unit: '% of employment', group: 'environment', kind: 'rate' },
+  { key: 'arable', code: 'AG.LND.ARBL.ZS', label: 'Arable land', unit: '% of land', group: 'environment', kind: 'rate' },
+  { key: 'waterStress', code: 'ER.H2O.FWST.ZS', label: 'Water stress (withdrawal ÷ available)', unit: '%', group: 'environment', kind: 'rate' },
+  { key: 'lowland', code: 'EN.POP.EL5M.ZS', label: 'People living below 5 m elevation', unit: '% of population', group: 'environment', kind: 'rate' },
+  { key: 'co2pc', code: 'EN.GHG.CO2.PC.CE.AR5', label: 'CO₂ emissions per person', unit: 't CO₂', group: 'environment', kind: 'rate' },
+  { key: 'renewables', code: 'EG.FEC.RNEW.ZS', label: 'Renewable energy', unit: '% of final energy', group: 'environment', kind: 'rate' },
+  { key: 'landArea', code: 'AG.LND.TOTL.K2', label: 'Land area', unit: 'km²', group: 'geography', kind: 'level' },
+  { key: 'energyImports', code: 'EG.IMP.CONS.ZS', label: 'Net energy imports', unit: '% of energy use', group: 'resources', kind: 'rate' },
+  { key: 'oilRents', code: 'NY.GDP.PETR.RT.ZS', label: 'Oil rents', unit: '% of GDP', group: 'resources', kind: 'rate' },
+  { key: 'gasRents', code: 'NY.GDP.NGAS.RT.ZS', label: 'Natural gas rents', unit: '% of GDP', group: 'resources', kind: 'rate' },
+  { key: 'mineralRents', code: 'NY.GDP.MINR.RT.ZS', label: 'Mineral rents', unit: '% of GDP', group: 'resources', kind: 'rate' },
+  { key: 'coalRents', code: 'NY.GDP.COAL.RT.ZS', label: 'Coal rents', unit: '% of GDP', group: 'resources', kind: 'rate' },
+  { key: 'oilReserves', code: 'OWID/oil-proved-reserves', label: 'Proved oil reserves', unit: 'm³', group: 'resources', kind: 'level', owid: ['oil-proved-reserves', 'oil_reserves_m3'], origin: 'Energy Institute Statistical Review of World Energy, via Our World in Data' },
+  { key: 'gasReserves', code: 'OWID/natural-gas-proved-reserves', label: 'Proved natural-gas reserves', unit: 'm³', group: 'resources', kind: 'level', owid: ['natural-gas-proved-reserves', 'gas_reserves_m3'], origin: 'Energy Institute Statistical Review of World Energy, via Our World in Data' },
+  { key: 'coalReserves', code: 'OWID/coal-proved-reserves', label: 'Proved coal reserves', unit: 't', group: 'resources', kind: 'level', owid: ['coal-proved-reserves', 'coal_reserves_tonnes'], origin: 'Energy Institute Statistical Review of World Energy, via Our World in Data' },
+  { key: 'lithium', code: 'OWID/lithium-production', label: 'Lithium mine production', unit: 't', group: 'resources', kind: 'level', owid: ['lithium-production', 'lithium_production_kt'], origin: 'Energy Institute / USGS, via Our World in Data' }
 ]
-export const INDICATOR_SOURCE = (code: string) => (code.startsWith('GOV_WGI') ? 'World Bank — Worldwide Governance Indicators' : WDI)
+export const INDICATOR_SOURCE = (code: string) => INDICATORS.find((i) => i.code === code)?.origin ?? (code.startsWith('GOV_WGI') ? 'World Bank — Worldwide Governance Indicators' : WDI)
 export const IND = Object.fromEntries(INDICATORS.map((i) => [i.key, i])) as Record<string, IndicatorDef>
 
 export const COMMODITIES = [
@@ -114,8 +155,9 @@ export type Shock =
   | { type: 'fiscal'; countries: string[]; delta: number; years: number }
   | { type: 'migration'; countries: string[]; delta: number }
   | { type: 'stability'; countries: string[]; delta: number }
+  | ModuleShock
 export type ShockType = Shock['type']
-export const SHOCK_LABEL: Record<ShockType, string> = { growth: 'GDP growth change', commodity: 'Commodity price change', fta: 'Free-trade agreement', sanctions: 'Sanctions', birthRate: 'Birth-rate change', chokepoint: 'Shipping route closed', rate: 'Interest-rate change', currency: 'Currency move', fiscal: 'Government spending change', migration: 'Migration change', stability: 'Political stability change' }
+export const SHOCK_LABEL: Record<ShockType, string> = { growth: 'GDP growth change', commodity: 'Commodity price change', fta: 'Free-trade agreement', sanctions: 'Sanctions', birthRate: 'Birth-rate change', chokepoint: 'Shipping route closed', rate: 'Interest-rate change', currency: 'Currency move', fiscal: 'Government spending change', migration: 'Migration change', stability: 'Political stability change', module: 'Simulation module' }
 
 export interface ScenarioSpec {
   name: string
@@ -124,6 +166,8 @@ export interface ScenarioSpec {
   shocks: Shock[]
   /** Countries to report in detail (all are simulated). */
   focus: string[]
+  /** Project the current path with its own uncertainty instead of testing a change. */
+  baseline?: boolean
 }
 
 export const PRESETS: { id: string; title: string; spec: ScenarioSpec }[] = [
@@ -141,6 +185,12 @@ export interface Dataset {
   /** values[iso3][indicatorKey][year] */
   values: Record<string, Record<string, Series>>
   commodity: Record<string, { price: number | null; at: string | null }>
+  /** Observed export values by partner (US$), latest reported year (WITS / UN Comtrade). */
+  trade?: Record<string, Record<string, number>>
+  /** IMF World Economic Outlook series, including its near-term projections. */
+  imf?: Record<string, { growth?: Series; inflation?: Series; debt?: Series }>
+  /** A user-made world: every value is invented by the user. */
+  fictional?: boolean
 }
 export function latest(s: Series | undefined, maxAge = 12, now = new Date().getFullYear()): { v: number; year: number } | null {
   if (!s) return null
@@ -199,10 +249,11 @@ export const PARAMS: Record<string, Param> = {
   fxExports: { id: 'fxExports', label: 'Export volume response to a 1% depreciation', range: [0.2, 0.4, 0.7], basis: 'Trade elasticity estimates (IMF WEO 2015).' },
   multiplier: { id: 'multiplier', label: 'Fiscal multiplier (year one)', range: [0.4, 0.8, 1.2], basis: 'IMF and OECD fiscal multiplier surveys.' },
   stabilityGrowth: { id: 'stabilityGrowth', label: 'Growth effect of +1 WGI political-stability unit (pp)', range: [0.2, 0.6, 1.2], basis: 'Cross-country governance–growth regressions; wide uncertainty.' },
+  finSpill: { id: 'finSpill', label: 'Growth effect abroad of +1 pp in US-sized policy rates (pp over 2 years)', range: [0.1, 0.35, 0.8], basis: 'Capital-flow and exchange-rate channel; Federal Reserve spillover estimates (e.g. Iacoviello & Navarro 2019), larger for emerging economies.' },
   labourShare: { id: 'labourShare', label: 'Labour share in growth accounting', range: [0.55, 0.6, 0.65], basis: 'Standard Cobb–Douglas calibration.' }
 }
-export const SHOCK_PARAMS: Record<ShockType, string[]> = { growth: ['okun', 'phillips', 'partnerElasticity'], commodity: ['oilTot', 'oilCpi', 'oilDemand', 'partnerElasticity'], fta: ['ftaTrade', 'tradeGdp', 'partnerElasticity'], sanctions: ['sanctionTrade', 'tradeGdp', 'partnerElasticity'], birthRate: ['labourShare'], chokepoint: ['chokeGdp', 'chokeCpi', 'oilCpi', 'oilDemand'], rate: ['rateGdp', 'rateCpi', 'okun'], currency: ['fxPass', 'fxExports'], fiscal: ['multiplier', 'okun', 'phillips'], migration: ['labourShare'], stability: ['stabilityGrowth'] }
-export const SHOCK_CONFIDENCE: Record<ShockType, 'medium' | 'low'> = { growth: 'medium', commodity: 'medium', fta: 'low', sanctions: 'low', birthRate: 'medium', chokepoint: 'low', rate: 'medium', currency: 'medium', fiscal: 'medium', migration: 'medium', stability: 'low' }
+export const SHOCK_PARAMS: Record<ShockType, string[]> = { growth: ['okun', 'phillips', 'partnerElasticity'], commodity: ['oilTot', 'oilCpi', 'oilDemand', 'partnerElasticity'], fta: ['ftaTrade', 'tradeGdp', 'partnerElasticity'], sanctions: ['sanctionTrade', 'tradeGdp', 'partnerElasticity'], birthRate: ['labourShare'], chokepoint: ['chokeGdp', 'chokeCpi', 'oilCpi', 'oilDemand'], rate: ['rateGdp', 'rateCpi', 'okun', 'finSpill'], currency: ['fxPass', 'fxExports'], fiscal: ['multiplier', 'okun', 'phillips'], migration: ['labourShare'], stability: ['stabilityGrowth'], module: ['okun', 'phillips', 'partnerElasticity'] }
+export const SHOCK_CONFIDENCE: Record<ShockType, 'medium' | 'low'> = { growth: 'medium', commodity: 'medium', fta: 'low', sanctions: 'low', birthRate: 'medium', chokepoint: 'low', rate: 'medium', currency: 'medium', fiscal: 'medium', migration: 'medium', stability: 'low', module: 'low' }
 
 /** Deterministic PRNG (mulberry32), so a scenario re-runs identically. */
 export function rng(seed: number): () => number {
@@ -221,12 +272,27 @@ const tri = (r: () => number, [lo, mode, hi]: [number, number, number]) => {
   return u < c ? lo + Math.sqrt(u * (hi - lo) * (mode - lo)) : hi - Math.sqrt((1 - u) * (hi - lo) * (hi - mode))
 }
 
+/** Adds one module effect to a country's yearly shock arrays. v = the sampled parameter; it.scale = exposure. */
+function applyItem(it: ChannelItem, v: number, H: number, ch: Record<'growth' | 'inflation' | 'debt' | 'unemployment' | 'exports', number[]>, migrate: (v: number) => void): void {
+  const x = v * it.scale
+  if (it.channel === 'migration') return migrate(x)
+  const a = ch[it.channel]
+  const lag = Math.max(1, it.lag ?? 1)
+  if (it.profile === 'level') for (let k = 0; k < lag; k++) it.start + k < H && (a[it.start + k] += x / lag) // a step, spread over lag years
+  else if (it.profile === 'hit') {
+    // A loss in the first year, part of which is won back over the next years.
+    if (it.start < H) a[it.start] += x
+    const back = it.recover ?? 0.6
+    for (let k = 1; k <= lag; k++) if (it.start + k < H) a[it.start + k] -= (x * back) / lag
+  } else for (let t = it.start; t < Math.min(H, it.start + it.years); t++) a[t] += x * Math.min(1, (t - it.start + 1) / lag) // sustained, ramping up
+}
+
 // ---------------------------------------------------------------- the engine
 export const METRICS = ['gdp', 'gdpGrowth', 'inflation', 'unemployment', 'debt', 'population', 'labour', 'age65', 'exports'] as const
 export type Metric = (typeof METRICS)[number]
 export const METRIC_LABEL: Record<Metric, string> = { gdp: 'Real GDP (US$, constant at base year)', gdpGrowth: 'GDP growth (%)', inflation: 'Inflation (%)', unemployment: 'Unemployment (%)', debt: 'Government debt (% of GDP)', population: 'Population', labour: 'Labour force', age65: 'Population 65+ (%)', exports: 'Exports (% of GDP)' }
 
-interface CountryBase {
+export interface CountryBase {
   meta: CountryMeta
   baseYear: number
   gdp: number
@@ -250,11 +316,17 @@ interface CountryBase {
   labourRatio: number
   exportsPct: number
   importsPct: number
+  imfGrowth: Series | null
   fuelNet: number
   metalNet: number
   foodNet: number
   /** Which inputs were real data vs fallback assumptions. */
   fallbacks: string[]
+}
+
+const imfAt = (ds: Dataset, iso3: string, k: 'debt', now: number) => {
+  const s = ds.imf?.[iso3]?.[k]
+  return s?.[now - 1] ?? s?.[now] ?? null
 }
 
 export function countryBase(ds: Dataset, iso3: string, now = new Date().getFullYear()): CountryBase | null {
@@ -300,7 +372,8 @@ export function countryBase(ds: Dataset, iso3: string, now = new Date().getFullY
     piLR,
     u0: unem[0] ?? (fb.push('unemployment'), 6),
     uLR: median(unem) ?? 6,
-    debt: got('debt', 60, 'government debt'),
+    debt: imfAt(ds, iso3, 'debt', now) ?? got('debt', 60, 'government debt'),
+    imfGrowth: ds.imf?.[iso3]?.growth ?? null,
     r: clamp(latest(v.lendingRate)?.v ?? piLR + 2, 0, 40) / 100,
     pop: pop.v,
     young: pop.v * age0014,
@@ -340,17 +413,28 @@ export interface SimResult {
   confidence: 'low' | 'medium' | 'high'
   effects: { iso3: string; name: string; gdpPct: Band; growthPp: Band }[]
   ms: number
+  modelVersion?: string
+  seed?: number
+  /** One-at-a-time sensitivity of the outcome GDP (% vs baseline at the end) to each uncertain parameter. */
+  sensitivity?: { of: string; items: { id: string; label: string; low: number; high: number }[] }
+  /** How the effect spread, at central parameters: cumulative growth effect (pp) by stage, and who passed it on. */
+  spread?: { direct: Record<string, number>; first: Record<string, number>; second: Record<string, number>; links: { from: string; to: string; pp: number }[]; observedTrade: boolean }
+  /** What a module worked out before simulating (exposures, revenue, people affected). */
+  modules?: { title: string; notes: { label: string; value: string; kind: 'data' | 'assumption' | 'calculation' }[] }[]
 }
 
 /** Bilateral trade shares from a gravity model: partner GDP over distance, normalised per exporter. */
-export function gravityShares(bases: CountryBase[]): Map<string, Map<string, number>> {
+export function gravityShares(bases: CountryBase[], observed?: Dataset['trade']): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>()
   for (const a of bases) {
     let sum = 0
     const row = new Map<string, number>()
+    // Observed exports by partner when the country reports them; otherwise the gravity estimate.
+    const seen = observed?.[a.meta.iso3]
+    const useSeen = !!seen && bases.filter((b) => b !== a && (seen[b.meta.iso3] ?? 0) > 0).length >= Math.min(5, bases.length - 1)
     for (const b of bases) {
       if (a === b) continue
-      const w = b.gdp / hav(a.meta, b.meta)
+      const w = useSeen ? (seen![b.meta.iso3] ?? 0) : b.gdp / hav(a.meta, b.meta)
       row.set(b.meta.iso3, w)
       sum += w
     }
@@ -368,14 +452,26 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
   const idx = new Map(bases.map((b, i) => [b.meta.iso3, i]))
   const N = bases.length
   const baseYear = Math.max(...bases.map((b) => b.baseYear))
-  const shares = gravityShares(bases)
+  const shares = gravityShares(bases, ds.trade)
+  const usGdp = ds.fictional ? Math.max(...bases.map((b) => b.gdp)) : (bases[idx.get('USA') ?? -1]?.gdp ?? Math.max(...bases.map((b) => b.gdp)))
   const shareArr = bases.map((a) => bases.map((b) => shares.get(a.meta.iso3)!.get(b.meta.iso3) ?? 0))
   const all = (cs: string[] | 'world') => (cs === 'world' ? bases.map((_, i) => i) : cs.map((c) => idx.get(c)).filter((i): i is number => i !== undefined))
 
+  // Modules (policy, technology, disaster, resource, supply) become documented per-country effects.
+  const compiled = spec.shocks.map((s) => (s.type === 'module' ? compileModule(ds, bases, s) : null))
+  const allParams: Record<string, Param> = { ...PARAMS }
+  for (const c of compiled) for (const p of c?.params ?? []) allParams[p.id] = p
+  for (const s of spec.shocks)
+    if (s.type === 'chokepoint') {
+      const cp = CHOKEPOINTS.find((c) => c.id === s.route)!
+      allParams[`oil:${cp.id}`] = { id: `oil:${cp.id}`, label: `Oil-price jump while ${cp.name} is closed (%)`, range: cp.oilShock, basis: cp.note }
+    }
+  if (spec.baseline) allParams.baseGrowth = { id: 'baseGrowth', label: 'Error in the baseline growth path (pp a year)', range: [-1.2, 0, 1.2], basis: 'Assumption: long-range growth projections are often wrong by about this much.' }
+  const central = () => Object.fromEntries(Object.values(allParams).map((p) => [p.id, p.range[1]]))
+  const draw = (r: () => number) => Object.fromEntries(Object.values(allParams).map((p) => [p.id, tri(r, p.range)]))
+
   /** One path. shocked=false gives the baseline (parameters irrelevant then). */
-  const path = (shocked: boolean, r: () => number) => {
-    const P: Record<string, number> = {}
-    for (const k of Object.keys(PARAMS)) P[k] = shocked ? tri(r, PARAMS[k].range) : PARAMS[k].range[1]
+  const path = (shocked: boolean, P: Record<string, number>, stages?: { d0: number[]; d1: number[]; d2: number[]; links: { i: number; j: number; pp: number }[] }) => {
     const out: Record<Metric, number[]>[] = bases.map(() => ({ gdp: [], gdpGrowth: [], inflation: [], unemployment: [], debt: [], population: [], labour: [], age65: [], exports: [] }))
     const st = bases.map((b) => ({ gdp: b.gdp, debt: b.debt, pop: b.pop, young: b.young, old: b.old, birth: b.birth, death: b.death, exportsPct: b.exportsPct, fx: 0 }))
     // Per-year direct shocks (growth pp, inflation pp, extra migrants, birth multiplier).
@@ -383,15 +479,22 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
     const dPi = Array.from({ length: N }, () => new Array(H).fill(0))
     const dMig = new Array(N).fill(0)
     const birthMul = new Array(N).fill(1)
+    const dU = Array.from({ length: N }, () => new Array(H).fill(0))
     const dExp = Array.from({ length: N }, () => new Array(H).fill(0))
     const dDebt = Array.from({ length: N }, () => new Array(H).fill(0))
     if (shocked)
-      for (const s of spec.shocks) {
-        if (s.type === 'growth') for (const i of all(s.countries)) for (let t = 0; t < Math.min(H, s.years); t++) dG[i][t] += s.delta
+      for (let si = 0; si < spec.shocks.length; si++) {
+        const s = spec.shocks[si]
+        if (s.type === 'module') {
+          for (const it of compiled[si]!.items) {
+            const i = idx.get(it.iso3)
+            if (i !== undefined) applyItem(it, P[it.param] ?? 0, H, { growth: dG[i], inflation: dPi[i], debt: dDebt[i], unemployment: dU[i], exports: dExp[i] }, (v) => (dMig[i] += v))
+          }
+        } else if (s.type === 'growth') for (const i of all(s.countries)) for (let t = 0; t < Math.min(H, s.years); t++) dG[i][t] += s.delta
         else if (s.type === 'commodity' || s.type === 'chokepoint') {
           const comm = s.type === 'commodity' ? COMMODITIES.find((c) => c.id === s.commodity)! : COMMODITIES[0]
           const route = s.type === 'chokepoint' ? CHOKEPOINTS.find((c) => c.id === s.route) : null
-          const change = s.type === 'commodity' ? s.change : tri(r, route!.oilShock)
+          const change = s.type === 'commodity' ? s.change : P[`oil:${route!.id}`]
           const years = s.years
           for (let i = 0; i < N; i++) {
             const b = bases[i]
@@ -401,7 +504,8 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
               // Terms-of-trade income: exporters gain, importers lose (level shift in the first year of the change).
               if (t === 0 || (t === years && years < H)) dG[i][t] += (t === 0 ? 1 : -1) * (net / 100) * change * P.oilTot * comm.weight
               if (comm.id === 'oil' || comm.id === 'gas') {
-                if (t === 0) dG[i][t] -= change * P.oilDemand * comm.weight * (net < 0 ? 1 : 0.3)
+                // The drag lifts again when the price returns to normal, as the income effect above does.
+                if (t === 0 || (t === years && years < H)) dG[i][t] -= (t === 0 ? 1 : -1) * change * P.oilDemand * comm.weight * (net < 0 ? 1 : 0.3)
                 dPi[i][t] += on * (t === 0 ? 1 : t === 1 ? 0.3 : 0) * change * P.oilCpi * comm.weight
               } else if (comm.id === 'food') dPi[i][t] += on * (t === 0 ? 1 : 0) * change * 0.015 * Math.max(0, -net / 5 + 0.3)
             }
@@ -443,6 +547,9 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
               const on = t < s.years ? 1 : 0.3
               dG[i][t] -= s.delta * P.rateGdp * (t === 0 ? 0.5 : t === 1 ? 1 : t < s.years + 1 ? 0.4 : 0) * on
               dPi[i][t] -= s.delta * P.rateCpi * (t === 0 ? 0.2 : t <= 2 ? 1 : t < s.years + 2 ? 0.4 : 0) * on
+              // Capital flows: a large economy's rates move financial conditions abroad, in proportion to its size.
+              const weight = Math.min(1, bases[i].gdp / usGdp)
+              if (weight > 0.03 && t < 6) for (let j = 0; j < N; j++) if (j !== i) dG[j][t] -= s.delta * P.finSpill * (t < 2 ? 0.5 : -0.15) * weight * (bases[j].meta.income === 'High income' ? 0.7 : 1.1)
             }
         else if (s.type === 'currency')
           for (const i of all(s.countries)) {
@@ -463,16 +570,30 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
         else if (s.type === 'stability') for (const i of all(s.countries)) for (let t = 0; t < H; t++) dG[i][t] += s.delta * P.stabilityGrowth * (t === 0 ? 0.5 : 1)
       }
     // Trade spillovers (two rounds): a partner’s growth change moves your exports and so your growth.
+    const total = () => dG.map((g) => g.reduce((a, b) => a + b, 0))
+    if (stages) stages.d0 = total()
     if (shocked && spec.shocks.length) {
       for (let round = 0; round < 2; round++) {
+        // Demand spills over when it changes; once a change has lasted a few years, supply adjusts and most of it fades.
+        const news = dG.map((g) => g.map((v, t) => (t === 0 ? v : v - (0.7 * (g[t - 1] + (g[t - 2] ?? 0) + (g[t - 3] ?? 0))) / 3)))
         const add = Array.from({ length: N }, () => new Array(H).fill(0))
         for (let t = 0; t < H; t++)
           for (let j = 0; j < N; j++) {
             let s = 0
-            for (let i = 0; i < N; i++) if (dG[i][t] !== 0 && i !== j) s += shareArr[j][i] * dG[i][t]
+            for (let i = 0; i < N; i++) if (news[i][t] !== 0 && i !== j) s += shareArr[j][i] * news[i][t]
             add[j][t] = (Math.min(bases[j].exportsPct, 80) / 100) * P.partnerElasticity * s * (round === 0 ? 1 : 0.5) * 0.5
           }
+        if (stages) {
+          const src = news.map((g) => g.reduce((a, b) => a + b, 0))
+          for (let j = 0; j < N; j++)
+            for (let i = 0; i < N; i++) {
+              if (i === j || !src[i]) continue
+              const pp = (Math.min(bases[j].exportsPct, 80) / 100) * P.partnerElasticity * shareArr[j][i] * src[i] * (round === 0 ? 1 : 0.5) * 0.5
+              if (Math.abs(pp) > 1e-4) stages.links.push({ i, j, pp })
+            }
+        }
         for (let j = 0; j < N; j++) for (let t = 0; t < H; t++) dG[j][t] += add[j][t]
+        if (stages) stages[round === 0 ? 'd1' : 'd2'] = total()
       }
     }
     for (let i = 0; i < N; i++) {
@@ -492,11 +613,11 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
         const working = Math.max(0.2 * s.pop, s.pop - s.young - s.old)
         const labour = working * b.labourRatio
         // Output: trend converging to the long run, plus shocks, plus the labour-force effect (growth accounting).
-        const trend = b.gLR + (b.g0 - b.gLR) * 0.85 ** t
-        const g = trend + dG[i][t]
+        const trend = b.imfGrowth?.[baseYear + t + 1] ?? b.gLR + (b.g0 - b.gLR) * 0.85 ** t
+        const g = trend + dG[i][t] + (shocked && P.baseGrowth ? P.baseGrowth : 0)
         s.gdp *= 1 + (Number.isFinite(g) ? clamp(g, -30, 30) : 0) / 100
         const pi = b.piLR + (b.pi0 - b.piLR) * 0.6 ** t + dPi[i][t] + (shocked ? P.phillips * (dG[i][t] > 0 ? dG[i][t] : dG[i][t] * 0.5) : 0)
-        const u = clamp(b.uLR + (b.u0 - b.uLR) * 0.7 ** t - (shocked ? P.okun * dG[i][t] : 0), 0.5, 60)
+        const u = clamp(b.uLR + (b.u0 - b.uLR) * 0.7 ** t - (shocked ? P.okun * dG[i][t] : 0) + dU[i][t], 0.5, 60)
         // Debt: d' = d(1+r)/(1+g+π) + primary deficit (baseline: primary balance zero).
         s.debt = clamp((s.debt * (1 + b.r)) / ((1 + g / 100) * (1 + pi / 100)) + dDebt[i][t], 0, 400)
         s.exportsPct = clamp(b.exportsPct + dExp[i][t], 0, 400)
@@ -516,14 +637,12 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
   }
 
   // Labour-force feedback into growth is applied after demography (birth-rate and migration scenarios).
-  const base = path(false, rng(seed))
+  const base = path(false, central())
   const r = rng(seed)
-  const sims: Record<Metric, number[]>[][] = []
-  for (let k = 0; k < runs; k++) sims.push(path(true, r))
-  const demographic = spec.shocks.some((s) => s.type === 'birthRate' || s.type === 'migration')
-  if (demographic) {
-    // Growth accounting: g_scenario += labour share × (labour-force growth difference), compounding into GDP.
-    for (const run of sims)
+  const demographic = spec.shocks.some((s) => s.type === 'birthRate' || s.type === 'migration') || compiled.some((c) => c?.items.some((i) => i.channel === 'migration'))
+  // Growth accounting: g_scenario += labour share × (labour-force growth difference), compounding into GDP.
+  const withLabour = (run: Record<Metric, number[]>[]) => {
+    if (demographic)
       for (let i = 0; i < N; i++) {
         let level = 1
         for (let t = 0; t < H; t++) {
@@ -537,7 +656,10 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
           run[i].gdp[t] *= level
         }
       }
+    return run
   }
+  const sims: Record<Metric, number[]>[][] = []
+  for (let k = 0; k < runs; k++) sims.push(withLabour(path(true, draw(r))))
   const pct = (xs: number[]): Band => {
     const s = [...xs].sort((a, b) => a - b)
     const q = (p: number) => s[Math.min(s.length - 1, Math.max(0, Math.round(p * (s.length - 1))))]
@@ -550,7 +672,8 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
     if ('countries' in s) add(s.countries)
     if ('a' in s) (add(s.a), add(s.b))
   }
-  const report = [...new Set([...focus, ...changed])].filter((c) => idx.has(c))
+  for (const c of compiled) c?.focus.forEach((x) => changed.add(x))
+  const report = [...new Set([...focus, ...changed])].filter((c) => idx.has(c)).slice(0, 30)
   const baseline: SimResult['baseline'] = {}
   const scenario: SimResult['scenario'] = {}
   for (const c of report) {
@@ -571,19 +694,45 @@ export function simulate(ds: Dataset, spec: ScenarioSpec, seed = 42): SimResult 
   const effects = bases
     .map((b, i) => ({ iso3: b.meta.iso3, name: b.meta.name, gdpPct: pct(sims.map((s) => (s[i].gdp[H - 1] / base[i].gdp[H - 1] - 1) * 100)), growthPp: pct(sims.map((s) => s[i].gdpGrowth.reduce((a, x) => a + x, 0) / H - base[i].gdpGrowth.reduce((a, x) => a + x, 0) / H)) }))
     // Micro-economies (< 1 million people) are simulated but not ranked: their statistics swing too much.
-    .filter((e) => Math.abs(e.gdpPct.p50) > 0.005 && (bases[idx.get(e.iso3)!]?.pop ?? 0) >= 1e6)
+    .filter((e) => Math.abs(e.gdpPct.p50) > 0.005 && ((bases[idx.get(e.iso3)!]?.pop ?? 0) >= 1e6 || !!ds.fictional || changed.has(e.iso3)))
     .sort((a, b) => Math.abs(b.gdpPct.p50) - Math.abs(a.gdpPct.p50))
     .slice(0, 40)
-  const used = new Set(spec.shocks.flatMap((s) => SHOCK_PARAMS[s.type]))
+  const used = new Set([...(spec.baseline ? ['baseGrowth'] : []), ...spec.shocks.flatMap((s) => [...SHOCK_PARAMS[s.type], ...(s.type === 'chokepoint' ? [`oil:${s.route}`] : [])]), ...compiled.flatMap((c) => (c?.params ?? []).map((p) => p.id))])
+  // Stages of the spread, at central parameters.
+  const stages = { d0: [] as number[], d1: [] as number[], d2: [] as number[], links: [] as { i: number; j: number; pp: number }[] }
+  let sensitivity: SimResult['sensitivity']
+  let spread: SimResult['spread']
+  if (spec.shocks.length) {
+    path(true, central(), stages)
+    const top = (xs: number[]) => Object.fromEntries(xs.map((v, i) => [bases[i].meta.iso3, v] as const).filter(([c, v]) => Math.abs(v) > 0.002 && (bases[idx.get(c)!].pop >= 1e6 || ds.fictional || changed.has(c))).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40))
+    const keep = new Set([...Object.keys(top(stages.d0)), ...Object.keys(top(stages.d2))])
+    const merged = new Map<string, number>()
+    for (const l of stages.links) merged.set(`${bases[l.i].meta.iso3}>${bases[l.j].meta.iso3}`, (merged.get(`${bases[l.i].meta.iso3}>${bases[l.j].meta.iso3}`) ?? 0) + l.pp)
+    spread = {
+      direct: top(stages.d0),
+      first: top(stages.d1.map((v, i) => v - stages.d0[i])),
+      second: top(stages.d2.map((v, i) => v - stages.d1[i])),
+      links: [...merged].map(([k, pp]) => ({ from: k.slice(0, 3), to: k.slice(4), pp })).filter((l) => keep.has(l.from) && keep.has(l.to)).sort((a, b) => Math.abs(b.pp) - Math.abs(a.pp)).slice(0, 80),
+      observedTrade: !!ds.trade && Object.keys(ds.trade).length > 0
+    }
+    const target = report.find((c) => Math.abs(stages.d2[idx.get(c)!]) > 0.001) ?? null
+    const outcome = (run: Record<Metric, number[]>[]) => (target ? (run[idx.get(target)!].gdp[H - 1] / base[idx.get(target)!].gdp[H - 1] - 1) * 100 : (run.reduce((a, c) => a + c.gdp[H - 1], 0) / base.reduce((a, c) => a + c.gdp[H - 1], 0) - 1) * 100)
+    const items = [...used].map((k) => {
+      const at = (v: number) => outcome(withLabour(path(true, { ...central(), [k]: v })))
+      return { id: k, label: allParams[k].label, low: at(allParams[k].range[0]), high: at(allParams[k].range[2]) }
+    })
+    sensitivity = { of: target ? bases[idx.get(target)!].meta.name : 'World', items: items.filter((i) => Math.abs(i.high - i.low) > Math.max(5e-3, 0.02 * Math.max(...items.map((x) => Math.abs(x.high - x.low))))).sort((a, b) => Math.abs(b.high - b.low) - Math.abs(a.high - a.low)).slice(0, 10) }
+  }
   const fallbacks = report.flatMap((c) => (bases[idx.get(c)!].fallbacks.length ? [`${bases[idx.get(c)!].meta.name}: no recent data for ${bases[idx.get(c)!].fallbacks.join(', ')} — a neutral assumption was used`] : []))
   const assumptions: SimResult['assumptions'] = [
-    { kind: 'data', label: 'Starting point', detail: `Latest World Bank values for ${bases.length} economies (base year ${baseYear}); GDP is held in constant US$ of each country’s latest year.` },
-    { kind: 'assumption', label: 'Baseline', detail: 'Growth converges from its recent median to a blend of its own 6-year trend and 2.5%; inflation and unemployment revert to their 10-year medians; birth and death rates continue their 10-year trends (damped); the 65+ population grows at its last-decade rate; primary budget balance is zero; commodity prices stay at today’s level.' },
-    { kind: 'assumption', label: 'Trade links', detail: 'Bilateral trade shares estimated with a gravity model (partner GDP ÷ distance between capitals), not observed bilateral trade.' },
-    ...[...used].map((k) => ({ kind: 'parameter' as const, label: PARAMS[k].label, detail: `Sampled ${PARAMS[k].range[0]}–${PARAMS[k].range[2]} (most likely ${PARAMS[k].range[1]}). ${PARAMS[k].basis}` })),
+    ds.fictional ? { kind: 'assumption', label: 'Starting point', detail: `A fictional world: every starting value for its ${bases.length} countries was invented by you.` } : { kind: 'data', label: 'Starting point', detail: `Latest World Bank values for ${bases.length} economies (base year ${baseYear}); GDP is held in constant US$ of each country’s latest year.` },
+    { kind: 'assumption', label: 'Baseline', detail: (ds.imf && !ds.fictional ? 'Growth follows the IMF World Economic Outlook projections while they last, then the model’s own trend. ' : '') + 'Growth converges from its recent median to a blend of its own 6-year trend and 2.5%; inflation and unemployment revert to their 10-year medians; birth and death rates continue their 10-year trends (damped); the 65+ population grows at its last-decade rate; primary budget balance is zero; commodity prices stay at today’s level.' },
+    ds.trade && !ds.fictional ? { kind: 'data', label: 'Trade links', detail: `Observed goods exports by partner for ${Object.keys(ds.trade).length} economies (WITS / UN Comtrade); the rest use a gravity estimate (partner GDP ÷ distance).` } : { kind: 'assumption', label: 'Trade links', detail: 'Bilateral trade shares estimated with a gravity model (partner GDP ÷ distance between capitals), not observed bilateral trade.' },
+    ...[...used].map((k) => ({ kind: 'parameter' as const, label: allParams[k].label, detail: `Sampled ${+allParams[k].range[0].toPrecision(3)} to ${+allParams[k].range[2].toPrecision(3)} (most likely ${+allParams[k].range[1].toPrecision(3)}). ${allParams[k].basis}` })),
+    ...(spec.shocks.length ? [{ kind: 'assumption' as const, label: 'Spillovers', detail: 'A change in one economy moves its trade partners through demand, in two rounds. When a change persists, about 70% of that demand effect fades within three years as supply adjusts.' }] : []),
     { kind: 'assumption', label: 'Uncertainty', detail: `${runs} Monte Carlo runs over these parameter ranges; bands show the 10th–90th percentile. Model structure uncertainty is not included, so real uncertainty is wider.` },
     ...fallbacks.map((f) => ({ kind: 'assumption' as const, label: 'Missing data', detail: f }))
   ]
   const conf = spec.shocks.some((s) => SHOCK_CONFIDENCE[s.type] === 'low') || H > 15 ? 'low' : spec.shocks.length ? 'medium' : 'high'
-  return { spec: { ...spec, horizon: H, runs }, baseYear, years: Array.from({ length: H }, (_, t) => baseYear + t + 1), countries: report, baseline, scenario, regions, world, assumptions, confidence: conf, effects, ms: Date.now() - t0 }
+  return { spec: { ...spec, horizon: H, runs }, baseYear, years: Array.from({ length: H }, (_, t) => baseYear + t + 1), countries: report, baseline, scenario, regions, world, assumptions, confidence: conf, effects, modelVersion: MODEL_VERSION, seed, sensitivity, spread, modules: compiled.flatMap((c, i) => (c ? [{ title: moduleTitle(spec.shocks[i] as ModuleShock, (x) => ds.countries.find((k) => k.iso3 === x)?.name ?? x), notes: c.notes }] : [])), ms: Date.now() - t0 }
 }

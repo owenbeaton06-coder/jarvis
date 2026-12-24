@@ -1453,3 +1453,9 @@ button:hover > .nexus-chat-orb {
 :root[data-perf='lite'] *:not(.animate-spin):not(.animate-pulse)::after {
   animation-iteration-count: 1 !important;
 }
+
+/* World Simulator: goods moving along a trade link. Lite mode and reduced motion stop it. */
+.wsim-flow { animation: wsim-flow 1.6s linear infinite; }
+@keyframes wsim-flow { to { stroke-dashoffset: -17; } }
+:root[data-perf='lite'] .wsim-flow { animation: none; }
+@media (prefers-reduced-motion: reduce) { .wsim-flow { animation: none; } }

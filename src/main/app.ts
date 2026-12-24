@@ -24,6 +24,7 @@ import type { AppModule } from './modules/types'
 import type { Runner } from './jobs/engine'
 import { SemanticRouter } from './llm/semanticRouter'
 import createAnalyzerWorker from './engineering/analyzer.worker?nodeWorker'
+import { WorldLab } from './worldsim/lab'
 import createWorldSimWorker from './worldsim/sim.worker?nodeWorker'
 import createSonicWorker from './sonic/sonic.worker?nodeWorker'
 import createMessagesWorker from './comms/messages.worker?nodeWorker'
@@ -177,6 +178,15 @@ const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum
 
 const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
+
+const HISTORY_INPUT = z.object({
+  name: z.string().min(1).max(120),
+  question: z.string().max(300).optional(),
+  countries: z.array(z.string().length(3)).min(1).max(8),
+  start: z.number().int().min(1).max(2020),
+  end: z.number().int().min(2).max(2025),
+  change: z.discriminatedUnion('kind', [z.object({ kind: z.literal('earlier'), years: z.number().min(-100).max(100) }), z.object({ kind: z.literal('growth'), pp: z.number().min(-10).max(10), years: z.number().min(1).max(200) }), z.object({ kind: z.literal('level'), pct: z.number().min(-80).max(300), phase: z.number().min(1).max(100) })])
+})
 
 export class JarvisApp {
   readonly repos: Repos
@@ -365,10 +375,17 @@ export class JarvisApp {
       db: this.repos.db.$raw,
       worker: () => createWorldSimWorker({}),
       ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
-      emit: () => this.emit({ type: 'data-changed', entity: 'worldsim' }),
+      emit: () => {
+        this.worldLabSvc?.reset()
+        this.emit({ type: 'data-changed', entity: 'worldsim' })
+      },
       log: this.log
     })
     return this.worldSim
+  }
+  private worldLabSvc: WorldLab | null = null
+  get worldLab(): WorldLab {
+    return (this.worldLabSvc ??= new WorldLab(this.world))
   }
 
   constructor(readonly paths: Paths) {
@@ -766,6 +783,9 @@ export class JarvisApp {
         },
         get worldSim() {
           return app.world
+        },
+        get worldLab() {
+          return app.worldLab
         },
         get engineering() {
           return app.engineering
@@ -3780,7 +3800,7 @@ export class JarvisApp {
         return this.world.status()
       },
       'wsim.refresh': () => this.world.refresh(),
-      'wsim.map': (key: string) => this.world.map(z.string().max(40).parse(key)),
+      'wsim.map': (key: string, year?: number) => this.world.map(z.string().max(40).parse(key), z.number().int().min(1).max(2100).optional().parse(year)),
       'wsim.country': (iso3: string) => this.world.country(z.string().length(3).parse(iso3)),
       'wsim.countries': () => this.world.dataset().countries,
       'wsim.presets': () => this.world.presets(),
@@ -3790,9 +3810,45 @@ export class JarvisApp {
       'wsim.get': (id: number) => this.world.get(z.number().int().positive().parse(id)),
       'wsim.delete': (id: number) => this.world.remove(z.number().int().positive().parse(id)),
       'wsim.notes': (id: number, notes: string) => this.world.setNotes(z.number().int().positive().parse(id), z.string().max(4000).parse(notes)),
-      'wsim.compare': (ids: number[]) => this.world.compare(z.array(z.number().int().positive()).max(4).parse(ids)),
+      'wsim.compare': (ids: number[]) => this.world.compare(z.array(z.number().int().positive()).max(6).parse(ids)),
       'wsim.implications': (id: number) => { const r = this.world.get(z.number().int().positive().parse(id)).result; return r ? this.world.implications(r) : [] },
       'wsim.explain': (id: number, q?: string) => this.world.explain(z.number().int().positive().parse(id), q ? z.string().max(1000).parse(q) : undefined),
+      // World Simulator 2: the lab.
+      'wlab.defaults': () => this.worldLab.defaults(),
+      'wlab.trade': (iso3) => this.worldLab.trade(z.string().length(3).parse(iso3)),
+      'wlab.flows': (product, iso3) => this.worldLab.flows(z.string().max(40).parse(product), z.string().length(3).optional().parse(iso3 ?? undefined)),
+      'wlab.supply': (supplier, product, loss, years) => this.worldLab.supply(z.string().length(3).parse(supplier), z.string().max(40).parse(product), z.number().min(0.05).max(1).parse(loss), z.number().int().min(1).max(10).parse(years)),
+      'wlab.power': (weights) => this.worldLab.power(z.record(z.string().max(30), z.number().min(0).max(10)).parse(weights)),
+      'wlab.futures': (inputs) => this.worldLab.futures(inputs),
+      'wlab.history': (input) => this.worldLab.history(HISTORY_INPUT.parse(input)),
+      'wlab.historyYear': (year) => this.worldLab.historyYear(z.number().int().min(1).max(2030).parse(year)),
+      'wlab.timeline': () => this.worldLab.timeline(),
+      'wlab.worlds': () => this.worldLab.worlds(),
+      'wlab.world': (id) => this.worldLab.world(z.number().int().positive().parse(id)),
+      'wlab.saveWorld': (world, id) => this.worldLab.saveWorld(world, id),
+      'wlab.deleteWorld': (id) => this.worldLab.deleteWorld(z.number().int().positive().parse(id)),
+      'wlab.runWorld': (id, spec) => this.worldLab.runWorld(z.number().int().positive().parse(id), spec),
+      'wlab.projects': () => this.worldLab.projects(),
+      'wlab.saveProject': (name, description, id) => this.worldLab.saveProject(z.string().max(120).parse(name), z.string().max(2000).optional().parse(description ?? undefined), id ?? undefined),
+      'wlab.deleteProject': (id) => this.worldLab.deleteProject(z.number().int().positive().parse(id)),
+      'wlab.update': (id, p) => this.worldLab.update(z.number().int().positive().parse(id), z.object({ name: z.string().max(120).optional(), description: z.string().max(2000).optional(), notes: z.string().max(4000).optional(), projectId: z.number().int().positive().nullable().optional() }).parse(p)),
+      'wlab.duplicate': (id) => this.worldLab.duplicate(z.number().int().positive().parse(id)),
+      'wlab.runs': () => this.worldLab.runs(),
+      'wlab.analyse': (id) => this.worldLab.analyse(z.number().int().positive().parse(id)),
+      'wlab.suggest': () => this.worldLab.suggest(),
+      'wlab.command': (text) => this.worldLab.command(z.string().min(3).max(1000).parse(text)),
+      'wlab.report': (id) => this.worldLab.report(z.number().int().positive().parse(id)),
+      'wlab.export': async (id, format) => {
+        const f = z.enum(['md', 'csv', 'json']).parse(format)
+        const body = this.worldLab.export(z.number().int().positive().parse(id), f)
+        const w = this.window
+        const name = this.world.get(id).name.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80) || 'scenario'
+        const opts: Electron.SaveDialogOptions = { title: 'Export', defaultPath: join(homedir(), 'Documents', `${name}.${f}`), filters: [{ name: f.toUpperCase(), extensions: [f] }] }
+        const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
+        if (r.canceled || !r.filePath) return null
+        writeFileSync(r.filePath, body)
+        return r.filePath
+      },
       // ---- Exoplanet Research Laboratory
       'lab.overview': () => (this.enrichLab(), { ...this.lab.overview(), refreshing: this.labRefreshing }),
       'lab.feed': (q?: import('./science/lab').FeedQuery) => this.lab.feed(z.object({ q: z.string().max(200).optional(), kinds: z.array(z.enum(['confirmed', 'toi', 'koi', 'jarvis'])).optional(), stages: z.array(z.enum(['new', 'investigating', 'promising', 'follow_up', 'false_positive', 'confirmed'])).optional(), distMax: z.number().optional(), radiusMin: z.number().optional(), radiusMax: z.number().optional(), periodMin: z.number().optional(), periodMax: z.number().optional(), sort: z.enum(['significance', 'habitability', 'distance', 'recent', 'radius', 'period']).optional(), collection: z.boolean().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(q ?? {})),

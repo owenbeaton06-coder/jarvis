@@ -67,6 +67,13 @@ describe('scenario transmission', () => {
     expect(b.p50).toBeLessThanOrEqual(b.p90)
     expect(r.scenario.IMP.inflation[0].p50).toBeLessThan(r.baseline.IMP.inflation[0])
   })
+  it('a temporary oil price jump lifts exporters while it lasts and fades for everyone afterwards', () => {
+    const r = simulate(ds, spec({ horizon: 5, shocks: [{ type: 'commodity', commodity: 'oil', change: 100, years: 3 }] }))
+    const gap = (c: string, t: number) => r.scenario[c].gdp[t].p50 / r.baseline[c].gdp[t] - 1
+    expect(gap('OIL', 1)).toBeGreaterThan(0)
+    expect(gap('IMP', 1)).toBeLessThan(0)
+    for (const c of ['OIL', 'IMP']) expect(Math.abs(gap(c, 4))).toBeLessThan(Math.abs(gap(c, 1)) * 0.4)
+  })
   it('a closed shipping route hurts the exposed region, then partly recovers after reopening', () => {
     const r = simulate(ds, spec({ horizon: 4, shocks: [{ type: 'chokepoint', route: 'suez', years: 1 }] }))
     const g = r.scenario.IMP.gdpGrowth.map((x) => x.p50)

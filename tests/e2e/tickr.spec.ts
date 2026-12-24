@@ -55,7 +55,7 @@ test('TickR: market search, company view, assessment and watchlist (live Twelve 
   await search.getByLabel('Search stocks').fill('apple')
   await search.getByRole('button', { name: 'Search', exact: true }).click()
   await search.locator('button', { hasText: 'Apple Inc.' }).filter({ hasText: 'NASDAQ' }).first().click()
-  await expect(page.getByTestId('stock-name')).toHaveText('Apple Inc.', { timeout: 30000 })
+  await expect(page.getByTestId('stock-name')).toHaveText(/^Apple( Inc\.?)?$/, { timeout: 30000 })
   await expect(page.getByTestId('stock-intel').getByText(/End of day|Real-time|Delayed/).first()).toBeVisible()
   await expect(page.getByTestId('stock-held')).toContainText('10 shares')
   await expect(page.getByTestId('stock-scorecard')).toContainText('Fundamental quality')

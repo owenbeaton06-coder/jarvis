@@ -34,6 +34,15 @@ export function LineChart({ series, height = 220, formatX, formatY, title, zeroB
   const ticks = useMemo(() => [0, 0.25, 0.5, 0.75, 1].map((k) => yMin + k * (yMax - yMin)), [yMin, yMax])
   const xValues = [...new Set(xs)].sort((a, b) => a - b)
   if (!all.length) return null
+  // End labels: keep at least one line of space between them so close lines stay readable.
+  const labelY = new Map<string, number>()
+  if (series.length > 1) {
+    const ends = series.filter((s) => s.points.length).map((s) => ({ id: s.id, y: sy(s.points[s.points.length - 1].y) + 4 })).sort((a, b) => a.y - b.y)
+    for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 12)
+    const over = (ends[ends.length - 1]?.y ?? 0) - (H - pad.b + 4)
+    if (over > 0) for (let i = ends.length - 1, max = H - pad.b + 4; i >= 0; i--, max -= 12) ends[i].y = Math.min(ends[i].y, max)
+    for (const e of ends) labelY.set(e.id, e.y)
+  }
   const near = (clientX: number) => {
     const r = box.current!.getBoundingClientRect()
     const x = x0 + (((clientX - r.left) / r.width) * W - pad.l) / ((W - pad.l - pad.r) / Math.max(1, x1 - x0))
@@ -104,7 +113,7 @@ export function LineChart({ series, height = 220, formatX, formatY, title, zeroB
               <g key={s.id}>
                 <path d={s.points.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join('')} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 {series.length > 1 && (
-                  <text x={sx(s.points[s.points.length - 1].x) + 6} y={sy(s.points[s.points.length - 1].y) + 4} fontSize="11" fill="#d5f5ff">
+                  <text x={sx(s.points[s.points.length - 1].x) + 6} y={labelY.get(s.id)} fontSize="11" fill="#d5f5ff">
                     {s.label}
                   </text>
                 )}

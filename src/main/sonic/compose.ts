@@ -562,7 +562,6 @@ export function compose(a: Analysis | null, p: CompositionParams, title = 'Untit
   const s = seedFromAnalysis(a, params, brief.mood)
   const bpb = beatsPerBar(s.meter)
   const plan = structure(params.duration, s.bpm, s.meter, params.complexity)
-  const r = rng(params.seed!)
   const explain = [...s.why]
   let bar = 0
   const sections: Section[] = plan.map((pl, i) => {
@@ -576,7 +575,6 @@ export function compose(a: Analysis | null, p: CompositionParams, title = 'Untit
   explain.push(`Form: ${sections.map((x) => `${x.name} (${x.bars} bars)`).join(', ')} — about ${Math.round((bar * bpb * 60) / s.bpm)} s at ${s.bpm} BPM in ${s.meter[0]}/${s.meter[1]}.`)
   explain.push(`Progressions: ${[...new Set(sections.map((x) => x.progression.join('–')))].join('; ')} (${g.name.toLowerCase()} vocabulary).`)
   const doc: CompositionDoc = { title, params, seedInfo: { from, note: s.note, f0: s.f0, motif: s.motif, rhythm: s.rhythm }, bpm: s.bpm, meter: s.meter, key: s.key, sections, tracks: [], master: { targetLufs: -14, ceilingDb: -1, glue: 0.5 }, explain }
-  const c: Ctx = { doc, bpb, r }
   const insts = (params.instrumentation?.length ? params.instrumentation : g.instruments).filter((x, i, arr) => arr.indexOf(x) === i)
   const melodic = insts.filter((x) => !['bass', 'subbass', 'drums', 'pad', 'choir', 'texture'].includes(x))
   const lead = melodic.find((x) => ['flute', 'lead', 'violin', 'piano', 'brass', 'guitar', 'epiano', 'bell', 'pluck', 'organ', 'strings'].includes(x)) ?? 'piano'

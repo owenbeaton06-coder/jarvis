@@ -1,9 +1,8 @@
 // Branches: JARVIS's intelligence systems. Home-screen grid (live state from real health checks) and
 // the detail workspace (overview, capabilities, activity, connections, settings, logs, performance).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AudioLines, AudioWaveform, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, Clapperboard, FolderTree, Target, Telescope, Wrench, Code2, Compass, Dna, Trophy, Users } from 'lucide-react'
+import { AudioLines, AudioWaveform, Box, BrainCircuit, Cpu, Database, GraduationCap, LineChart, Link2, Zap, Images, FolderTree, Target, Telescope, Wrench, Code2, Compass, Dna, Trophy, Users } from 'lucide-react'
 import type { BranchDetail, BranchEvent, BranchId, BranchState, BranchSummary } from '@shared/branches'
-import { BRANCH_IDS } from '@shared/branches'
 import { SYSTEMS } from '@shared/systems'
 import type { PermissionMode } from '@shared/types'
 import { Panel } from '../components/Panel'

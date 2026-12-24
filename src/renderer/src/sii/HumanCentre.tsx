@@ -35,7 +35,7 @@ export function HumanTab() {
   const recent = useLive(() => call('hd.assessments'), [], ['evolution'])
   const insights = useLive(() => call('hd.insights', 'open'), [], ['evolution', 'performance'])
   const [sel, setSel] = useState<number | null>(null)
-  const [act, busy] = useAct()
+  const [act] = useAct()
   const [newSkill, setNewSkill] = useState({ name: '', domainId: 0, target: 3 })
   const [domName, setDomName] = useState('')
   const active = (doms.data ?? []).filter((d) => d.active)

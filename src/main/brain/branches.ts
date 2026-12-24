@@ -64,7 +64,6 @@ interface Health {
 
 const WEEK = 7 * 86400_000
 const APPLE_TTL = 5 * 60_000
-const LABEL = { connected: 'connected', available: 'available', 'not-configured': 'not configured', error: 'error', off: 'off' } as const
 
 export class BranchService {
   private apple: { at: number; v: IntegrationStatus } | null = null

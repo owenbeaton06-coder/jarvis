@@ -1,6 +1,6 @@
 // The JARVIS core on the website: the same reactor as the Mac app. Tap it to talk; JARVIS answers
 // aloud. Quick actions run real requests through your workspace.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookOpen, Globe, ListTodo, Mic, Newspaper, Square, Volume2, VolumeX } from 'lucide-react'
 import { HoloCore } from '../hud/HoloCore'
@@ -19,10 +19,6 @@ export function WebCore({ voiceMode = false }: { voiceMode?: boolean }) {
   const blocked = useStore((s) => s.blocked)
   const settings = useStore((s) => s.settings)
   const [speakAll, setSpeakAll] = useState(speakRepliesEnabled())
-  const [flash, setFlash] = useState(0)
-  useEffect(() => {
-    if (assistant === 'listening') setFlash(Date.now())
-  }, [assistant])
 
   const sub =
     assistant === 'error'

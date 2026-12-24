@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { App } from './App'
 import { LoginGate } from './LoginGate'
+import { watchFaults } from './components/Boundary'
 import { OrbRoot } from './companion/OrbRoot'
 import { CommandRoot } from './companion/CommandRoot'
 import { HoloCore } from './hud/HoloCore'
@@ -220,6 +221,7 @@ function WebPreview({ tab }: { tab: string }) {
   )
 }
 
+watchFaults()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {surface.startsWith('core-preview') ? (

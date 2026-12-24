@@ -544,6 +544,23 @@ export const ADAPTERS: Adapter[] = [
       w.edge(id, w.ref('self'), 'belongs_to', 'Found by Anomaly Detection on your Mac')
     }
   },
+  // Research Workspace. Only what you wrote or accepted: an AI suggestion you have not accepted never gets here.
+  {
+    type: 'research',
+    access: 'normal',
+    rows: (db) => all(db, 'res_projects', "SELECT p.*, (SELECT json_group_array(json_object('id', id, 'text', text, 'decided', decided)) FROM res_hypotheses WHERE res_id = p.id) AS hyps, (SELECT json_group_array(json_object('id', id, 'title', title, 'url', url, 'type', type, 'score', score)) FROM (SELECT * FROM res_sources WHERE res_id = p.id ORDER BY score DESC LIMIT 40)) AS sources, (SELECT json_group_array(json_object('h', l.hypothesis_id, 's', f.source_id, 'stance', l.stance, 'text', substr(f.text, 1, 200))) FROM res_links l JOIN res_findings f ON f.id = l.finding_id JOIN res_sources s ON s.id = f.source_id WHERE f.res_id = p.id AND f.accepted = 1 AND l.stance <> 'neutral') AS links FROM res_projects p").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const id = w.self({ type: 'research', name: S(r.title), description: [S(r.goal), S(r.conclusion) && `Your conclusion: ${S(r.conclusion)}`].filter(Boolean).join(' '), meta: { kind: 'workspace', status: r.status, topic: r.topic, researchId: Number(r.id) }, trust: 'user', importance: r.status === 'active' ? 0.7 : 0.5, validFrom: S(r.created_at) })
+      w.edge(id, w.ref('self'), 'belongs_to', 'Your research')
+      if (r.project_id) w.edge(id, w.ref(`project:${S(r.project_id)}`), 'part_of', 'You linked this research to the project')
+      if (S(r.topic) && S(r.topic) !== 'General') w.edge(id, w.entity('concept', S(r.topic), { trust: 'inferred', confidence: 0.6 }), 'about', 'Topic recognised from the words of the title and goal')
+      const h = new Map(J<{ id: number; text: string; decided: string }[]>(r.hyps, []).map((x) => [x.id, w.self({ key: `research:${S(r.id)}:h${x.id}`, type: 'concept', name: x.text.slice(0, 160), description: `Hypothesis in your research “${S(r.title)}”.${x.decided ? ` You marked it ${x.decided}.` : ' Not decided.'}`, meta: { kind: 'hypothesis' }, trust: 'user', importance: 0.5 })] as const))
+      for (const n of h.values()) w.edge(n, id, 'part_of', 'A hypothesis in this research')
+      const s = new Map(J<{ id: number; title: string; url: string | null; type: string; score: number }[]>(r.sources, []).map((x) => [x.id, w.self({ key: x.url ? `source:${x.url}` : `research:${S(r.id)}:s${x.id}`, type: 'document', name: x.title.slice(0, 200), description: `Source, ${x.type}. Credibility ${x.score} of 100.`, meta: { kind: 'source', url: x.url }, trust: 'user', importance: 0.4 })] as const))
+      for (const n of s.values()) w.edge(id, n, 'mentions', 'A source in this research')
+      for (const l of J<{ h: number; s: number; stance: string; text: string }[]>(r.links, [])) if (h.has(l.h) && s.has(l.s)) w.edge(s.get(l.s)!, h.get(l.h)!, l.stance, l.text)
+    }
+  },
   // Cybersecurity Centre. Names, masked hints and links only: no address, password, key or IP of yours.
   {
     type: 'sec_account',

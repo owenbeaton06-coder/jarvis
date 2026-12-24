@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FEATURE_CATEGORIES, MODULE_PLACEMENT, allFeatures, searchFeatures } from '../../src/shared/features'
 import { SYSTEMS } from '../../src/shared/systems'
 
-const VIEWS = ['world', 'anomaly', 'files', 'notion', 'security', 'system', 'finance', 'learn', 'archive', 'studio', 'documents', 'performance', 'science', 'engineering', 'strategy', 'tools', 'web', 'looks', 'evolution', 'videos', 'knowledge', 'workforce', 'hockey', 'sonic', 'hub', 'comms', 'cosmos', 'command', 'contacts', 'dev']
+const VIEWS = ['research', 'world', 'anomaly', 'files', 'notion', 'security', 'system', 'finance', 'learn', 'archive', 'studio', 'documents', 'performance', 'science', 'engineering', 'strategy', 'tools', 'web', 'looks', 'evolution', 'videos', 'knowledge', 'workforce', 'hockey', 'sonic', 'hub', 'comms', 'cosmos', 'command', 'contacts', 'dev']
 const WORKSPACES = ['timeline', 'projects', 'profile', 'graph', 'library', 'browser', 'system', 'visual', 'intelligence', 'finance', 'branches', 'archive', 'studio', 'documents', 'performance']
 const DECK = ['performance', 'financial', 'automations', 'tasks', 'notes', 'projects', 'memory', 'intel', 'alerts', 'activity']
 const SETTINGS = ['account', 'providers', 'voice', 'personality', 'plugins', 'archive', 'system', 'memory', 'appearance', 'companion', 'diagnostics', 'about']

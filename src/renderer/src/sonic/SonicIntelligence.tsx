@@ -6,7 +6,7 @@ import { AudioWaveform, Boxes, Brain, Download, FlaskConical, FolderOpen, Librar
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
 import { Btn, Empty, Panel, Pill, Spin, Stat, Tabs } from '../hockey/kit'
-import { ACCEPT, clock, hz, noteName, prepare, Recorder, trackColor } from './audio'
+import { ACCEPT, clock, hz, prepare, Recorder, trackColor } from './audio'
 import { AutomationLane, PianoRoll, PitchTrack, Spectrogram, SpectrumPlot, Timeline, Waveform } from './viz'
 
 type R = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any

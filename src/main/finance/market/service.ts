@@ -868,7 +868,6 @@ export class MarketService {
     const fin = this.d.finance
     const ccy = fin.currency()
     const pf = fin.portfolio()
-    const accounts = new Map(fin.ledger.accounts(true).map((a) => [a.id, a]))
     const realizedBy = new Map((this.d.db.prepare('SELECT account_id AS a, symbol AS s, exchange AS e, currency AS c, sum(realized_minor) AS r FROM fin_trades WHERE realized_minor IS NOT NULL GROUP BY account_id, symbol, exchange, currency').all() as { a: number; s: string; e: string; c: string; r: number }[]).map((x) => [`${x.a}:${x.s}:${x.e}`, x]))
     const disp = (minor: number | null, from: string) => (minor === null ? null : from === ccy ? minor : (fin.toDisplay({ minor, currency: from })?.minor ?? null))
     const cachedProfile = (s: string, e: string) => {

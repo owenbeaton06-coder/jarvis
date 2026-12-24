@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { parseCsv } from '@shared/finance/analysis'
-import { CATEGORIES, followUps, fromCsvRows, INTERACTION_KINDS, isProfessional, matches, nextOccurrence, normDate, parseVCard, relevance, sortContacts, toCsv, toVCard, upcomingDates, type Contact, type ContactInput, type FollowUp, type ImportantDate, type Interaction, type InteractionKind, type Labeled, type SortKey, type UpcomingDate, type ContactDetail, type ContactsDashboard, type ImportPreviewRow, type Extraction } from '@shared/contacts'
+import { CATEGORIES, followUps, fromCsvRows, INTERACTION_KINDS, isProfessional, matches, nextOccurrence, normDate, parseVCard, relevance, sortContacts, toCsv, toVCard, upcomingDates, type Contact, type ContactInput, type ImportantDate, type Interaction, type InteractionKind, type Labeled, type SortKey, type ContactDetail, type ContactsDashboard, type ImportPreviewRow, type Extraction } from '@shared/contacts'
 export type { ContactDetail, ContactsDashboard, ImportPreviewRow, Extraction }
 
 export interface ContactsDeps {

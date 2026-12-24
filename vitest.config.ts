@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { archPlugin } from './scripts/arch.mjs'
 
 // Tests that drive real macOS services (the jarvis-native helper, on-device Whisper, real speech)
 // compete for the same system resources and time out or stall when run in parallel with everything
@@ -10,6 +11,7 @@ const SYSTEM = ['systemControl', 'groq', 'stt', 'tts', 'voice', 'wakeword', 'kok
 const shared = { environment: 'node' as const, testTimeout: 60000, hookTimeout: 60000 }
 
 export default defineConfig({
+  plugins: [archPlugin(resolve('.'))],
   resolve: { alias: { '@shared': resolve('src/shared') } },
   test: {
     projects: [

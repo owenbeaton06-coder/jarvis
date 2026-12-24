@@ -5,7 +5,6 @@ import type { ToolInfo } from '@shared/api'
 import type { Repos } from '../db'
 import type { SecretVault } from '../secrets'
 import type { NativeBridge } from '../integrations/native'
-import type { GmailClient } from '../integrations/google/gmail'
 import type { CalendarSource } from '../integrations/calendarSource'
 import type { ToolSpec } from '../llm/provider'
 import { validateTools } from '../llm/validate'
@@ -35,6 +34,7 @@ export interface ToolServices {
   notion?: import('../notion/service').NotionIntel
   /** Cybersecurity Centre. */
   security?: import('../security/service').SecurityCentre
+  operations?: import('../ops/service').Operations
   /** Browser automation (Mac only). */
   browser?: import('../browser/service').BrowserService
   /** JARVIS Vision camera session (Mac only). */
@@ -309,7 +309,14 @@ export class ToolRegistry {
       .map((t) => ({ name: t.name, description: t.description.split('.')[0], risk: t.risk, mode: effectiveMode(t, s), category: t.category ?? 'system', modes: t.modes ?? null }))
   }
 
-  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal; onStart?: (tool: Tool) => void; /** The user already approved this exact action on another of their devices (account/remote.ts only). */ remoteApproved?: boolean }): Promise<ExecResult> {
+  /** What the approval card for this exact input would say. */
+  async describe(name: string, input: unknown): Promise<ApprovalNeed> {
+    const t = this.tools.get(name)
+    if (!t) throw new Error(`Unknown tool "${name}".`)
+    return t.describe(input, { ...this.services, conversationId: 0 })
+  }
+
+  async execute(name: string, rawInput: unknown, ctxExtra: { conversationId: number; signal?: AbortSignal; onStart?: (tool: Tool) => void; /** The user already approved this exact action on another of their devices (account/remote.ts), or in a workflow's own question showing this exact input (ops/flows.ts). */ remoteApproved?: boolean }): Promise<ExecResult> {
     const { repos } = this.services
     const tool = this.tools.get(name)
     if (!tool) return { content: `Unknown tool "${name}".`, isError: true, status: 'error' }

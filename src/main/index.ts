@@ -499,6 +499,7 @@ app.whenReady().then(async () => {
   protocol.handle('jarvis-media', (req) => (!jarvis ? new Response('Not ready', { status: 503 }) : new URL(req.url).host === 'hockey' ? jarvis.hockey.assets.serve(req) : new URL(req.url).host === 'sonic' ? jarvis.sonic.serve(req) : jarvis.archive.serve(req)))
   trace(`core constructed in ${Date.now() - tApp} ms`)
   const handlers = jarvis.handlers() as Record<RpcMethod, (...a: unknown[]) => unknown>
+  jarvis.answered = new Set(Object.keys(handlers).filter((k) => typeof handlers[k as RpcMethod] === 'function'))
   const allowed = new Set<string>(RPC_METHODS)
   // Test-only methods exist only in isolated test profiles; a normal JARVIS refuses them outright.
   if (!process.env.JARVIS_USER_DATA) for (const m of TEST_ONLY_RPC) allowed.delete(m)
@@ -513,7 +514,16 @@ app.whenReady().then(async () => {
     const a = Array.isArray(args) ? args : []
     // Signed out: only signing in works (enforced here, not just hidden behind the login screen).
     if (jarvis!.locked && !jarvis!.allowedWhileLocked(method, a)) throw new Error('Sign in to your JARVIS account to use JARVIS.')
-    return handlers[method as RpcMethod](...a)
+    // Timed for App Health: the method's name, how long it took and any error text. Never what was sent.
+    const t = performance.now()
+    try {
+      const r = await handlers[method as RpcMethod](...a)
+      jarvis!.operations.health.meter(method, performance.now() - t, null)
+      return r
+    } catch (e) {
+      jarvis!.operations.health.meter(method, performance.now() - t, (e as Error)?.message ?? String(e))
+      throw e
+    }
   })
 
   win = createWindow()
@@ -571,6 +581,7 @@ app.whenReady().then(async () => {
   if (!jarvis.locked) {
     jarvis.notifier.start()
     jarvis.monitor.start()
+    jarvis.operations.start()
     // System Intelligence's light tracker (skipped in isolated test profiles unless asked for).
     if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) jarvis.startMonitoring()
   }

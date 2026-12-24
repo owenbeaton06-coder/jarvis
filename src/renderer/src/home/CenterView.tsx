@@ -1,7 +1,7 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { NotebookText, ShieldCheck, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar } from 'lucide-react'
+import { NotebookText, ShieldCheck, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar, FlaskConical } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
@@ -29,7 +29,8 @@ const NotionCentre = lazy(() => import('../notion/NotionCentre').then((m) => ({ 
 const FileCentre = lazy(() => import('../files/FileCentre').then((m) => ({ default: m.FileCentre })))
 const AnomalyCentre = lazy(() => import('../anomaly/AnomalyCentre').then((m) => ({ default: m.AnomalyCentre })))
 const WorldSimulator = lazy(() => import('../world/WorldSimulator').then((m) => ({ default: m.WorldSimulator })))
-const CommandCentre = lazy(() => import('../command/CommandCentre').then((m) => ({ default: m.CommandCentre })))
+const OpsShell = lazy(() => import('../ops/OpsShell').then((m) => ({ default: m.OpsShell })))
+const ResearchCentre = lazy(() => import('../research/ResearchCentre').then((m) => ({ default: m.ResearchCentre })))
 const CommsCentre = lazy(() => import('../comms/CommsCentre').then((m) => ({ default: m.CommsCentre })))
 const SystemHub = lazy(() => import('../systems/Systems').then((m) => ({ default: m.SystemHub })))
 const SonicIntelligence = lazy(() => import('../sonic/SonicIntelligence').then((m) => ({ default: m.SonicIntelligence })))
@@ -61,6 +62,7 @@ const VIEWS = {
   hub: { title: 'Systems', icon: <Network size={14} /> },
   comms: { title: 'Communications', icon: <MessageSquare size={14} /> },
   cosmos: { title: 'Cosmos', icon: <Telescope size={14} /> },
+  research: { title: 'Research Workspace', icon: <FlaskConical size={14} /> },
   command: { title: 'Command Centre', icon: <Gauge size={14} /> },
   contacts: { title: 'Contacts', icon: <Users size={14} /> },
   world: { title: 'World Simulator', icon: <Globe2 size={14} /> },
@@ -70,7 +72,7 @@ const VIEWS = {
   files: { title: 'File Intelligence', icon: <FileSearch size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -92,8 +94,13 @@ export function CenterView({ view, wide }: { view: 'system' | 'security' | 'noti
             {VIEWS[view].icon} {VIEWS[view].title}
           </span>
         )}
+        {window.jarvis.platform !== 'web' && (
+          <button className="ml-auto text-[11.5px] text-muted hover:text-accent" data-testid="open-context" title="What JARVIS knows that is relevant to this screen" onClick={() => useStore.setState((s) => ({ contextPanel: !s.contextPanel }))}>
+            Relevant here
+          </button>
+        )}
         {!(INTEL as readonly string[]).includes(view) && (
-          <button className="ml-auto flex items-center gap-1.5 text-[11.5px] text-muted hover:text-accent" onClick={() => useStore.setState({ centerView: other })}>
+          <button className="flex items-center gap-1.5 text-[11.5px] text-muted hover:text-accent" onClick={() => useStore.setState({ centerView: other })}>
             {VIEWS[other].icon} {VIEWS[other].title}
           </button>
         )}
@@ -119,7 +126,13 @@ export function CenterView({ view, wide }: { view: 'system' | 'security' | 'noti
       ) : view === 'command' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Command Centre…</div>}>
-            <CommandCentre />
+            <OpsShell />
+          </Suspense>
+        </div>
+      ) : view === 'research' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading the Research Workspace…</div>}>
+            <ResearchCentre />
           </Suspense>
         </div>
       ) : view === 'security' ? (

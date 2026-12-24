@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Download, FileUp, Plus, Trash2, X } from 'lucide-react'
 import type { AccountKind, FinAccount, FinCategory, FinGoal, FinReport, FinTransaction, Figure, ImportPreview, Portfolio } from '@shared/finance/types'
-import { format, formatMicro, parseAmount, parseMicro } from '@shared/finance/money'
+import { format, parseAmount, parseMicro } from '@shared/finance/money'
 import { contributionFor, scenarios, yearly } from '@shared/finance/analysis'
 import { pickListing } from './listing'
 import { call, errText } from '../lib/rpc'

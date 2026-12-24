@@ -11,9 +11,7 @@ const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Proce
 
 export function CenterStage({ compact = false, holo = false }: { compact?: boolean; holo?: boolean }) {
   const assistant = useStore((s) => s.assistant)
-  const system = useStore((s) => s.system)
   const voice = useStore((s) => s.voice)
-  const wakeFlash = useStore((s) => s.wakeFlash)
   const transcript = useStore((s) => s.transcript)
   const caption = useStore((s) => s.caption)
   const activity = useStore((s) => s.activity)
@@ -22,7 +20,6 @@ export function CenterStage({ compact = false, holo = false }: { compact?: boole
   const generating = useStore((s) => s.ttsGenerating)
   const mode = settings?.mode ?? 'standby'
 
-  const memPct = system ? (system.memUsed / system.memTotal) * 100 : null
   const sub =
     assistant === 'error'
       ? blocked ?? 'Something went wrong — see Comms'

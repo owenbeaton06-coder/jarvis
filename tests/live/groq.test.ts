@@ -1,8 +1,5 @@
 // Live tests against GroqCloud. Skipped unless a key is provided:
 //   GROQ_API_KEY=gsk_... npm run test:live
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ProviderManager } from '../../src/main/llm/manager'
@@ -18,14 +15,6 @@ import { concat, sayPcm, silence } from '../unit/wav'
 
 const GROQ = process.env.GROQ_API_KEY
 const MODELS = join(__dirname, '../../resources/models')
-
-/** Duration (s) of an encoded clip, decoded by macOS's own audio stack. */
-function decodedSeconds(audio: Uint8Array, ext: string): number {
-  const f = join(mkdtempSync(join(tmpdir(), 'jarvis-clip-')), `c.${ext}`)
-  writeFileSync(f, audio)
-  const out = execFileSync('/usr/bin/afinfo', [f]).toString()
-  return Number(out.match(/estimated duration: ([\d.]+)/)?.[1] ?? 0)
-}
 
 describe.skipIf(!GROQ)('live GroqCloud', () => {
   it('verifies the connection and answers with a real tool call', async () => {

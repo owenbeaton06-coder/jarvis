@@ -3,7 +3,7 @@
 // and fundamental intelligence (explained), statements, sentiment with sources, AI research, the
 // conclusion and what would change it, and TickR's own track record on this stock.
 import { useMemo, useState } from 'react'
-import { Bell, BookmarkPlus, Eye, EyeOff, FlaskConical, Sparkles } from 'lucide-react'
+import { Bell, Eye, EyeOff, FlaskConical, Sparkles } from 'lucide-react'
 import type { Candle, HistoryRange } from '@shared/finance/market'
 import type { ResearchReport, StockProfile } from '@shared/finance/tickr3'
 import { overlays } from '@shared/finance/intel'

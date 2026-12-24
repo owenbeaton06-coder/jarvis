@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react'
 import type { BranchDetail, BranchState } from '@shared/branches'
-import { SYSTEM, SYSTEM_IDS, type ModuleTarget, type SystemId, type SystemModule, type SystemSummary , summarizeSystems } from '@shared/systems'
+import { SYSTEM, type ModuleTarget, type SystemId, type SystemModule, type SystemSummary , summarizeSystems } from '@shared/systems'
 import { Panel } from '../components/Panel'
 import { call, errText } from '../lib/rpc'
 import { openSettings, toast, useStore, type DeckTab, type SettingsSection, type WorkspaceId } from '../state/store'
@@ -51,6 +51,7 @@ export function openModule(mod: SystemModule, system: SystemId) {
       const extra: Record<string, unknown> = {}
       if (t.view === 'web') extra.webFocus = t.focus ?? 'operator'
       if (t.view === 'tools' && t.focus) extra.toolsFocus = t.focus
+      if (t.view === 'command') extra.commandFocus = { tab: t.focus ?? 'today', at: Date.now() }
       if (t.view === 'comms') extra.commsFocus = { tab: t.focus ?? 'messages', at: Date.now() }
       useStore.setState({ centerView: t.view as never, workspace: null, financeOverlay: false, ...extra })
       return

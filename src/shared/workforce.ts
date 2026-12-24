@@ -656,9 +656,9 @@ export const SEED_ORG: SeedDepartment[] = [
       A('web-research', 'Web Research Agent', 'Web researcher', 'Finds and reads current web sources and extracts what they say, with citations', ['web search', 'source reading', 'citation', 'news'], [...WEB, 'news_headlines', ...KG, 'notes_create']),
       A('scientific-research', 'Scientific Research Agent', 'Scientific researcher', 'Astronomy and science research using JARVIS’s indexed literature and exoplanet data', ['scientific literature', 'astronomy', 'exoplanets', 'methodology'], ['science_status', 'science_candidates', 'science_library', ...WEB, ...KG]),
       A('competitor-intel', 'Competitor Intelligence Agent', 'Competitor analyst', 'Maps competitors, products, pricing and positioning from public sources', ['competitors', 'market positioning', 'product comparison'], [...WEB, 'opp_list', 'opp_get', ...KG]),
-      A('fact-verification', 'Fact Verification Agent', 'Fact checker', 'Checks claims against independent sources and flags what cannot be confirmed', ['fact checking', 'source cross-checking', 'claim verification'], [...WEB, ...KG, 'memory_search']),
+      A('fact-verification', 'Fact Verification Agent', 'Fact checker', 'Checks claims against independent sources and flags what cannot be confirmed', ['fact checking', 'source cross-checking', 'claim verification'], ['research_workspace', ...WEB, ...KG, 'memory_search']),
       A('data-collection', 'Data Collection Agent', 'Data collector', 'Gathers structured data from authorised sources: the web, your documents and Notion', ['data gathering', 'structured extraction', 'documents', 'notion'], [...WEB, 'library_search', 'notion_search', 'notion_read', 'notion_query_database'], 'independent', 'light'),
-      A('academic-research', 'Academic Research Agent', 'Academic researcher', 'Finds and summarises academic papers and their methods and findings', ['academic papers', 'literature review', 'methods'], ['science_library', ...WEB, ...KG])
+      A('academic-research', 'Academic Research Agent', 'Academic researcher', 'Finds and summarises academic papers and their methods and findings', ['academic papers', 'literature review', 'methods'], ['research_workspace', 'science_library', ...WEB, ...KG])
     ]
   },
   {
@@ -716,9 +716,9 @@ export const SEED_ORG: SeedDepartment[] = [
     agents: [
       A('task-management', 'Task Management Agent', 'Task manager', 'Keeps JARVIS Tasks organised: finds incomplete and overdue work, drafts tasks', ['tasks', 'prioritisation', 'overdue work'], ['tasks_list', 'project_overview', 'tasks_add', 'tasks_update', 'tasks_complete'], 'supervised', 'light'),
       A('scheduling', 'Scheduling Agent', 'Scheduler', 'Reads your calendar and reminders, finds conflicts and free time, proposes events', ['calendar', 'conflicts', 'free time', 'reminders'], ['calendar_list', 'calendar_conflicts', 'search_calendar_events', 'reminders_list', 'calendar_create', 'reminders_create'], 'supervised', 'light'),
-      A('workflow-automation', 'Workflow Automation Agent', 'Automation engineer', 'Designs recurring jobs and automations on the job engine', ['automation', 'recurring jobs', 'workflows'], ['list_jobs', 'schedule_job', 'autonomy_log'], 'supervised', 'light'),
+      A('workflow-automation', 'Workflow Automation Agent', 'Automation engineer', 'Designs recurring jobs and automations on the job engine', ['automation', 'recurring jobs', 'workflows'], ['workflows', 'operations_status', 'list_jobs', 'schedule_job', 'autonomy_log'], 'supervised', 'light'),
       A('file-organization', 'File Organization Agent', 'File organiser', 'Organises folders you authorised in the Document Centre', ['file organisation', 'duplicates', 'clutter'], ['documents_status', 'documents_find', 'documents_suggestions', 'documents_organize'], 'supervised', 'light'),
-      A('quality-assurance', 'Quality Assurance Agent', 'QA analyst', 'Checks deliverables and work quality across departments', ['quality checks', 'acceptance criteria', 'consistency'], ['tasks_list', 'eng_status', ...KG, 'memory_search']),
+      A('quality-assurance', 'Quality Assurance Agent', 'QA analyst', 'Checks deliverables and work quality across departments', ['quality checks', 'acceptance criteria', 'consistency'], ['operations_status', 'tasks_list', 'eng_status', ...KG, 'memory_search']),
       A('project-coordination', 'Project Coordination Agent', 'Project coordinator', 'Tracks project progress, goals and deadline risk', ['project tracking', 'goals', 'deadline risk', 'forecasts'], ['project_overview', 'tasks_list', 'performance_status', 'performance_forecast', 'notes_create'], 'independent', 'light')
     ]
   },

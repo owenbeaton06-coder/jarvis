@@ -1,7 +1,7 @@
 import type { UpdateState } from '@shared/update'
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Search, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
+import { Activity, Orbit, Bot, CloudCog, Brain, CheckCircle2, Cog, FolderOpen, Info, KeyRound, Loader2, Mic, Palette, Play, Plus, RefreshCw, Trash2, X, XCircle, Plug, Sparkles, Images } from 'lucide-react'
 import type { PronunciationView, VoiceEngineView, VoiceProfileId } from '@shared/api'
 import type { GoogleStatus, PermissionMode, ProviderId, SecretName, ServiceStatus, Settings as S, WhisperModel } from '@shared/types'
 import { load, toast, updateSettings, useStore, type SettingsSection } from '../state/store'
@@ -685,7 +685,6 @@ const CATEGORY_LABEL: Record<string, string> = { memory: 'Memory', productivity:
 
 function System({ s }: { s: S }) {
   const tools = useStore((st) => st.tools)
-  const integ = useStore((st) => st.integrations)
   const { places } = usePlaces()
   const [feeds, setFeeds] = useState(s.newsFeeds.join('\n'))
   const [script, setScript] = useState({ name: '', command: '', cwd: '', description: '' })

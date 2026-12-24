@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { Boundary } from './components/Boundary'
+import { Palette } from './ops/Palette'
+import { ContextPanel } from './ops/ContextPanel'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { TopBar } from './components/TopBar'
 // The Development Centre (Monaco, xterm) loads only when you open it.
@@ -45,6 +48,8 @@ export function App() {
   const tickrWide = useStore((s) => s.centerView === 'finance' && s.financeTab === 'tickr')
   const studioChat = useStore((s) => s.studioChat)
   const cosmosChat = useStore((s) => s.cosmosChat)
+  // Today keeps the conversation beside it; the other Command Centre pages use the whole width.
+  const opsWide = useStore((s) => !!s.commandFocus && !s.commandFocus.tab.startsWith('today'))
   const memoryUniverse = useStore((s) => s.memoryUniverse)
   const deckExpanded = useStore((s) => s.deckExpanded)
   const chatView = useStore((s) => s.chatView)
@@ -120,6 +125,8 @@ export function App() {
         else if (e.target === 'view:looks') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: 'looks', looksFocus: e.tab ?? 'dashboard' })
         else if (e.target === 'view:web') useStore.setState({ centerView: 'web', workspace: null, financeOverlay: false, webFocus: e.tab ?? 'operator' })
         else if (e.target === 'view:tools') useStore.setState({ centerView: 'tools', workspace: null, financeOverlay: false, toolsFocus: e.tab ?? null })
+        else if (e.target === 'view:research') useStore.setState({ centerView: 'research', workspace: null, financeOverlay: false, researchFocus: e.tab ? { id: Number(e.tab), at: Date.now() } : null })
+        else if (e.target === 'view:command') useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false, commandFocus: { tab: e.tab ?? 'today', at: Date.now() } })
         else if (e.target === 'view:security') useStore.setState({ centerView: 'security', workspace: null, financeOverlay: false })
         else if (e.target === 'view:notion') useStore.setState({ centerView: 'notion', workspace: null, financeOverlay: false })
         else if (e.target === 'view:files') useStore.setState({ centerView: 'files', workspace: null, financeOverlay: false })
@@ -166,15 +173,18 @@ export function App() {
       }
       if (e.key === 'j' && e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault()
-        useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false, featureHub: false })
+        useStore.setState({ centerView: 'command', workspace: null, financeOverlay: false, featureHub: false, palette: false, commandFocus: null })
       }
-      if (e.key === 'k' && e.metaKey && !e.shiftKey && !e.altKey) {
+      // ⌘K: search and commands. ⇧⌘K: every feature. The website has no commands, so there ⌘K opens the features.
+      if (e.key.toLowerCase() === 'k' && e.metaKey && !e.altKey) {
         e.preventDefault()
-        useStore.setState((s) => ({ featureHub: !s.featureHub }))
+        if (e.shiftKey || window.jarvis.platform === 'web') useStore.setState((s) => ({ featureHub: !s.featureHub, palette: false }))
+        else useStore.setState((s) => ({ palette: !s.palette, featureHub: false }))
       }
       if (e.key === 'Escape') {
         const st = useStore.getState()
-        if (st.featureHub) return // the Feature Hub closes itself
+        if (st.featureHub || st.palette) return // they close themselves
+        if (st.contextPanel) return useStore.setState({ contextPanel: false })
         if (st.memoryUniverse) return // the Memory Universe handles Esc itself (detail panel first)
         if (st.visualSession) void call('visual.close')
         else if (st.visionOpen) useStore.setState({ visionOpen: false })
@@ -286,8 +296,8 @@ export function App() {
           transition={{ duration: 0.25 }}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
-          {centerView ? <CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'notion' || centerView === 'security' || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || centerView === 'comms' || centerView === 'world' || centerView === 'anomaly' || centerView === 'files' || (centerView === 'cosmos' && !cosmosChat) || tickrWide} /> : layouts[mode]}
-          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'notion' && centerView !== 'security' && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && centerView !== 'hub' && centerView !== 'comms' && centerView !== 'world' && centerView !== 'anomaly' && centerView !== 'files' && !(centerView === 'cosmos' && !cosmosChat) && !tickrWide && (
+          {centerView ? <Boundary key={centerView} place={centerView} className="col-span-3"><CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'notion' || centerView === 'security' || centerView === 'research' || (centerView === 'command' && opsWide) || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || centerView === 'comms' || centerView === 'world' || centerView === 'anomaly' || centerView === 'files' || (centerView === 'cosmos' && !cosmosChat) || tickrWide} /></Boundary> : layouts[mode]}
+          {(centerView || (mode !== 'standby' && mode !== 'nexus')) && !(centerView === 'studio' && !studioChat) && centerView !== 'performance' && centerView !== 'notion' && centerView !== 'security' && centerView !== 'research' && !(centerView === 'command' && opsWide) && centerView !== 'science' && centerView !== 'engineering' && centerView !== 'strategy' && centerView !== 'tools' && centerView !== 'web' && centerView !== 'looks' && centerView !== 'evolution' && centerView !== 'videos' && centerView !== 'knowledge' && centerView !== 'workforce' && centerView !== 'hockey' && centerView !== 'sonic' && centerView !== 'hub' && centerView !== 'comms' && centerView !== 'world' && centerView !== 'anomaly' && centerView !== 'files' && !(centerView === 'cosmos' && !cosmosChat) && !tickrWide && (
             <aside className="min-h-0">
               <Comms />
             </aside>
@@ -310,6 +320,8 @@ export function App() {
       <VisualWorkspace />
       <Settings />
       <FeatureHub />
+      <Palette />
+      <ContextPanel />
       <Toasts />
     </div>
     </MotionConfig>

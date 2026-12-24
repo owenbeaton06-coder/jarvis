@@ -4,7 +4,7 @@
 // Uses the JARVIS design primitives shared with TickR; birthdays, search and sorting are deterministic.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Bell, Cake, CalendarPlus, Download, Mail, MessageSquare, Pencil, Phone, Plus, Sparkles, Star, Trash2, Upload, UserPlus, Users, Wand2, X } from 'lucide-react'
-import { CATEGORIES, INTERACTION_KINDS, KIND_LABEL, nextOccurrence, type Contact, type ContactDetail, type ContactInput, type Extraction, type ImportPreviewRow, type InteractionKind, type Labeled, type SortKey } from '@shared/contacts'
+import { CATEGORIES, INTERACTION_KINDS, KIND_LABEL, nextOccurrence, type Contact, type ContactInput, type Extraction, type ImportPreviewRow, type InteractionKind, type Labeled, type SortKey } from '@shared/contacts'
 import { call } from '../lib/rpc'
 import { useStore } from '../state/store'
 import { act, ago, Btn, ErrorNote, Loading, Muted, Panel, Stat, useLoad } from '../finance/tickr3/ui'

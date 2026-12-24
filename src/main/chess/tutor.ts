@@ -6,7 +6,7 @@
 import { describeEval, fmtScore } from '@shared/chess/evaluation'
 import { mainMotif, motifsOfLine, MOTIF_LABEL, loosePieces, type Motif } from '@shared/chess/motifs'
 import { Chess, material, nullMoveFen, sideName, statusOf, REASON_TEXT, validateFen, validateLine } from '@shared/chess/rules'
-import type { Arrow, PositionAnalysis, TutorReply, TutorTurn, TutorVariation } from '@shared/chess/types'
+import type { Arrow, PositionAnalysis, TutorTurn, TutorVariation } from '@shared/chess/types'
 
 export interface TutorFacts {
   fen: string

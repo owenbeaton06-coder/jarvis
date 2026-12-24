@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { Level, OrbState, ProposalStatus } from '@shared/sii'
 import { LEVEL_LABEL, STATUS_LABEL } from '@shared/sii'
-import { call, errText } from '../lib/rpc'
+import { errText } from '../lib/rpc'
 import { toast } from '../state/store'
 
 /** Load data and reload it when SII, Performance or memory data change (and on `deps`). */

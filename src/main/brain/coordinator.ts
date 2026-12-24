@@ -2,7 +2,7 @@
 // uses (no second brain): which tool groups the request needs, which branches own them, which of the ten
 // systems take part, whether an AGENT mission fits, whether AUTOMATION can repeat it, which tools would
 // need the user's approval, and how SELF IMPROVEMENT will judge the result. Deterministic and explainable.
-import { BRANCHES, BRANCH_IDS, type BranchId } from '@shared/branches'
+import { BRANCHES, BRANCH_IDS } from '@shared/branches'
 import { SYSTEM, systemOf, type BrainPlan, type SystemId } from '@shared/systems'
 export type { BrainPlan }
 import type { OperatingMode } from '@shared/types'

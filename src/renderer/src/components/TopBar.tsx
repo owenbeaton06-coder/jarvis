@@ -76,7 +76,7 @@ export function TopBar() {
         <IconChip icon={<Gear size={16} />} tone="off" title="Settings (⌘,)" onClick={() => openSettings('providers')} testid="open-settings" />
         <button
           className="no-drag flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] px-2.5 font-display text-[10.5px] tracking-[0.16em] text-ink uppercase shadow-[0_0_14px_-4px_rgba(var(--accent-rgb),0.6)] transition-colors hover:bg-[rgba(var(--accent-rgb),0.2)]"
-          title="All Features: every JARVIS feature in one place (⌘K)"
+          title="All Features: every JARVIS feature in one place (⇧⌘K). Search and commands: ⌘K"
           onClick={openFeatureHub}
           data-testid="all-features"
         >

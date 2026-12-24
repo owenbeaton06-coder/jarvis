@@ -25,7 +25,6 @@ import type {
   SystemSnapshot,
   Task,
   VoiceStatus,
-  Weather,
   AccountStatus,
   Project,
   JarvisNotification
@@ -124,7 +123,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | 'files' | null
+  centerView: 'system' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | 'files' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */
@@ -135,6 +134,14 @@ interface State {
   hockeyFocus: { tab?: string; at: number } | null
   /** Sonic Intelligence: a section, "composition:<id>" or "sound:<id>" to open. */
   sonicFocus: { tab?: string; at: number } | null
+  /** Command Centre: the tab to open, with what to show in it ("flows:run:12"). */
+  commandFocus: { tab: string; at: number } | null
+  /** Research Workspace: the project to open. */
+  researchFocus: { id: number; at: number } | null
+  /** The command palette (⌘K), the “Relevant here” panel, and what the open screen is showing. */
+  palette: boolean
+  contextPanel: boolean
+  subject: { title: string; kind?: string } | null
   /** The system whose dedicated screen is open (centerView 'hub'). */
   hubSystem: import('@shared/systems').SystemId | null
   /** Communications: the tab to open (messages, calls, setup). */
@@ -266,6 +273,11 @@ export const useStore = create<State>(() => ({
   workforceFocus: null,
   hockeyFocus: null,
   sonicFocus: null,
+  commandFocus: null,
+  researchFocus: null,
+  palette: false,
+  contextPanel: false,
+  subject: null,
   hubSystem: null,
   commsFocus: null,
   cosmosChat: false,

@@ -8,7 +8,7 @@
 //  • Integrity: finds and (with your approval) repairs inconsistencies such as current relationships that
 //    point at expired or merged nodes.
 import { randomUUID } from 'node:crypto'
-import { CUSTOM_REL, CUSTOM_TYPE, NODE_TYPES, normName, relLabel, type KAnalytics, type KAsOf, type KChange, type KIntegrity, type KNode } from '@shared/knowledge'
+import { CUSTOM_REL, CUSTOM_TYPE, NODE_TYPES, relLabel, type KAnalytics, type KAsOf, type KChange, type KIntegrity, type KNode } from '@shared/knowledge'
 import type { KnowledgeStore } from './store'
 
 const J = <T,>(s: unknown, fb: T): T => {

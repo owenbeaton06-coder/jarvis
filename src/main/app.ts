@@ -44,6 +44,8 @@ import { AnomalyEngine } from './anomaly/service'
 import { FileIntel } from './files/service'
 import { NotionIntel } from './notion/service'
 import { SecurityCentre } from './security/service'
+import { Operations } from './ops/service'
+import archMap from 'virtual:arch'
 import { readAny } from './files/readers'
 import { PlanetLab } from './science/lab'
 import { WorldSim } from './worldsim/service'
@@ -55,7 +57,6 @@ import { SecretVault, type Cipher } from './secrets'
 import { NativeBridge } from './integrations/native'
 import { ApprovalBroker, ToolRegistry } from './tools/registry'
 import { ALL_TOOLS } from './tools'
-import { expandPath } from './tools/desktop'
 import { MemoryService } from './memory/service'
 import { makeJudge } from './memory/judge'
 import { Orchestrator } from './llm/orchestrator'
@@ -70,7 +71,7 @@ import { diagnoseGroq, diagnoseVoice, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
 import { GmailClient, type MailApi } from './integrations/google/gmail'
-import { RPC_METHODS, type DiagnosticsResult } from '@shared/api'
+import { RPC_METHODS, TEST_ONLY_RPC, type DiagnosticsResult } from '@shared/api'
 import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { SpeechService } from './voice/speech'
@@ -105,7 +106,6 @@ import { ConsentRequired, LooksService } from './looks/service'
 import { AutonomyService } from './autonomy/service'
 import { EngineeringService } from './engineering/service'
 import { StrategyService } from './strategy/service'
-import type { RawEvidence } from './strategy/sources'
 import { atRestCipher, normalizeImage, openAiImageEdit } from './looks/platform'
 import { Tavily } from './integrations/tavily'
 import { cpus as osCpus, loadavg } from 'node:os'
@@ -186,6 +186,7 @@ const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
 const NOTION_TOPICS = /\b(my|i|i'm|i've|me|everything|jarvis)\b.*\b(projects?|tasks?|to-?dos?|goals?|ideas?|notes?|books?|contacts?|prioriti[sz]e|related|connections?)\b|\b(projects?|tasks?|goals?|ideas?|notes?|everything|connections?)\b.*\b(i|my|me|related|about)\b/i
 const NT_METHODS = RPC_METHODS.filter((m) => m.startsWith('nt.'))
 const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
+const OPS_METHODS = RPC_METHODS.filter((m) => m.startsWith('ops.') || m.startsWith('res.'))
 const SEC_METHODS = RPC_METHODS.filter((m) => m.startsWith('sec.') && m !== 'sec.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
@@ -449,6 +450,73 @@ export class JarvisApp {
     })
     return this.planetLab
   }
+  /** Operations: events, workflows, the timeline, commands, research and app health, across every module. */
+  private ops: Operations | null = null
+  /** Method names something answers; set when the window's channel opens (main/index.ts). */
+  answered = new Set<string>()
+  get operations(): Operations {
+    if (this.ops) return this.ops
+    const test = !!process.env.JARVIS_USER_DATA
+    const url = test ? process.env.JARVIS_OPS_URL : undefined
+    const sec = () => this.security
+    const h = () => this.handlers() as unknown as Record<string, (...a: unknown[]) => unknown>
+    return (this.ops = new Operations({
+      repos: this.repos, memory: this.memory, registry: this.registry, settings: () => this.settings, arch: archMap,
+      graph: () => this.knowledge?.kg.store ?? null,
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
+      notify: (title, body, kind, level) => this.notifier?.notify(title, body, kind, level),
+      changed: (entity) => {
+        this.emit({ type: 'data-changed', entity })
+        if (entity === 'research') this.knowledge?.nudge(['research'])
+      },
+      log: this.log,
+      paused: () => this.locked || this.stopping || this.settings.autonomy.paused,
+      mission: (objective) => {
+        if (!this.workforce) throw new Error('The Agent Workforce is not running.')
+        return { id: this.workforce.wf.createMission({ objective, origin: 'event' }).id }
+      },
+      command: (o) => h()['command.overview'](o) as Promise<import('@shared/command').CommandOverview>,
+      snapshot: () => this.monitor.snapshot(),
+      workforce: () => {
+        if (!this.workforce) throw new Error('The Agent Workforce is not running.')
+        return this.workforce.wf.overview()
+      },
+      agentHealth: () => this.workforce?.wf.health() ?? { failedToday: 0, lastError: null, enabled: false },
+      security: () => {
+        const p = sec().posture()
+        const n = this.repos.db.$raw.prepare("SELECT count(*) AS n FROM sec_exposures WHERE status = 'open' AND severity <> 'info'").get() as { n: number }
+        return { score: p.score, label: p.label, coverage: p.coverage, threats: sec().threats().filter((t) => t.severity !== 'info').length, exposed: n.n }
+      },
+      jobs: () => this.jobs.status(),
+      runningJobs: () => this.repos.jobs.list({ statuses: ['running', 'awaiting_approval', 'waiting_external', 'queued'], limit: 12 }).map((j) => ({ id: j.id, title: j.title, status: j.status, runAt: j.runAt })),
+      connections: () => this.connections(),
+      methods: () => ({ offered: RPC_METHODS.filter((m) => !TEST_ONLY_RPC.includes(m)), answered: this.answered }),
+      lists: () => (!test || !!url) && sec().settings().feeds,
+      propose: ({ title, description }) => {
+        const r = h()['sii.propose']({ title: title.slice(0, 200), description, kind: 'investigate', level: 1 }) as { id: string }
+        return r.id
+      },
+      bases: url ? { osv: `${url}/osv`, crossref: `${url}/crossref` } : undefined
+    }))
+  }
+  /** Outside services: connected, broken (with the reason) or never set up. Read from their own status; nothing is contacted. */
+  private connections(): { id: string; label: string; state: 'ok' | 'warn' | 'bad' | 'off'; detail: string; fix: string | null }[] {
+    const has = new Map(this.vault.status().map((s) => [s.name as string, s.configured]))
+    const row = (id: string, label: string, on: boolean, detail: string, fix: string) => ({ id, label, state: on ? ('ok' as const) : ('off' as const), detail: on ? detail : 'Not connected.', fix: on ? null : fix })
+    const send = this.providers.canSend()
+    const acc = this.account.status()
+    const g = this.google.getStatus(), gc = this.googleCalendar.getStatus()
+    return [
+      send.ok ? { id: 'ai', label: 'AI provider', state: 'ok', detail: 'Ready to answer.', fix: null } : { id: 'ai', label: 'AI provider', state: 'warn', detail: send.reason, fix: 'Settings → AI Providers.' },
+      row('account', 'JARVIS account', acc.signedIn, 'Signed in.', 'Settings → Account.'),
+      row('gmail', 'Gmail', g.connected || this.settings.plugins.gmailVia === 'mac', g.connected ? 'Connected with Google.' : 'Read through the Mail app.', 'Plugins → Gmail.'),
+      row('gcal', 'Google Calendar', gc.connected, 'Connected with Google.', 'Plugins → Google Calendar.'),
+      row('notion', 'Notion', !!has.get('notion') || !!has.get('notion_oauth'), 'Connected, read only.', 'Notion → Connect.'),
+      row('search', 'Web search', !!has.get('tavily'), 'Key saved.', 'Settings → Integrations → Tavily.'),
+      row('github', 'GitHub', !!has.get('github'), 'Key saved.', 'Cybersecurity Centre → Accounts.'),
+      row('voice', 'Cloud voice', !!has.get('elevenlabs') || !!has.get('groq'), 'Key saved. The on-device voice works without one.', 'Optional: Settings → Voice.')
+    ]
+  }
   /** Fill the new catalogue columns once (free public NASA API), in the background. */
   private enrichLab(): void {
     if (this.labRefreshing || process.env.JARVIS_USER_DATA || !this.lab.needsEnrichment()) return
@@ -615,6 +683,8 @@ export class JarvisApp {
       outcome: (job, what) => {
         if (job.kind === 'briefing' || job.kind === 'reminder') return // they notify by themselves
         const body = (job.result ?? job.lastError ?? '').replace(/^NEEDS (APPROVAL|INPUT):\s*/i, '').slice(0, 220)
+        // Routine upkeep that went well is not news: it is in the job history and the timeline.
+        if (what === 'completed' && job.origin === 'system') return
         if (what === 'completed') this.notifier.notify(`Done: ${job.title}`, body, 'job')
         else if (what === 'failed') this.notifier.notify(`Job failed: ${job.title}`, body, 'job', 'error')
         else this.notifier.notify(`Waiting for you: ${job.title}`, body, 'job', 'warn')
@@ -865,6 +935,7 @@ export class JarvisApp {
         files: this.files,
         get notion() { return app.notion },
         get security() { return app.security },
+        get operations() { return app.operations },
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
@@ -2581,9 +2652,11 @@ export class JarvisApp {
       this.sysIntel?.stop()
       this.anomalyEngine?.stop()
       this.securityCentre?.stop()
+      this.ops?.stop()
       this.files.stop()
       this.notion.stop()
     } else if (!first) {
+      this.operations.start()
       this.notifier.start()
       this.files.start()
       this.notion.start()
@@ -2900,6 +2973,8 @@ export class JarvisApp {
   emit(e: MainEvent): void {
     // Knowledge Graph live sync: records that feed the graph changed (debounced; structure only, no AI).
     if (e.type === 'data-changed' && ['memories', 'contacts', 'tasks', 'notes', 'projects', 'performance', 'conversations'].includes(e.entity)) this.knowledge?.nudge()
+    // A record changed: the Event Hub looks for new events soon, so workflows react quickly.
+    if ((e.type === 'data-changed' && e.entity !== 'ops') || e.type === 'jobs-changed') this.ops?.hub.nudge()
     const w = this.window
     if (w && !w.isDestroyed()) w.webContents.send('event', e)
     // The companion windows share the same state: every event reaches them too.
@@ -2988,6 +3063,7 @@ export class JarvisApp {
     this.monitor.stop()
     this.jobs.stop()
     this.stopping = true
+    this.ops?.stop()
     this.securityCentre?.stop()
     this.files.stop()
     this.notion.stop()
@@ -4041,6 +4117,7 @@ export class JarvisApp {
       'lab.reports': () => this.lab.reports(),
       'lab.reportGet': (id: number) => this.lab.reportGet(z.number().int().positive().parse(id)),
       'lab.refresh': () => this.lab.refresh(),
+      ...(Object.fromEntries(OPS_METHODS.map((m) => [m, (...a: unknown[]) => (this.operations.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `ops.${string}` | `res.${string}`>>),
       ...(Object.fromEntries(SEC_METHODS.map((m) => [m, (...a: unknown[]) => (this.security.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `sec.${string}`>>, 'sec.addFolder'>),
       'sec.addFolder': async (path) => {
         // The folder always comes from the system picker; a path is accepted only in isolated test profiles.

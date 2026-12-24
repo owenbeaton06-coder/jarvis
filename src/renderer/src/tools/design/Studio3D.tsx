@@ -7,7 +7,7 @@ import { ArrowLeft, Box, Boxes, Copy, Download, Eye, Footprints, Grid3x3, Group 
 import { MATERIAL, MATERIALS, OBJECT, OBJECTS, type ObjCategory } from '@shared/design/catalog'
 import { apply, applyAll, estimate, floorElevation, measurements, roomArea, ROOM_NAME, type DesignDoc, type Obj, type Op, type Room, type RoomType } from '@shared/design/model'
 import { call, errText } from '../../lib/rpc'
-import { toast, useStore } from '../../state/store'
+import { toast } from '../../state/store'
 import { DesignViewport, modelSize, type ViewMode } from './viewport'
 import { Plan2D, type PlanTool } from './Plan2D'
 

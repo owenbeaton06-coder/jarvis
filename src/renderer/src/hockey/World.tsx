@@ -8,7 +8,7 @@ import { flag } from '@shared/hockeyLeagues'
 import { LAND_BITS, LAND_H, LAND_W } from '../hud/landmask'
 import { errText } from '../lib/rpc'
 import { toast } from '../state/store'
-import { Btn, Empty, Logo, Panel, Pill, Tabs, useHk, hk, type R } from './kit'
+import { Btn, Empty, Logo, Panel, Pill, useHk, hk, type R } from './kit'
 
 function landCells(): [number, number][] {
   const bytes = Uint8Array.from(atob(LAND_BITS), (c) => c.charCodeAt(0))

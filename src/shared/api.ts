@@ -1331,6 +1331,60 @@ export interface Rpc {
   'anom.report': (kind: 'daily' | 'weekly' | 'security' | 'recurring' | 'predictions' | 'investigations' | 'optimization') => { title: string; body: string }
   'anom.storage': () => { lines: string[]; rows: { path: string; kb: number; grew: number | null }[] }
   'anom.healthHistory': (days?: number) => { metric: string; t: number; v: number }[]
+  // Operations and the Research Workspace
+  'ops.overview': () => import('./ops/overview').OpsOverview
+  'ops.timeline': (q?: import('./ops/timeline').TimelineQuery) => { entries: import('./ops/timeline').Entry[]; more: boolean; missing: string[]; sources: string[] }
+  'ops.events': (limit?: number) => import('./ops/events').OpsEvent[]
+  'ops.search': (q: string) => import('./ops/intent').Hit[]
+  'ops.command': (text: string, here?: import('./ops/intent').Here) => { intent: string; reply: import('./ops/intent').Reply }
+  'ops.confirm': (id: string) => string
+  'ops.commands': () => { text: string; at: string }[]
+  'ops.clearCommands': () => void
+  'ops.context': (o: { view: string | null; text: string; projectId?: number | null }) => import('./ops/intent').Context
+  'ops.flows': () => (import('./ops/flow').Flow & { problems: import('./ops/flow').Problem[] })[]
+  'ops.flow': (id: number) => import('./ops/flow').Flow & { problems: import('./ops/flow').Problem[]; versions: { version: number; at: string; steps: number }[] }
+  'ops.checkFlow': (g: import('./ops/flow').FlowGraph) => import('./ops/flow').Problem[]
+  'ops.saveFlow': (o: { id?: number; name: string; description?: string; graph: import('./ops/flow').FlowGraph }) => import('./ops/flow').Flow
+  'ops.useTemplate': (id: string) => import('./ops/flow').Flow
+  'ops.enableFlow': (id: number, on: boolean) => import('./ops/flow').Flow
+  'ops.removeFlow': (id: number) => void
+  'ops.restoreFlow': (id: number, version: number) => import('./ops/flow').Flow
+  'ops.runFlow': (id: number, test: boolean) => number
+  'ops.runs': (flowId?: number) => (Omit<import('./ops/flow').FlowRun, 'graph' | 'vars'> & { ask: string | null })[]
+  'ops.run': (id: number) => import('./ops/flow').FlowRun & { steps: import('./ops/flow').StepState[] }
+  'ops.cancelRun': (id: number) => void
+  'ops.retryRun': (id: number) => void
+  'ops.answer': (runId: number, node: string, yes: boolean) => void
+  'ops.questions': () => { runId: number; node: string; flow: string; title: string; detail: string; at: string }[]
+  'ops.flowTools': () => { name: string; what: string; asks: boolean }[]
+  'ops.health': () => { checks: import('./ops/arch').Check[]; methods: import('./ops/arch').MethodStat[]; vulnerable: { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean }[]; packagesAt: string | null; recommendations: import('./ops/arch').Recommendation[] }
+  'ops.checkPackages': () => { checked: number; found: number }
+  'ops.architecture': () => Omit<import('./ops/arch').ArchMap, 'packages' | 'modules'> & { packages: { total: number; shipped: number; direct: number }; cycles: string[][]; modules: (import('./ops/arch').ArchModule & { usedBy: string[] })[] }
+  'ops.recommend': (id: string) => string
+  'ops.fault': (place: string, message: string) => void
+  'res.list': () => (import('./ops/research').ResProject & { sources: number; findings: number; hypotheses: number; open: number })[]
+  'res.get': (id: number) => import('./ops/research').ResFull
+  'res.create': (o: { title: string; goal?: string; projectId?: number | null }) => number
+  'res.update': (id: number, p: Partial<Pick<import('./ops/research').ResProject, 'title' | 'goal' | 'topic' | 'status' | 'conclusion' | 'projectId'>>) => void
+  'res.remove': (id: number) => void
+  'res.addQuestion': (id: number, text: string) => number
+  'res.answerQuestion': (id: number, answer: string) => void
+  'res.questionToTask': (id: number) => number
+  'res.addHypothesis': (id: number, text: string) => number
+  'res.decide': (id: number, v: '' | 'accepted' | 'rejected' | 'parked', note?: string) => void
+  'res.addNote': (id: number, text: string) => void
+  'res.del': (kind: 'question' | 'hypothesis' | 'source' | 'finding' | 'note', id: number) => void
+  'res.addSource': (id: number, o: { ref: string; title?: string; authors?: string; publisher?: string; year?: number | null; type?: import('./ops/research').SourceType }) => { id: number; note: string }
+  'res.rateSource': (id: number, o: { type?: import('./ops/research').SourceType; score?: number; year?: number | null; authors?: string; title?: string; note?: string }) => void
+  'res.addFinding': (id: number, o: { text: string; sourceId?: number | null; basis?: 'quoted' | 'yours'; links?: { hypothesisId: number; stance: import('./ops/research').Stance }[] }) => number
+  'res.link': (finding: number, hypothesis: number, stance: import('./ops/research').Stance | null) => void
+  'res.accept': (finding: number, yes: boolean) => void
+  'res.suggest': (id: number, o: { text: string; sourceId?: number | null }) => { added: number; dropped: number }
+  'res.fromReport': (reportId: number) => { id: number; title: string; sources: number }
+  'res.candidates': () => { id: number; label: string; detail: string }[]
+  'res.addCandidate': (id: number, candidate: number) => number
+  'res.remember': (id: number) => string
+  'res.export': (id: number, as: 'markdown' | 'bibtex' | 'references') => string
   'sec.overview': () => SysAny
   'sec.check': (only?: string[]) => { ran: number; failed: number }
   'sec.accounts': () => SysAny[]
@@ -1533,6 +1587,8 @@ export const RPC_METHODS: RpcMethod[] = [
   'wlab.defaults', 'wlab.trade', 'wlab.flows', 'wlab.supply', 'wlab.power', 'wlab.futures', 'wlab.history', 'wlab.historyYear', 'wlab.timeline', 'wlab.worlds', 'wlab.world', 'wlab.saveWorld', 'wlab.deleteWorld', 'wlab.runWorld', 'wlab.projects', 'wlab.saveProject', 'wlab.deleteProject', 'wlab.update', 'wlab.duplicate', 'wlab.runs', 'wlab.analyse', 'wlab.suggest', 'wlab.command', 'wlab.report', 'wlab.export',
   'lab.overview', 'lab.feed', 'lab.detail', 'lab.setStage', 'lab.acceptRecommendation', 'lab.save', 'lab.compare', 'lab.habitability', 'lab.weights', 'lab.setWeights', 'lab.missions', 'lab.templates', 'lab.suggest', 'lab.createMission', 'lab.rerunMission', 'lab.deleteMission', 'lab.weekly', 'lab.weeklyArchive', 'lab.report', 'lab.reports', 'lab.reportGet', 'lab.refresh',
   'kg.create', 'kg.update', 'kg.retire', 'kg.merge', 'kg.asOf', 'kg.changes', 'kg.analytics', 'kg.integrity', 'kg.relations', 'kg.sources', 'kg.syncNow',
+  // Operations and the Research Workspace
+  'ops.overview', 'ops.timeline', 'ops.events', 'ops.search', 'ops.command', 'ops.confirm', 'ops.commands', 'ops.clearCommands', 'ops.context', 'ops.flows', 'ops.flow', 'ops.checkFlow', 'ops.saveFlow', 'ops.useTemplate', 'ops.enableFlow', 'ops.removeFlow', 'ops.restoreFlow', 'ops.runFlow', 'ops.runs', 'ops.run', 'ops.cancelRun', 'ops.retryRun', 'ops.answer', 'ops.questions', 'ops.flowTools', 'ops.health', 'ops.checkPackages', 'ops.architecture', 'ops.recommend', 'ops.fault', 'res.list', 'res.get', 'res.create', 'res.update', 'res.remove', 'res.addQuestion', 'res.answerQuestion', 'res.questionToTask', 'res.addHypothesis', 'res.decide', 'res.addNote', 'res.del', 'res.addSource', 'res.rateSource', 'res.addFinding', 'res.link', 'res.accept', 'res.suggest', 'res.fromReport', 'res.candidates', 'res.addCandidate', 'res.remember', 'res.export',
   'sec.overview', 'sec.check', 'sec.accounts', 'sec.addAccount', 'sec.removeAccount', 'sec.answer', 'sec.credentials', 'sec.addEmail', 'sec.removeEmail', 'sec.checkPassword', 'sec.decide', 'sec.removeFolder', 'sec.saveRotation', 'sec.removeRotation', 'sec.devices', 'sec.trust', 'sec.permissions', 'sec.review', 'sec.network', 'sec.threats', 'sec.incidents', 'sec.case', 'sec.investigate', 'sec.stepDone', 'sec.incidentReport', 'sec.report', 'sec.reports', 'sec.actions', 'sec.propose', 'sec.approve', 'sec.decline', 'sec.graph', 'sec.explain', 'sec.settings', 'sec.setSettings', 'sec.audit', 'sec.open', 'sec.addFolder',
   'anom.predictions', 'anom.process', 'anom.investigate', 'anom.timeline', 'anom.workflows', 'anom.saveWorkflow', 'anom.deleteWorkflow', 'anom.decline', 'anom.learning', 'anom.resetBaseline', 'anom.report', 'anom.storage', 'anom.healthHistory', 'anom.overview', 'anom.scan', 'anom.live', 'anom.list', 'anom.incidents', 'anom.incident', 'anom.ai', 'anom.decide', 'anom.decideIncident', 'anom.preview', 'anom.act', 'anom.map', 'anom.analytics', 'anom.setSettings', 'anom.folders', 'anom.addFolder', 'anom.removeFolder', 'anom.rules', 'anom.saveRule', 'anom.deleteRule', 'anom.learned', 'anom.forget', 'anom.resetBaselines', 'anom.audit',
   'sysi.status', 'sysi.setSettings', 'sysi.health', 'sysi.processes', 'sysi.process', 'sysi.explain', 'sysi.thermal', 'sysi.battery', 'sysi.miners', 'sysi.security', 'sysi.startup', 'sysi.loginItems', 'sysi.network', 'sysi.recommendations', 'sysi.caches', 'sysi.updates', 'sysi.history', 'sysi.reports', 'sysi.findings', 'sysi.setFinding', 'sysi.audit', 'sysi.terminate', 'sysi.quit', 'sysi.disableStartup', 'sysi.quarantineFile', 'sysi.quarantine', 'sysi.restore', 'sysi.trashCaches', 'sysi.check',

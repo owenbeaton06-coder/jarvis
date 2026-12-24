@@ -2,10 +2,9 @@
 // wake word, system monitor, macOS calendar, command mode) are not shown. Wide screens get the
 // HUD layout; phones get their own interface (src/web/mobile).
 import { useEffect, useState } from 'react'
-import { BookOpen, Brain, Cloud, CloudOff, LayoutDashboard, Newspaper, Settings as Gear } from 'lucide-react'
+import { Brain, Cloud, CloudOff, LayoutDashboard, Newspaper, Settings as Gear } from 'lucide-react'
 import { Toasts } from './components/Toasts'
 import { ClockWeather } from './panels/ClockWeather'
-import { IntelCentre } from './panels/IntelCentre'
 import { Comms } from './panels/Comms'
 import { BriefingPanel } from './panels/BriefingPanel'
 import { Settings } from './settings/Settings'
@@ -69,30 +68,6 @@ export function WebApp() {
       <Workspaces />
       <Settings />
       <Toasts />
-    </div>
-  )
-}
-
-function TodayCard({ compact }: { compact?: boolean }) {
-  const news = useStore((s) => s.news)
-  return (
-    <div className={`hud-panel ${compact ? 'flex items-center gap-3 p-2.5' : 'flex min-h-0 flex-1 flex-col p-3'}`}>
-      <button className="hud-btn primary flex w-fit items-center gap-2" onClick={() => useStore.setState({ briefingOpen: true })}>
-        <BookOpen size={14} /> Daily briefing
-      </button>
-      {!compact && (
-        <div className="mt-3 min-h-0 flex-1 overflow-y-auto scroll-thin">
-          <div className="hud-label mb-2">Headlines</div>
-          {news.slice(0, 12).map((n) => (
-            <a key={n.link} href={n.link} target="_blank" rel="noreferrer noopener" className="mb-2 block text-[13.5px] leading-snug text-ink/85 hover:text-accent">
-              {n.title}
-              <span className="ml-1 text-[11px] text-faint">{n.source}</span>
-            </a>
-          ))}
-          <p className="mt-4 text-[12px] text-muted">Calendar, reminders, voice and system controls live in the JARVIS Mac app. Everything else here is your same JARVIS.</p>
-        </div>
-      )}
-      {compact && <span className="text-[12.5px] text-muted">Calendar, voice and system controls are in the Mac app.</span>}
     </div>
   )
 }

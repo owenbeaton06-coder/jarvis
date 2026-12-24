@@ -63,7 +63,7 @@ export interface SaveOptions {
 }
 
 export interface Recall {
-  memories: (Memory & { score: number })[]
+  memories: (Memory & { score: number; /** Why it was found: closeness of meaning (0–1) and whether words matched. */ why?: { meaning: number; words: boolean } })[]
   episodes: (Episode & { score: number })[]
 }
 
@@ -291,14 +291,14 @@ export class MemoryService {
         const ageDays = (now - Date.parse(m.lastUsedAt ?? m.updatedAt)) / 86400_000
         const imp = Math.min(3, Math.max(1, m.importance))
         const score = (v ? 0.65 * sem + 0.25 * k : k) + 0.04 * (imp - 2) + 0.03 * Math.exp(-ageDays / 60) + 0.03 * (Math.min(m.useCount, 10) / 10)
-        return { id: m.id, score, relevant }
+        return { id: m.id, score, relevant, why: { meaning: sem, words: k > 0 } }
       })
       .filter((m) => m.relevant)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
-      .flatMap(({ id, score }) => {
+      .flatMap(({ id, score, why }) => {
         const m = this.repos.memories.get(id)
-        return m ? [{ ...m, score }] : []
+        return m ? [{ ...m, score, why }] : []
       })
 
     let episodes: Recall['episodes'] = []

@@ -81,8 +81,7 @@ describe('AUDIT job engine', () => {
     vi.useFakeTimers()
     try {
       let starts = 0
-      let reminded = 0
-      const t = engine({ agent: () => (starts++, never()), reminder: async () => (reminded++, { result: 'ok' }) }, { concurrency: 1 })
+      const t = engine({ agent: () => (starts++, never()), reminder: async () => ({ result: 'ok' }) }, { concurrency: 1 })
       const j = t.e.create({ kind: 'agent', title: 'Stuck agent', maxAttempts: 3 })
       await t.e.tick()
       await vi.advanceTimersByTimeAsync(10)

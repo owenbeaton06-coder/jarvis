@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity, Archive, AudioLines, BarChart3, Bell, Box, BrainCircuit, Camera, CandlestickChart, Clapperboard, Code2, Compass, Cpu, Crown, FileText, Film, Globe2,
-  FlaskConical, FolderKanban, Gauge, GitBranch, Globe, GraduationCap, History, Landmark, LayoutGrid, Laptop, Library, ListChecks, Mail, MessageCircle,
+  FlaskConical, FolderKanban, Gauge, HeartPulse, GitBranch, Globe, GraduationCap, History, Landmark, LayoutGrid, Laptop, Library, ListChecks, Mail, MessageCircle,
   MessagesSquare, Mic, Music, Network, Newspaper, Orbit, Radar, FileSearch, NotebookText, ShieldCheck, Paintbrush, Palette, Phone, PieChart, Plug, Receipt, RefreshCcw, ScanFace, Search, Share2,
   Smartphone, Smile, Sparkles, Star, Stethoscope, StickyNote, Target, Terminal, TrendingUp, Trophy, UserRound, Users, Wallet, Workflow, Wrench, X, Zap
 } from 'lucide-react'
@@ -16,7 +16,7 @@ import { openModule } from '../systems/Systems'
 
 const ICONS: Record<string, typeof Star> = {
   Activity, Archive, AudioLines, BarChart3, Bell, Box, BrainCircuit, Camera, CandlestickChart, Clapperboard, Code2, Compass, Cpu, Crown, FileText, Film, Globe2,
-  FlaskConical, FolderKanban, Gauge, GitBranch, Globe, GraduationCap, History, Landmark, Laptop, Library, ListChecks, Mail, MessageCircle, MessagesSquare,
+  FlaskConical, FolderKanban, Gauge, HeartPulse, GitBranch, Globe, GraduationCap, History, Landmark, Laptop, Library, ListChecks, Mail, MessageCircle, MessagesSquare,
   Mic, Music, Network, Newspaper, Orbit, Radar, FileSearch, NotebookText, ShieldCheck, Paintbrush, Palette, Phone, PieChart, Plug, Receipt, RefreshCcw, ScanFace, Share2, Smartphone, Smile, Sparkles,
   Stethoscope, StickyNote, Target, Terminal, TrendingUp, Trophy, UserRound, Users, Wallet, Workflow, Wrench, Zap
 }

@@ -90,7 +90,6 @@ export class FinanceService {
     const importId = Number(db.prepare('INSERT INTO fin_imports (account_id, file_name, file_hash, mapping, created_at) VALUES (?, ?, ?, ?, ?)').run(accountId, fileName.slice(0, 200), fileHash, JSON.stringify(m), new Date().toISOString()).lastInsertRowid)
     const seen = new Map<string, number>()
     const insert = db.prepare('INSERT INTO fin_import_rows (import_id, line, posted_at, amount_minor, description, dedupe_key, duplicate_of, include, issue, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    let n = 0
     const body = rows.slice(m.header ? 1 : 0)
     db.transaction(() => {
       body.forEach((r, i) => {
@@ -123,7 +122,6 @@ export class FinanceService {
           dupe = this.ledger.byDedupeKey(accountId, key)?.id ?? (k === 1 ? (this.ledger.lookalike(accountId, date!, amount!)?.id ?? null) : null)
         }
         insert.run(importId, line, date, amount, description || null, key, dupe, issue || dupe ? 0 : 1, issue, issue ? null : this.suggestCategory(description, null, amount!))
-        n++
       })
     })()
     return this.importPreview(importId)

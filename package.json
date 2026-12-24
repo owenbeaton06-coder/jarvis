@@ -1,7 +1,7 @@
 {
   "name": "jarvis",
   "productName": "JARVIS",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "J.A.R.V.I.S. — a personal AI operating system for macOS",
   "main": "./out/main/index.js",
   "author": "Owen Beaton",

@@ -58,6 +58,8 @@ export interface ToolServices {
   devcentre?: import('../devcentre/service').DevCentre
   /** System Intelligence investigations and approved system actions (Mac only). */
   sysintel?: import('../sysintel/service').SysIntel
+  /** Anomaly Detection (Mac only). */
+  anomaly?: import('../anomaly/service').AnomalyEngine
   /** Exoplanet Research Laboratory (Mac only). */
   planetLab?: import('../science/lab').PlanetLab
   /** World Simulator (Mac only). */

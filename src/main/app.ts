@@ -40,6 +40,7 @@ import { routeGroups } from './llm/toolRouter'
 import { createSonicModule, type SonicModule } from './sonic/module'
 import { DevCentre } from './devcentre/service'
 import { SysIntel } from './sysintel/service'
+import { AnomalyEngine } from './anomaly/service'
 import { PlanetLab } from './science/lab'
 import { WorldSim } from './worldsim/service'
 import { createCommsModule, type CommsModule } from './comms/module'
@@ -177,6 +178,7 @@ async function openStripe(url: string): Promise<void> {
 const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
 
 const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
+const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
 
 const HISTORY_INPUT = z.object({
@@ -344,6 +346,31 @@ export class JarvisApp {
       changed: () => this.emit({ type: 'data-changed', entity: 'sysintel' })
     })
     return this.sysIntel
+  }
+
+  /** Anomaly Detection Intelligence (on top of System Intelligence and your saved records). */
+  private anomalyEngine: AnomalyEngine | null = null
+  get anomaly(): AnomalyEngine {
+    if (this.anomalyEngine) return this.anomalyEngine
+    const e = new AnomalyEngine({
+      db: this.repos.db.$raw,
+      dataDir: this.paths.dataDir,
+      sys: this.sysintel,
+      notify: (title, body, level) => this.notifier?.notify(title, body, 'anomaly', level),
+      changed: () => this.emit({ type: 'data-changed', entity: 'anomaly' }),
+      log: this.log,
+      ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
+      connections: () => this.vault.status().filter((s) => s.configured && !/^account_/.test(s.name)).map((s) => s.name),
+      remember: (text) => this.memory.save(text, { category: 'system', source: 'user', importance: 0.5, approved: true }),
+      trigger: (data) => void this.autonomy?.trigger('anomaly.detected', data)
+    })
+    this.sysintel.onTick = (procs, t) => e.onProcesses(procs, t)
+    return (this.anomalyEngine = e)
+  }
+  /** System Intelligence and Anomaly Detection run together: one reading of the Mac serves both. */
+  startMonitoring(): void {
+    this.anomaly.start()
+    this.sysintel.start()
   }
 
   /** Exoplanet Research Laboratory (on top of Planet Discovery's data). */
@@ -783,6 +810,9 @@ export class JarvisApp {
         },
         get worldSim() {
           return app.world
+        },
+        get anomaly() {
+          return app.anomaly
         },
         get worldLab() {
           return app.worldLab
@@ -2396,7 +2426,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -2437,10 +2467,12 @@ export class JarvisApp {
       this.notifier.stop()
       this.monitor.stop()
       this.sysIntel?.stop()
+    this.anomalyEngine?.stop()
+      this.anomalyEngine?.stop()
     } else if (!first) {
       this.notifier.start()
       this.monitor.start()
-      if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) this.sysintel.start()
+      if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) this.startMonitoring()
     }
   }
 
@@ -2851,6 +2883,7 @@ export class JarvisApp {
     for (const m of this.modules) void Promise.resolve(m.stop?.()).catch(() => undefined)
     this.devCentre?.stop()
     this.sysIntel?.stop()
+    this.anomalyEngine?.stop()
     this.worldSim?.stop()
     this.companion?.destroy()
     if (this.lastConversation) {
@@ -3167,6 +3200,23 @@ export class JarvisApp {
   }
 
   /**
+   * CLI bridge (`--trade=<JSON>`): a trade the user made at their broker. It goes through the same checked
+   * handler as the TickR screen, so it is audited and can be undone there. Result in trade.json.
+   */
+  async tradeToFile(arg: string): Promise<string> {
+    const done = (o: Record<string, unknown>) => (this.writeResult('trade.json', o), join(this.paths.dataDir, 'trade.json'))
+    try {
+      if (this.locked) return done({ ok: false, error: 'JARVIS is signed out.' })
+      const { shares, price, ...t } = z.object({ accountId: z.number(), symbol: z.string(), exchange: z.string().optional(), side: z.enum(['buy', 'sell']), date: z.string(), shares: z.number().positive(), price: z.number().positive(), currency: z.string().optional(), name: z.string().optional() }).strict().parse(JSON.parse(arg))
+      const r = await this.handlers()['tickr.recordTrade']({ ...t, quantityMicro: Math.round(shares * 1e6), priceMicro: Math.round(price * 1e6) })
+      this.emit({ type: 'data-changed', entity: 'finance' })
+      return done({ ok: true, trade: r.trade, holdings: this.finance.ledger.holdings(t.accountId) })
+    } catch (e) {
+      return done({ ok: false, error: (e as Error).message })
+    }
+  }
+
+  /**
    * CLI bridge (`--learn=<text | file path | URL>`): things the user shares through Claude Code become
    * JARVIS's knowledge. Videos are watched; files are read into a note; text is remembered (long text
    * becomes a note plus a memory pointing to it). Result in learn.json.
@@ -3459,7 +3509,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -3872,6 +3922,19 @@ export class JarvisApp {
       'lab.reports': () => this.lab.reports(),
       'lab.reportGet': (id: number) => this.lab.reportGet(z.number().int().positive().parse(id)),
       'lab.refresh': () => this.lab.refresh(),
+      ...(Object.fromEntries(ANOM_METHODS.map((m) => [m, (...a: unknown[]) => (this.anomaly.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `anom.${string}`>>, 'anom.addFolder'>),
+      'anom.addFolder': async (path) => {
+        // The folder always comes from the system picker; a path is accepted only in isolated test profiles.
+        let dir = process.env.JARVIS_USER_DATA && path ? z.string().max(1000).parse(path) : null
+        if (!dir) {
+          const opts = { title: 'Choose a folder for JARVIS to watch', buttonLabel: 'Watch this folder', properties: ['openDirectory' as const] }
+          const r = this.window ? await dialog.showOpenDialog(this.window, opts) : await dialog.showOpenDialog(opts)
+          dir = r.canceled ? null : (r.filePaths[0] ?? null)
+        }
+        if (!dir) return false
+        await this.anomaly.addFolder(dir)
+        return true
+      },
       ...(Object.fromEntries(SYSI_METHODS.map((m) => [m, (...a: unknown[]) => (this.sysintel.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `sysi.${string}`>>),
       ...(Object.fromEntries(DEV_METHODS.map((m) => [m, (...a: unknown[]) => (this.dev.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `dev.${string}`>>),
       'jobs.list': (statuses) => this.repos.jobs.list({ statuses, limit: 300 }),

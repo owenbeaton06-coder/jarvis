@@ -1,5 +1,18 @@
 # JARVIS release notes
 
+## 0.8.0 (2026-12-24)
+
+- **Anomaly Detection.** JARVIS learns what is normal for this Mac and your records, and explains what is not. Every finding shows how serious it is and, separately, how sure JARVIS is.
+  - **Monitors:** CPU, memory, GPU and traffic; app behaviour and memory leaks; unfamiliar programs; heat, battery and disk; crashes; macOS security settings; sign-ins and accounts on this Mac; network connections; folders you choose; imported transactions, your portfolio and financial records; and your own rules.
+  - **Investigations:** related signals are grouped into one report with evidence, a timeline, possible explanations and what to do.
+  - **Relationship map, history and accuracy**, with accuracy based only on findings you reviewed.
+  - **Nothing is changed without approval.** Each action shows its effect and how to undo it first, and is written to a record that can't be edited.
+  - **Notifications:** critical and high at once, medium grouped, plus daily and weekly summaries.
+  - **Honest gaps:** exact temperatures, which app opened a file, online-account sign-ins and live bank activity are listed as unavailable. App permissions need Full Disk Access.
+  - Network addresses are compared on this Mac with public threat lists (abuse.ch, Spamhaus, Emerging Threats). Your connections are not sent anywhere.
+- **Fix:** System Intelligence history no longer stores impossible network speeds.
+- **Fix:** the website's own pictures and code files no longer count toward its request limit, so moving around quickly can't lock you out.
+
 ## 0.7.0 (2026-12-23)
 
 - **World Simulator 2.0.** Twelve sections built on the existing simulator; earlier scenarios still open. Results are model projections with ranges, not forecasts.

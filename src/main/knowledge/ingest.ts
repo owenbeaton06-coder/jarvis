@@ -506,6 +506,16 @@ export const ADAPTERS: Adapter[] = [
     }
   },
   {
+    // Anomaly Detection: investigations worth remembering (medium and above).
+    type: 'anomaly_incident',
+    rows: (db) => all(db, 'anom_incidents', "SELECT id, uid, title, severity, status, report, opened_at FROM anom_incidents WHERE severity IN ('medium','high','critical') AND status NOT IN ('merged','false_positive')").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const rep = J<{ what?: string; when?: string }>(r.report, {})
+      const id = w.self({ type: 'event', name: S(r.title), description: `Unusual activity (${S(r.severity)}, ${S(r.status)}). ${rep.what ?? ''} ${rep.when ?? ''}`.trim(), meta: { kind: 'anomaly', uid: S(r.uid) }, trust: 'inferred', confidence: 0.7, importance: r.severity === 'medium' ? 0.35 : 0.6, access: 'personal', validFrom: new Date(Number(r.opened_at)).toISOString() })
+      w.edge(id, w.ref('self'), 'belongs_to', 'Found by Anomaly Detection on your Mac')
+    }
+  },
+  {
     // World Simulator: saved what-if scenarios (hypothetical model projections, labelled as such).
     type: 'wsim_scenario',
     rows: (db) => all(db, 'wsim_scenarios', 'SELECT id, name, spec, summary, created_at FROM wsim_scenarios').map((r) => ({ id: S(r.id), row: r })),

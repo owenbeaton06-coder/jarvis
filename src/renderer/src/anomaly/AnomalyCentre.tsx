@@ -32,17 +32,17 @@ export const Panel = ({ title, right, children, className = '', testid }: { titl
 )
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-2 text-[12.5px] text-muted">{children}</p>
 
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], every = 0): [T | null, () => void, string | null] {
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], every = 0, also = ''): [T | null, () => void, string | null] {
   const [d, setD] = useState<T | null>(null)
   const [err, setErr] = useState<string | null>(null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const load = useCallback(() => void fn().then((x) => (setD(x), setErr(null)), (e) => setErr(errText(e))), deps)
   useEffect(() => {
     load()
-    const off = window.jarvis.on((e) => e.type === 'data-changed' && e.entity === 'anomaly' && load())
+    const off = window.jarvis.on((e) => e.type === 'data-changed' && (e.entity === 'anomaly' || e.entity === also) && load())
     const t = every ? setInterval(() => document.visibilityState === 'visible' && load(), every) : null
     return () => (off(), t ? clearInterval(t) : undefined)
-  }, [load, every])
+  }, [load, every, also])
   return [d, load, err]
 }
 
@@ -234,7 +234,7 @@ function Cases({ open, setOpen }: { open: number | null; setOpen: (i: number | n
   )
 }
 
-function Case({ id }: { id: number }) {
+export function Case({ id }: { id: number }) {
   const [c, load, err] = useLoad<any>(() => call('anom.incident', id), [id])
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState<{ a: number; act: string; label: string; effect: string; undo: string } | null>(null)

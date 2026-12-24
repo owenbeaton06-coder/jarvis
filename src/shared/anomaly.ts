@@ -318,6 +318,8 @@ const PATTERNS: { a: RegExp; b: RegExp; why: string }[] = [
   { a: /^(new-program|finding)$/, b: /^(threat-ip|new-network-app|upload|tx)$/, why: 'An unfamiliar program and unusual network activity happened together.' },
   { a: /^(mass-.*|protected-file|new-executable)$/, b: /^(new-program|finding|app-cpu)$/, why: 'File changes and unusual program behaviour happened together.' },
   { a: /^(mac-account|admin|posture|sharing|protected-file)$/, b: /^(failed-logins|auth-rate|remote-login)$/, why: 'Account or security settings changed around unusual sign-in activity.' },
+  { a: /^(signin-alert|unknown-device|lookalike)$/, b: /^(breach|secret|pwned-key|remote-login|permission|extension)$/, why: 'A sign-in alert close in time to an exposed login or a new permission.' },
+  { a: /^(persistence|new-program|new-executable)$/, b: /^(permission|new-network-app|threat-ip|posture)$/, why: 'New software appeared around the time a protection, permission or connection changed.' },
   { a: /^crash/, b: /^(leak|mem)$/, why: 'Crashes happened while memory use was climbing.' },
   { a: /^(battery|thermal)$/, b: /^(cpu|app-cpu|gpu)$/, why: 'Heat or battery drain matches heavy processor use.' },
   { a: /^(cpu|gpu|mem)$/, b: /^(app-cpu|leak)$/, why: 'This app is a likely source of the overall load.' }

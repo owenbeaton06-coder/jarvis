@@ -296,6 +296,45 @@ export class AnomalyEngine {
     return { ran, found: found.length }
   }
 
+  // ======================================================== other modules (Cybersecurity Centre)
+  /** Findings from another module join the same engine: one list, one set of investigations, one history.
+   *  `quiet` when the module tells the user itself. Returns the ids that are new. */
+  submit(ds: Detection[], quiet = false, t = Date.now()): number[] {
+    const fresh = ds.map((d) => this.record(d, t)).filter((x) => x !== null && x.isNew).map((x) => x!.id)
+    if (!fresh.length) return []
+    this.quiet = quiet
+    try { this.investigate(t) } finally { this.quiet = false }
+    this.settled = this.settled.then(() => this.insight.work(t)).then(() => this.insight.respond(fresh, t)).catch((e) => this.d.log('anomaly follow-up failed', e))
+    this.d.changed()
+    return fresh
+  }
+  /** The cause is gone and was checked again (a key was removed, an update was installed). */
+  settle(key: string, note: string): boolean {
+    const t = Date.now()
+    const n = this.x("UPDATE anom_anomalies SET status = 'resolved', ended_at = ?, note = ? WHERE key = ? AND status IN ('open','investigating','confirmed')", t, note.slice(0, 500), key).changes
+    if (n) (this.closeIncidents(t), this.audit('JARVIS', 'resolved', key, note), this.d.changed())
+    return n > 0
+  }
+  /** Adds a line to the one sealed audit log. */
+  note(actor: string, action: string, target: string, result: string): void {
+    this.audit(actor, action, target, result)
+  }
+  private quiet = false
+  /** Who is talking to whom right now, and which addresses are on a threat list. */
+  networkView() {
+    const names = new Map(this.procs.map((p) => [p.pid, appOf(p)]))
+    const lists = this.settings().threatLists ? this.lists : []
+    const by = new Map<string, { app: string; remotes: Map<string, { ip: string; port: number | null; listed: string | null }>; open: Set<string> }>()
+    for (const c of this.lastConns) {
+      const app = names.get(c.pid) ?? c.proc
+      const e = by.get(app) ?? { app, remotes: new Map(), open: new Set<string>() }
+      if (c.remote && c.state === 'ESTABLISHED' && !A.isPrivate(c.remote)) e.remotes.set(c.remote, { ip: c.remote, port: c.remotePort, listed: LISTS.find((l) => A.inRanges(c.remote!, lists.find((x) => x.id === l.id)?.ranges ?? []))?.name ?? null })
+      if (c.state === 'LISTEN' && !/^(?:127\.|localhost|\[?::1)/.test(c.local)) e.open.add(c.local.replace(/^.*:/, ''))
+      by.set(app, e)
+    }
+    return { at: this.lastRun.get('network')?.at ?? null, lists: LISTS.map((l) => { const x = lists.find((y) => y.id === l.id); return { name: l.name, at: x?.at ?? null, entries: x?.ranges.length ?? 0 } }), apps: [...by.values()].filter((e) => e.remotes.size || e.open.size).map((e) => ({ app: e.app, remotes: [...e.remotes.values()], open: [...e.open] })).sort((a, b) => Number(b.remotes.some((r) => r.listed)) - Number(a.remotes.some((r) => r.listed)) || b.remotes.length - a.remotes.length) }
+  }
+
   // ======================================================== recording
   private row = (r: Record<string, unknown>): Anomaly => ({ id: r.id, uid: r.uid, key: r.key, detectedAt: r.detected_at, beganAt: r.began_at, lastSeen: r.last_seen, endedAt: r.ended_at, count: r.count, category: r.category, detector: r.detector, method: r.method, severity: r.severity, confidence: r.confidence, title: r.title, resource: r.resource, resourceType: r.resource_type, observed: r.observed, expected: r.expected, value: r.value, evidence: JSON.parse(r.evidence as string), explanations: JSON.parse(r.explanations as string), actions: JSON.parse(r.actions as string), entities: JSON.parse(r.entities as string), status: r.status, incidentId: r.incident_id, note: r.note }) as unknown as Anomaly
   record(d: Detection, t: number): { id: number; isNew: boolean } | null {
@@ -474,6 +513,7 @@ export class AnomalyEngine {
   private announce(sev: Severity, title: string, a: Anomaly): void {
     const s = this.settings()
     if (A.sevRank(sev) >= 3) this.d.trigger?.({ severity: sev, category: 'anomaly', title, detail: a.observed })
+    if (this.quiet) return
     // System Intelligence already announces its own serious findings.
     if (a.detector === 'finding' && this.d.sys.status().settings.notify && !title.includes(' related signal')) return
     if (sev === 'critical' && s.notifyCritical) this.d.notify('Critical: needs your attention', `${title}. ${a.observed}.`, 'error')

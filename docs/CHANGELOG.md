@@ -1,5 +1,14 @@
 # JARVIS release notes
 
+## 0.12.0 — Cybersecurity Centre
+
+- **Security score with reasons.** Six areas, each with its own score. Areas JARVIS cannot see lower the "seeing" figure and never count as safe. An open serious finding limits the score.
+- **Accounts.** A checklist per account for two-step verification, passkeys, recovery details, unique password, connected apps and signed-in devices, with links to each company's own page. What JARVIS read itself and what you ticked are always labelled apart. GitHub can be read directly with a read-only token.
+- **Credentials.** Checks a password against known leaks without sending it, watches addresses for breaches (needs your own Have I Been Pwned key), finds keys left in the project folders you choose, and reminds you to change old ones. Keys and passwords are never stored or shown.
+- **Devices, permissions and network.** Mac protections, macOS and app updates against public lists of exploited flaws, startup items, signed-in devices, app permissions, browser extensions and live connections against threat lists.
+- **Threats and incident response.** Findings join Anomaly Detection's engine, so there is one list, one history and one sealed audit log. A security agent gathers evidence, says what is verified and what is only suspected, and writes a response plan and an incident report. Every change waits for your approval.
+- **Everywhere else.** Security map and Knowledge Graph links, chat and voice, a Cybersecurity Agent in the workforce, the `security.alert` automation trigger, a daily check and a weekly report.
+
 ## 0.11.0 (2026-12-24)
 
 - **Notion Intelligence.** Open it from All features. Connect with one token; JARVIS sees only the pages you share with it in Notion.

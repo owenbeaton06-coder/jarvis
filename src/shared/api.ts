@@ -1331,6 +1331,45 @@ export interface Rpc {
   'anom.report': (kind: 'daily' | 'weekly' | 'security' | 'recurring' | 'predictions' | 'investigations' | 'optimization') => { title: string; body: string }
   'anom.storage': () => { lines: string[]; rows: { path: string; kb: number; grew: number | null }[] }
   'anom.healthHistory': (days?: number) => { metric: string; t: number; v: number }[]
+  'sec.overview': () => SysAny
+  'sec.check': (only?: string[]) => { ran: number; failed: number }
+  'sec.accounts': () => SysAny[]
+  'sec.addAccount': (o: { provider: string; name?: string; ident?: string }) => number
+  'sec.removeAccount': (id: number) => void
+  'sec.answer': (id: number, c: import('./security').CheckId, ok: boolean | null) => void
+  'sec.credentials': () => SysAny
+  'sec.addEmail': (email: string) => number
+  'sec.removeEmail': (id: number) => void
+  'sec.checkPassword': (p: string) => { leaks: number | null; advice: import('./security').PasswordAdvice; error: string | null }
+  'sec.decide': (id: number, status: 'open' | 'fixed' | 'ignored') => void
+  'sec.removeFolder': (id: number) => void
+  'sec.saveRotation': (o: { label: string; changedAt?: number; everyDays: number }) => void
+  'sec.removeRotation': (id: number) => void
+  'sec.devices': () => SysAny
+  'sec.trust': (key: string, ok: boolean) => void
+  'sec.permissions': () => SysAny
+  'sec.review': (kind: string, key: string, ok: boolean) => void
+  'sec.network': () => SysAny
+  'sec.threats': () => SysAny
+  'sec.incidents': () => SysAny[]
+  'sec.case': (id: number) => SysAny
+  'sec.investigate': (id: number) => SysAny
+  'sec.stepDone': (id: number, step: string, done: boolean) => void
+  'sec.incidentReport': (id: number) => { title: string; body: string }
+  'sec.report': (kind: 'daily' | 'weekly') => { title: string; body: string }
+  'sec.reports': () => SysAny[]
+  'sec.actions': () => SysAny[]
+  'sec.propose': (kind: 'reset-permission' | 'disable-startup' | 'revoke-session' | 'revoke-device' | 'signout-others' | 'gitignore', target: string, incidentId?: number | null) => number
+  'sec.approve': (id: number, confirmed: boolean) => string
+  'sec.decline': (id: number) => void
+  'sec.graph': () => { nodes: import('./security').GNode[]; edges: import('./security').GEdge[] }
+  'sec.explain': (a: string, b: string) => string[] | null
+  'sec.settings': () => import('./security').SecSettings
+  'sec.setSettings': (p: Partial<import('./security').SecSettings>) => import('./security').SecSettings
+  'sec.audit': () => SysAny
+  'sec.open': (url: string) => void
+  /** Opens the folder picker; the path argument works only in isolated test profiles. */
+  'sec.addFolder': (path?: string) => number | null
   'sysi.status': () => SysAny
   'sysi.setSettings': (p: { background?: boolean; checkEveryMin?: number; notify?: boolean }) => SysAny
   'sysi.health': () => SysAny
@@ -1494,6 +1533,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'wlab.defaults', 'wlab.trade', 'wlab.flows', 'wlab.supply', 'wlab.power', 'wlab.futures', 'wlab.history', 'wlab.historyYear', 'wlab.timeline', 'wlab.worlds', 'wlab.world', 'wlab.saveWorld', 'wlab.deleteWorld', 'wlab.runWorld', 'wlab.projects', 'wlab.saveProject', 'wlab.deleteProject', 'wlab.update', 'wlab.duplicate', 'wlab.runs', 'wlab.analyse', 'wlab.suggest', 'wlab.command', 'wlab.report', 'wlab.export',
   'lab.overview', 'lab.feed', 'lab.detail', 'lab.setStage', 'lab.acceptRecommendation', 'lab.save', 'lab.compare', 'lab.habitability', 'lab.weights', 'lab.setWeights', 'lab.missions', 'lab.templates', 'lab.suggest', 'lab.createMission', 'lab.rerunMission', 'lab.deleteMission', 'lab.weekly', 'lab.weeklyArchive', 'lab.report', 'lab.reports', 'lab.reportGet', 'lab.refresh',
   'kg.create', 'kg.update', 'kg.retire', 'kg.merge', 'kg.asOf', 'kg.changes', 'kg.analytics', 'kg.integrity', 'kg.relations', 'kg.sources', 'kg.syncNow',
+  'sec.overview', 'sec.check', 'sec.accounts', 'sec.addAccount', 'sec.removeAccount', 'sec.answer', 'sec.credentials', 'sec.addEmail', 'sec.removeEmail', 'sec.checkPassword', 'sec.decide', 'sec.removeFolder', 'sec.saveRotation', 'sec.removeRotation', 'sec.devices', 'sec.trust', 'sec.permissions', 'sec.review', 'sec.network', 'sec.threats', 'sec.incidents', 'sec.case', 'sec.investigate', 'sec.stepDone', 'sec.incidentReport', 'sec.report', 'sec.reports', 'sec.actions', 'sec.propose', 'sec.approve', 'sec.decline', 'sec.graph', 'sec.explain', 'sec.settings', 'sec.setSettings', 'sec.audit', 'sec.open', 'sec.addFolder',
   'anom.predictions', 'anom.process', 'anom.investigate', 'anom.timeline', 'anom.workflows', 'anom.saveWorkflow', 'anom.deleteWorkflow', 'anom.decline', 'anom.learning', 'anom.resetBaseline', 'anom.report', 'anom.storage', 'anom.healthHistory', 'anom.overview', 'anom.scan', 'anom.live', 'anom.list', 'anom.incidents', 'anom.incident', 'anom.ai', 'anom.decide', 'anom.decideIncident', 'anom.preview', 'anom.act', 'anom.map', 'anom.analytics', 'anom.setSettings', 'anom.folders', 'anom.addFolder', 'anom.removeFolder', 'anom.rules', 'anom.saveRule', 'anom.deleteRule', 'anom.learned', 'anom.forget', 'anom.resetBaselines', 'anom.audit',
   'sysi.status', 'sysi.setSettings', 'sysi.health', 'sysi.processes', 'sysi.process', 'sysi.explain', 'sysi.thermal', 'sysi.battery', 'sysi.miners', 'sysi.security', 'sysi.startup', 'sysi.loginItems', 'sysi.network', 'sysi.recommendations', 'sysi.caches', 'sysi.updates', 'sysi.history', 'sysi.reports', 'sysi.findings', 'sysi.setFinding', 'sysi.audit', 'sysi.terminate', 'sysi.quit', 'sysi.disableStartup', 'sysi.quarantineFile', 'sysi.quarantine', 'sysi.restore', 'sysi.trashCaches', 'sysi.check',
   'dev.projects', 'dev.open', 'dev.createProject', 'dev.clone', 'dev.forget', 'dev.ls', 'dev.read', 'dev.write', 'dev.newEntry', 'dev.move', 'dev.trash', 'dev.reveal', 'dev.search', 'dev.files', 'dev.term.create', 'dev.term.write', 'dev.term.resize', 'dev.term.interrupt', 'dev.term.close', 'dev.term.list', 'dev.term.snapshot', 'dev.git.status', 'dev.git.stage', 'dev.git.unstage', 'dev.git.discard', 'dev.git.commit', 'dev.git.branches', 'dev.git.checkout', 'dev.git.merge', 'dev.git.abortMerge', 'dev.git.log', 'dev.git.show', 'dev.git.versions', 'dev.git.pull', 'dev.git.fetch', 'dev.git.push', 'dev.git.review', 'dev.agent.install', 'dev.agent.list', 'dev.agent.get', 'dev.agent.send', 'dev.agent.answer', 'dev.agent.interrupt', 'dev.agent.stop', 'dev.agent.reset', 'dev.agent.setMode', 'dev.task.list', 'dev.task.create', 'dev.task.approve', 'dev.task.pause', 'dev.task.resume', 'dev.task.cancel', 'dev.task.session', 'dev.lsp.servers', 'dev.lsp.open', 'dev.lsp.change', 'dev.lsp.saved', 'dev.lsp.close', 'dev.lsp.request', 'dev.diag.tools', 'dev.diag.run', 'dev.test.target', 'dev.test.run', 'dev.test.cancel', 'dev.test.history', 'dev.test.output', 'dev.debug.start', 'dev.debug.control', 'dev.debug.breakpoints', 'dev.debug.variables', 'dev.debug.scopes', 'dev.debug.evaluate', 'dev.debug.stop', 'dev.intel', 'dev.intel.index', 'dev.intel.ask', 'dev.intel.impact', 'dev.remember', 'dev.perf', 'dev.running'

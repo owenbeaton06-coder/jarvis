@@ -43,14 +43,15 @@ import { SysIntel } from './sysintel/service'
 import { AnomalyEngine } from './anomaly/service'
 import { FileIntel } from './files/service'
 import { NotionIntel } from './notion/service'
+import { SecurityCentre } from './security/service'
 import { readAny } from './files/readers'
 import { PlanetLab } from './science/lab'
 import { WorldSim } from './worldsim/service'
 import { createCommsModule, type CommsModule } from './comms/module'
 import { coreAudio, workerExecutor } from './sonic/service'
-import type { IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
+import type { SecretName, IntegrationStatus, MainEvent, Settings, VoiceStatus } from '@shared/types'
 import { createRepos, type Repos } from './db'
-import { SecretVault } from './secrets'
+import { SecretVault, type Cipher } from './secrets'
 import { NativeBridge } from './integrations/native'
 import { ApprovalBroker, ToolRegistry } from './tools/registry'
 import { ALL_TOOLS } from './tools'
@@ -185,6 +186,7 @@ const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
 const NOTION_TOPICS = /\b(my|i|i'm|i've|me|everything|jarvis)\b.*\b(projects?|tasks?|to-?dos?|goals?|ideas?|notes?|books?|contacts?|prioriti[sz]e|related|connections?)\b|\b(projects?|tasks?|goals?|ideas?|notes?|everything|connections?)\b.*\b(i|my|me|related|about)\b/i
 const NT_METHODS = RPC_METHODS.filter((m) => m.startsWith('nt.'))
 const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
+const SEC_METHODS = RPC_METHODS.filter((m) => m.startsWith('sec.') && m !== 'sec.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
 
@@ -215,6 +217,8 @@ export class JarvisApp {
   updates?: UpdateChecker
   files!: FileIntel
   notion!: NotionIntel
+  private securityCentre: SecurityCentre | null = null
+  private readonly cipher: Cipher
   readonly library: LibraryService
   readonly archive: ArchiveService
   readonly studio: StudioService
@@ -377,10 +381,57 @@ export class JarvisApp {
     this.sysintel.onTick = (procs, t) => e.onProcesses(procs, t)
     return (this.anomalyEngine = e)
   }
+  /** Cybersecurity Centre: on top of Anomaly Detection (threats), System Intelligence (Mac) and the vault (keys). */
+  get security(): SecurityCentre {
+    if (this.securityCentre) return this.securityCentre
+    const test = !!process.env.JARVIS_USER_DATA
+    return (this.securityCentre = new SecurityCentre({
+      db: this.repos.db.$raw,
+      dataDir: this.paths.dataDir,
+      cipher: this.cipher,
+      key: (n) => this.vault.get(n),
+      keys: () => this.repos.db.$raw.prepare('SELECT name, updated_at AS at FROM secrets').all() as { name: SecretName; at: string }[],
+      anomaly: this.anomaly,
+      sys: this.sysintel,
+      account: {
+        signedIn: () => this.account.status().signedIn, email: () => this.account.status().email, device: () => this.account.status().deviceName,
+        details: () => this.account.details(), revokeSession: (id) => this.account.revokeSession(id), revokeDevice: (id) => this.account.revokeDevice(id), signOutOthers: () => this.account.signOutOthers()
+      },
+      mail: () => {
+        const gmail = this.google.getStatus().connected
+        if (!gmail && this.settings.plugins.gmailVia !== 'mac') return null
+        return { kind: gmail ? 'gmail' : 'mac', search: (q, max) => this.gmail().search(q, max) }
+      },
+      grants: () => {
+        const has = (n: SecretName) => !!this.vault.get(n)
+        return [
+          ...(this.google.getStatus().connected ? [{ name: 'Gmail', can: ['Read your mail', 'Write drafts, and send one only when you approve it'], manage: 'https://myaccount.google.com/connections' }] : this.settings.plugins.gmailVia === 'mac' ? [{ name: 'Mail app on this Mac', can: ['Read the Google inboxes set up in Mail', 'Write drafts'], manage: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation' }] : []),
+          ...(this.googleCalendar.getStatus().connected ? [{ name: 'Google Calendar', can: ['Read and change your events'], manage: 'https://myaccount.google.com/connections' }] : []),
+          ...(has('notion') ? [{ name: 'Notion', can: ['Read the pages you shared'], manage: 'https://www.notion.so/profile/integrations' }] : []),
+          ...(this.plugins?.canva.auth.tokens() ? [{ name: 'Canva', can: ['Read and create designs'], manage: 'https://www.canva.com/settings/apps' }] : []),
+          ...(has('github') ? [{ name: 'GitHub', can: ['Read your account’s security settings and code alerts'], manage: 'https://github.com/settings/tokens' }] : [])
+        ]
+      },
+      notify: (title, body, level) => this.notifier?.notify(title, body, 'security', level),
+      changed: () => {
+        this.emit({ type: 'data-changed', entity: 'security' })
+        this.knowledge?.nudge(['sec_account', 'sec_device', 'sec_exposure', 'sec_threat', 'anomaly_incident'])
+      },
+      trigger: (data) => {
+        void this.autonomy?.trigger('security.alert', data)
+        void this.workforce?.wf.onEvent('security.alert', data)
+      },
+      open: (url) => (test ? this.log(`test profile: would open ${url}`) : void shell.openExternal(url)),
+      log: this.log,
+      // Tests talk to a stand-in on this Mac instead of the real services.
+      bases: test && process.env.JARVIS_SECURITY_URL ? { hibp: `${process.env.JARVIS_SECURITY_URL}/hibp`, pwned: `${process.env.JARVIS_SECURITY_URL}/pwned`, github: `${process.env.JARVIS_SECURITY_URL}/github`, kev: `${process.env.JARVIS_SECURITY_URL}/kev`, apple: `${process.env.JARVIS_SECURITY_URL}/apple` } : undefined
+    }))
+  }
   /** System Intelligence and Anomaly Detection run together: one reading of the Mac serves both. */
   startMonitoring(): void {
     this.anomaly.start()
     this.sysintel.start()
+    this.security.start()
   }
 
   /** Exoplanet Research Laboratory (on top of Planet Discovery's data). */
@@ -427,7 +478,7 @@ export class JarvisApp {
 
   constructor(readonly paths: Paths) {
     this.repos = createRepos(join(paths.dataDir, 'jarvis.db'))
-    this.vault = new SecretVault(this.repos.db, {
+    this.cipher = {
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encrypt: (s) => safeStorage.encryptString(s),
       decrypt: (b) => {
@@ -439,7 +490,8 @@ export class JarvisApp {
           if (ms > 1000) console.warn(`[jarvis] Keychain decrypt took ${ms} ms`)
         }
       }
-    })
+    }
+    this.vault = new SecretVault(this.repos.db, this.cipher)
     this.native = new NativeBridge(paths.nativeBin)
     const emit = (e: MainEvent) => this.emit(e)
     this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log, judge: makeJudge(() => this.provider()) })
@@ -812,6 +864,7 @@ export class JarvisApp {
         library: this.library,
         files: this.files,
         get notion() { return app.notion },
+        get security() { return app.security },
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
@@ -2485,7 +2538,7 @@ export class JarvisApp {
     // Not a morning-after-midnight catch-up: if JARVIS starts in the evening, today's briefing is skipped.
     if (!force && hhmm > '14:00' && s.briefing.time < '12:00') return false
     db.prepare("INSERT INTO settings (key, value) VALUES ('briefing.lastDelivered', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today)
-    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+    const b = await buildBriefing({ repos: this.repos, native: this.native, settings: s, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...(this.securityCentre?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
     const spoken = spokenBriefing(b, s.profile.units, s.userName)
     if (s.briefing.notify) this.notifier.notify('Your morning briefing is ready', spoken.replace(/^Good morning[^.]*\.\s*/, '').replace(/\s*The full briefing is on screen\.$/, ''), 'briefing')
     this.emit({ type: 'show-briefing' })
@@ -2527,6 +2580,7 @@ export class JarvisApp {
       this.monitor.stop()
       this.sysIntel?.stop()
       this.anomalyEngine?.stop()
+      this.securityCentre?.stop()
       this.files.stop()
       this.notion.stop()
     } else if (!first) {
@@ -2934,6 +2988,7 @@ export class JarvisApp {
     this.monitor.stop()
     this.jobs.stop()
     this.stopping = true
+    this.securityCentre?.stop()
     this.files.stop()
     this.notion.stop()
     this.archive.stop()
@@ -3573,7 +3628,7 @@ export class JarvisApp {
         return next
       },
       'briefing.get': async () => {
-        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
+        const b = await buildBriefing({ repos: r, native: this.native, settings: this.settings, pendingApprovals: this.registry.approvals.list().length, calendar: () => this.calendar(), goals: () => [...this.goalBriefing(), ...this.scienceBriefing(), ...this.webBriefing(), ...this.looksBriefing(), ...(this.sysIntel?.briefing() ?? []), ...(this.anomalyEngine?.briefing() ?? []), ...(this.securityCentre?.briefing() ?? []), ...this.modules.flatMap((m) => m.briefing?.() ?? [])] })
         if (this.google.getStatus().connected) {
           const o = await this.gmail().overview().catch(() => null)
           if (o && o.unreadInbox) b.notifications.data!.unshift({ level: o.importantUnread ? 'warn' : 'info', text: `${o.unreadInbox} unread email${o.unreadInbox > 1 ? 's' : ''}${o.importantUnread ? ` (${o.importantUnread} important)` : ''}` })
@@ -3986,6 +4041,17 @@ export class JarvisApp {
       'lab.reports': () => this.lab.reports(),
       'lab.reportGet': (id: number) => this.lab.reportGet(z.number().int().positive().parse(id)),
       'lab.refresh': () => this.lab.refresh(),
+      ...(Object.fromEntries(SEC_METHODS.map((m) => [m, (...a: unknown[]) => (this.security.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `sec.${string}`>>, 'sec.addFolder'>),
+      'sec.addFolder': async (path) => {
+        // The folder always comes from the system picker; a path is accepted only in isolated test profiles.
+        let dir = process.env.JARVIS_USER_DATA && path ? z.string().max(1000).parse(path) : null
+        if (!dir) {
+          const opts = { title: 'Choose a project folder to check for exposed keys', buttonLabel: 'Check this folder', properties: ['openDirectory' as const] }
+          const r = this.window ? await dialog.showOpenDialog(this.window, opts) : await dialog.showOpenDialog(opts)
+          dir = r.canceled ? null : (r.filePaths[0] ?? null)
+        }
+        return dir ? this.security.addFolder(dir) : null
+      },
       ...(Object.fromEntries(ANOM_METHODS.map((m) => [m, (...a: unknown[]) => (this.anomaly.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `anom.${string}`>>, 'anom.addFolder'>),
       'anom.addFolder': async (path) => {
         // The folder always comes from the system picker; a path is accepted only in isolated test profiles.

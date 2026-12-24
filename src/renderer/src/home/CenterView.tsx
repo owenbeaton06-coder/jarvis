@@ -1,7 +1,7 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { NotebookText, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar } from 'lucide-react'
+import { NotebookText, ShieldCheck, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
@@ -24,6 +24,7 @@ const KnowledgeUniverse = lazy(() => import('../knowledge/KnowledgeUniverse').th
 const AgentWorkforce = lazy(() => import('../workforce/AgentWorkforce').then((m) => ({ default: m.AgentWorkforce })))
 const Cosmos = lazy(() => import('../cosmos/Cosmos').then((m) => ({ default: m.Cosmos })))
 const ContactsView = lazy(() => import('../contacts/Contacts').then((m) => ({ default: m.ContactsView })))
+const SecurityCentre = lazy(() => import('../security/SecurityCentre').then((m) => ({ default: m.SecurityCentre })))
 const NotionCentre = lazy(() => import('../notion/NotionCentre').then((m) => ({ default: m.NotionCentre })))
 const FileCentre = lazy(() => import('../files/FileCentre').then((m) => ({ default: m.FileCentre })))
 const AnomalyCentre = lazy(() => import('../anomaly/AnomalyCentre').then((m) => ({ default: m.AnomalyCentre })))
@@ -64,11 +65,12 @@ const VIEWS = {
   contacts: { title: 'Contacts', icon: <Users size={14} /> },
   world: { title: 'World Simulator', icon: <Globe2 size={14} /> },
   anomaly: { title: 'Anomaly Detection', icon: <Radar size={14} /> },
+  security: { title: 'Cybersecurity Centre', icon: <ShieldCheck size={14} /> },
   notion: { title: 'Notion Intelligence', icon: <NotebookText size={14} /> },
   files: { title: 'File Intelligence', icon: <FileSearch size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -118,6 +120,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'notion' | 'financ
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Command Centre…</div>}>
             <CommandCentre />
+          </Suspense>
+        </div>
+      ) : view === 'security' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading the Cybersecurity Centre…</div>}>
+            <SecurityCentre />
           </Suspense>
         </div>
       ) : view === 'notion' ? (

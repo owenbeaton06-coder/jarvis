@@ -119,7 +119,7 @@ export interface AuditEntry {
 }
 
 /** Automation rules (the Workflow Builder role, on the job engine): trigger → action. */
-export type WorkflowTrigger = 'opportunity.discovered' | 'repo.changed' | 'security.finding' | 'anomaly.detected' | 'notion.changed' | 'schedule'
+export type WorkflowTrigger = 'opportunity.discovered' | 'repo.changed' | 'security.finding' | 'anomaly.detected' | 'security.alert' | 'notion.changed' | 'schedule'
 export type WorkflowAction = 'investigate-opportunity' | 'run-relevant-tests' | 'review-changes' | 'notify' | 'weekly-summary' | 'discovery-scan'
 export interface WorkflowRule {
   id: number

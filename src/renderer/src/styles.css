@@ -1467,3 +1467,15 @@ button:hover > .nexus-chat-orb {
 @keyframes anom-pulse { 50% { opacity: 0.35; } }
 :root[data-perf='lite'] .anom-sweep, :root[data-perf='lite'] .anom-pulse { animation: none; }
 @media (prefers-reduced-motion: reduce) { .anom-sweep, .anom-pulse { animation: none; } }
+
+/* Cybersecurity Centre: a slow radar sweep and a faint red pulse only where something is open. */
+.sec-sweep { transform-origin: 160px 160px; animation: anom-sweep 9s linear infinite; }
+.sec-ring { transform-origin: 160px 160px; animation: anom-sweep 90s linear infinite reverse; }
+.sec-seg { transition: stroke-dasharray 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), stroke-opacity 0.2s; }
+.sec-blip { animation: sec-blip 2.8s ease-in-out infinite; }
+@keyframes sec-blip { 50% { opacity: 0.25; } }
+.sec-page { animation: sec-in 0.28s ease-out; }
+@keyframes sec-in { from { opacity: 0; transform: translateY(5px); } }
+.sec-alert { box-shadow: inset 2px 0 0 rgba(240, 82, 95, 0.75), inset 60px 0 60px -60px rgba(240, 82, 95, 0.16); }
+:root[data-perf='lite'] :is(.sec-sweep, .sec-ring, .sec-blip, .sec-page) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sec-sweep, .sec-ring, .sec-blip, .sec-page { animation: none; } }

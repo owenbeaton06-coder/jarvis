@@ -36,10 +36,12 @@ export const SECRET_ENV: Record<SecretName, string> = {
   twelvedata: 'TWELVE_DATA_API_KEY',
   alphavantage: 'ALPHAVANTAGE_API_KEY',
   hockeytech: 'JARVIS_HOCKEYTECH_KEYS', // JSON {league: key}, issued by each league; never bundled
-  bland: 'BLAND_API_KEY'
+  bland: 'BLAND_API_KEY',
+  github: 'JARVIS_GITHUB_TOKEN', // its own name on purpose: a developer's GITHUB_TOKEN is not picked up
+  hibp: 'HIBP_API_KEY'
 }
 
-export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar', 'notion', 'notion_client_secret', 'notion_oauth', 'canva_client_secret', 'canva_oauth', 'runway', 'gemini', 'nasa_ads', 'twelvedata', 'alphavantage']
+export const SECRET_NAMES: SecretName[] = ['groq', 'anthropic', 'openai', 'custom', 'tavily', 'elevenlabs', 'google_client_secret', 'google_oauth', 'google_oauth_calendar', 'notion', 'notion_client_secret', 'notion_oauth', 'canva_client_secret', 'canva_oauth', 'runway', 'gemini', 'nasa_ads', 'twelvedata', 'alphavantage', 'github', 'hibp']
 
 export class SecretVault {
   private cache = new Map<SecretName, string>()

@@ -33,6 +33,8 @@ export interface ToolServices {
   library?: import('../library').LibraryService
   files?: import('../files/service').FileIntel
   notion?: import('../notion/service').NotionIntel
+  /** Cybersecurity Centre. */
+  security?: import('../security/service').SecurityCentre
   /** Browser automation (Mac only). */
   browser?: import('../browser/service').BrowserService
   /** JARVIS Vision camera session (Mac only). */

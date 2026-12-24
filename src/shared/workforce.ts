@@ -255,6 +255,7 @@ export const WORKFORCE_EVENTS: Record<string, string> = {
   'security.finding': 'Engineering found a high or critical security issue',
   'repo.changed': 'A watched repository changed',
   'knowledge.discovery': 'The knowledge graph found new discoveries',
+  'security.alert': 'The Cybersecurity Centre found a breach, sign-in alert, exposed key, new permission or known flaw',
   'notion.changed': 'Pages were added, edited or removed in Notion'
 }
 
@@ -673,7 +674,8 @@ export const SEED_ORG: SeedDepartment[] = [
       A('testing', 'Testing Agent', 'Test engineer', 'Runs the affected tests in the sandbox and reports results', ['testing', 'test selection', 'regressions'], ['eng_status', 'eng_task', 'eng_ask'], 'supervised', 'light'),
       A('code-review', 'Code Review Agent', 'Code reviewer', 'Reviews changes for correctness, security and maintainability', ['code review', 'correctness', 'maintainability'], ['eng_status', 'eng_ask', 'eng_task'], 'supervised'),
       A('documentation', 'Documentation Agent', 'Technical writer', 'Writes technical documentation and implementation reports', ['documentation', 'technical writing', 'reports'], ['eng_ask', 'notes_create', 'notes_search', 'notion_create_page'], 'supervised', 'light'),
-      A('security-review', 'Security Review Agent', 'Security reviewer', 'Reviews code and dependencies for security issues', ['security', 'vulnerabilities', 'dependency audit'], ['eng_ask', 'eng_status', 'autonomy_log', ...WEB])
+      A('security-review', 'Security Review Agent', 'Security reviewer', 'Reviews code and dependencies for security issues', ['security', 'vulnerabilities', 'dependency audit'], ['eng_ask', 'eng_status', 'autonomy_log', ...WEB]),
+      A('cybersecurity', 'Cybersecurity Agent', 'Security analyst', 'Watches your accounts, exposed credentials, devices and permissions, investigates alerts and writes incident reports. It advises; changes need your approval', ['security', 'incident response', 'breach monitoring', 'threat analysis'], ['security_centre', 'anomaly_detection', ...WEB])
     ]
   },
   {

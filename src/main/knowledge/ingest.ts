@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { Access, Trust } from '@shared/knowledge'
 import { ACCESS_RANK, normName, stricter } from '@shared/knowledge'
+import { PROVIDERS, STANDING_LABEL, standing } from '@shared/security'
 import type { KnowledgeStore, NodeInput } from './store'
 
 const J = <T,>(s: unknown, fb: T): T => {
@@ -541,6 +542,56 @@ export const ADAPTERS: Adapter[] = [
       const rep = J<{ what?: string; when?: string }>(r.report, {})
       const id = w.self({ type: 'event', name: S(r.title), description: `Unusual activity (${S(r.severity)}, ${S(r.status)}). ${rep.what ?? ''} ${rep.when ?? ''}`.trim(), meta: { kind: 'anomaly', uid: S(r.uid) }, trust: 'inferred', confidence: 0.7, importance: r.severity === 'medium' ? 0.35 : 0.6, access: 'personal', validFrom: new Date(Number(r.opened_at)).toISOString() })
       w.edge(id, w.ref('self'), 'belongs_to', 'Found by Anomaly Detection on your Mac')
+    }
+  },
+  // Cybersecurity Centre. Names, masked hints and links only: no address, password, key or IP of yours.
+  {
+    type: 'sec_account',
+    access: 'personal',
+    rows: (db) => all(db, 'sec_accounts', "SELECT provider, MAX(label) AS label, MAX(ident_hint) AS hint, (SELECT group_concat(chk || '=' || ok) FROM sec_checks c JOIN sec_accounts b ON b.id = c.account_id WHERE b.provider = a.provider) AS checks FROM sec_accounts a GROUP BY provider").map((r) => ({ id: S(r.provider), row: r })),
+    apply: (w, r) => {
+      const id = w.self({ key: `account:svc:${S(r.provider)}`, type: 'custom', name: `${S(r.label)} (account)`.replace('account (account)', 'account'), description: `An online account you asked JARVIS to watch.${/mfa=0/.test(S(r.checks)) ? ' Two-step verification is off.' : ''}`, meta: { kind: 'account', hint: r.hint }, trust: 'user', importance: 0.5 })
+      w.edge(id, w.ref('self'), 'belongs_to', 'Your account')
+    }
+  },
+  {
+    type: 'sec_device',
+    access: 'personal',
+    rows: (db) => all(db, 'sec_devices', "SELECT key, kind, name, trust FROM sec_devices WHERE gone_at IS NULL").map((r) => ({ id: S(r.key), row: r })),
+    apply: (w, r) => {
+      const mac = r.kind === 'computer'
+      const id = w.self({ key: mac ? 'device:mac' : `device:${S(r.key)}`, type: 'custom', name: S(r.name), description: mac ? 'This Mac.' : `A ${r.kind === 'session' ? 'browser or app' : 'device'} signed in to your JARVIS account.`, meta: { kind: 'device', trust: r.trust }, trust: 'verified', importance: 0.4 })
+      w.edge(id, w.ref('self'), 'belongs_to', mac ? 'Your Mac' : 'Signed in with your account')
+      if (!mac) w.edge(id, w.ref('account:svc:jarvis'), 'connected_to', 'Signed in to this account')
+    }
+  },
+  {
+    type: 'sec_exposure',
+    access: 'personal',
+    rows: (db) => all(db, 'sec_exposures', "SELECT id, kind, title, severity, status, json_extract(detail, '$.domain') AS domain, first_seen FROM sec_exposures WHERE status = 'open' AND severity <> 'info'").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const id = w.self({ type: 'custom', name: S(r.title), description: `An exposed credential (${S(r.severity)}). Still to be dealt with.`, meta: { kind: 'credential' }, trust: 'verified', importance: 0.6, validFrom: new Date(Number(r.first_seen)).toISOString() })
+      const p = PROVIDERS.find((x) => x.domains.includes(S(r.domain)))
+      if (p && w.s.byKey(`account:svc:${p.id}`)) w.edge(id, w.ref(`account:svc:${p.id}`), 'about', 'The leak came from this company')
+      if ((r.kind === 'github' || r.kind === 'flaw') && w.s.byKey('account:svc:github')) w.edge(id, w.ref('account:svc:github'), 'about', 'Reported by GitHub')
+      if (r.kind === 'secret') w.edge(id, w.ref('device:mac'), 'connected_to', 'The file is on this Mac')
+    }
+  },
+  {
+    type: 'sec_threat',
+    access: 'personal',
+    rows: (db) => all(db, 'anom_anomalies', "SELECT id, title, severity, status, detector, observed, entities, incident_id, began_at FROM anom_anomalies WHERE category IN ('security','network','file','account') AND severity IN ('medium','high','critical') AND status IN ('open','investigating','confirmed')").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const st = standing({ detector: S(r.detector), status: S(r.status) })
+      const id = w.self({ type: 'event', name: S(r.title), description: `Security finding (${S(r.severity)}). ${STANDING_LABEL[st]}. ${S(r.observed)}`, meta: { kind: 'threat', standing: st }, trust: st === 'suspected' ? 'unverified' : 'verified', confidence: st === 'suspected' ? 0.5 : 0.9, importance: 0.6, validFrom: new Date(Number(r.began_at)).toISOString() })
+      const inc = r.incident_id ? `anomaly_incident:${S(r.incident_id)}` : null
+      if (inc && w.s.byKey(inc)) w.edge(id, w.ref(inc), 'part_of', 'Part of this investigation')
+      for (const e of J<{ type: string; id: string; label: string }[]>(r.entities, [])) {
+        const k = e.type === 'account' ? (e.id === 'mac' ? 'device:mac' : `account:${e.id}`) : null
+        if (k && w.s.byKey(k)) w.edge(id, w.ref(k), 'about', `The finding is about ${e.label}`)
+        else if (e.type === 'app') w.edge(id, w.entity('software', e.label, { trust: 'verified' }), 'about', 'The finding is about this app')
+        else if (e.type === 'connection') w.edge(id, w.entity('custom', e.label, { trust: 'verified', key: `ip:${e.id}`, meta: { kind: 'ip address' } }), 'about', 'The finding is about this address')
+      }
     }
   },
   {

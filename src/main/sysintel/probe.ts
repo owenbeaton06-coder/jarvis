@@ -50,7 +50,33 @@ export async function processes(): Promise<ProcInfo[]> {
 
 const signCache = new Map<string, { key: string; s: Signing }>()
 /** Code-signing identity of an executable (cached per path + modification time). */
-export async function signing(path: string): Promise<Signing> {
+const signing_ = new Map<string, Promise<Signing>>()
+/** One check per program at a time: an app's many helper processes share the answer. */
+export function signing(path: string): Promise<Signing> {
+  const busy = signing_.get(path)
+  if (busy) return busy
+  const p = checkSigning(path).finally(() => signing_.delete(path))
+  signing_.set(path, p)
+  return p
+}
+/** Gatekeeper's answer per app bundle, for as long as the bundle is unchanged. */
+const gate = new Map<string, { key: number; r: ReturnType<typeof run> }>()
+function assessApp(app: string): ReturnType<typeof run> {
+  let key = 0
+  try {
+    key = statSync(`${app}/Contents/Info.plist`).mtimeMs
+  } catch {
+    /* no Info.plist */
+  }
+  const c = gate.get(app)
+  if (c && c.key === key) return c.r
+  const r = run('/usr/sbin/spctl', ['-a', '-vv', '-t', 'exec', app], 8000)
+  gate.set(app, { key, r })
+  // An answer that timed out is not an answer: ask again next time.
+  void r.then((g) => { if (!/: accepted|rejected/.test(g.err + g.out)) gate.delete(app) })
+  return r
+}
+async function checkSigning(path: string): Promise<Signing> {
   if (!path.startsWith('/') || !existsSync(path)) return { kind: 'unknown', authority: null, teamId: null, identifier: null, notarized: null, gatekeeper: null, detail: path.startsWith('/') ? 'The program file no longer exists.' : 'The program’s location is not visible.' }
   let key = ''
   try {
@@ -74,7 +100,7 @@ export async function signing(path: string): Promise<Signing> {
   // Gatekeeper/notarization is assessed for app bundles (spctl assesses apps, not bare tools).
   const app = path.match(/^(.+?\.app)\//)?.[1]
   if (app && s.kind === 'developer') {
-    const g = await run('/usr/sbin/spctl', ['-a', '-vv', '-t', 'exec', app], 8000)
+    const g = await assessApp(app)
     const txt = g.err + g.out
     s.gatekeeper = /: accepted/.test(txt) ? 'accepted' : /rejected/.test(txt) ? 'rejected' : null
     s.notarized = /Notarized/.test(txt) ? true : s.notarized

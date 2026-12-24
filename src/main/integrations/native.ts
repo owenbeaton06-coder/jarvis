@@ -41,6 +41,11 @@ export class NativeBridge {
     })
   }
 
+  /** Bytes each of your own processes read and wrote since it started (macOS hides other users' processes). */
+  diskIo(): Promise<Record<string, { read: number; written: number }>> {
+    return this.call<{ processes: Record<string, { read: number; written: number }> }>('disk-io', {}, 8000).then((r) => r.processes)
+  }
+
   /** Archive: metadata + thumbnails (+ previews for HEIC/TIFF) for a batch of stored files. */
   mediaIngest(items: { path: string; kind: 'photo' | 'video'; thumb: string; preview?: string }[], max: number): Promise<{ items: import('../archive/service').Probe[] }> {
     return this.call('media-ingest', { items, max }, 60000 + items.length * 30000)

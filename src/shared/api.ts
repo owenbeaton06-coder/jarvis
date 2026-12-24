@@ -1275,6 +1275,19 @@ export interface Rpc {
   'anom.forget': (key: string) => void
   'anom.resetBaselines': (confirmed: boolean) => void
   'anom.audit': () => { rows: SysAny[]; intact: boolean; total: number }
+  'anom.predictions': () => SysAny
+  'anom.process': (pid: number) => SysAny
+  'anom.investigate': (id: number) => void
+  'anom.timeline': (f?: { category?: string; severity?: string; days?: number; resource?: string }) => SysAny[]
+  'anom.workflows': () => { workflows: import('./anomaly2').Workflow[]; runs: SysAny[]; approvals: SysAny[] }
+  'anom.saveWorkflow': (w: Omit<import('./anomaly2').Workflow, 'id'> & { id?: number }) => void
+  'anom.deleteWorkflow': (id: number) => void
+  'anom.decline': (anomalyId: number, action: string) => void
+  'anom.learning': () => SysAny
+  'anom.resetBaseline': (key: string) => void
+  'anom.report': (kind: 'daily' | 'weekly' | 'security' | 'recurring' | 'predictions' | 'investigations' | 'optimization') => { title: string; body: string }
+  'anom.storage': () => { lines: string[]; rows: { path: string; kb: number; grew: number | null }[] }
+  'anom.healthHistory': (days?: number) => { metric: string; t: number; v: number }[]
   'sysi.status': () => SysAny
   'sysi.setSettings': (p: { background?: boolean; checkEveryMin?: number; notify?: boolean }) => SysAny
   'sysi.health': () => SysAny
@@ -1436,7 +1449,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'wlab.defaults', 'wlab.trade', 'wlab.flows', 'wlab.supply', 'wlab.power', 'wlab.futures', 'wlab.history', 'wlab.historyYear', 'wlab.timeline', 'wlab.worlds', 'wlab.world', 'wlab.saveWorld', 'wlab.deleteWorld', 'wlab.runWorld', 'wlab.projects', 'wlab.saveProject', 'wlab.deleteProject', 'wlab.update', 'wlab.duplicate', 'wlab.runs', 'wlab.analyse', 'wlab.suggest', 'wlab.command', 'wlab.report', 'wlab.export',
   'lab.overview', 'lab.feed', 'lab.detail', 'lab.setStage', 'lab.acceptRecommendation', 'lab.save', 'lab.compare', 'lab.habitability', 'lab.weights', 'lab.setWeights', 'lab.missions', 'lab.templates', 'lab.suggest', 'lab.createMission', 'lab.rerunMission', 'lab.deleteMission', 'lab.weekly', 'lab.weeklyArchive', 'lab.report', 'lab.reports', 'lab.reportGet', 'lab.refresh',
   'kg.create', 'kg.update', 'kg.retire', 'kg.merge', 'kg.asOf', 'kg.changes', 'kg.analytics', 'kg.integrity', 'kg.relations', 'kg.sources', 'kg.syncNow',
-  'anom.overview', 'anom.scan', 'anom.live', 'anom.list', 'anom.incidents', 'anom.incident', 'anom.ai', 'anom.decide', 'anom.decideIncident', 'anom.preview', 'anom.act', 'anom.map', 'anom.analytics', 'anom.setSettings', 'anom.folders', 'anom.addFolder', 'anom.removeFolder', 'anom.rules', 'anom.saveRule', 'anom.deleteRule', 'anom.learned', 'anom.forget', 'anom.resetBaselines', 'anom.audit',
+  'anom.predictions', 'anom.process', 'anom.investigate', 'anom.timeline', 'anom.workflows', 'anom.saveWorkflow', 'anom.deleteWorkflow', 'anom.decline', 'anom.learning', 'anom.resetBaseline', 'anom.report', 'anom.storage', 'anom.healthHistory', 'anom.overview', 'anom.scan', 'anom.live', 'anom.list', 'anom.incidents', 'anom.incident', 'anom.ai', 'anom.decide', 'anom.decideIncident', 'anom.preview', 'anom.act', 'anom.map', 'anom.analytics', 'anom.setSettings', 'anom.folders', 'anom.addFolder', 'anom.removeFolder', 'anom.rules', 'anom.saveRule', 'anom.deleteRule', 'anom.learned', 'anom.forget', 'anom.resetBaselines', 'anom.audit',
   'sysi.status', 'sysi.setSettings', 'sysi.health', 'sysi.processes', 'sysi.process', 'sysi.explain', 'sysi.thermal', 'sysi.battery', 'sysi.miners', 'sysi.security', 'sysi.startup', 'sysi.loginItems', 'sysi.network', 'sysi.recommendations', 'sysi.caches', 'sysi.updates', 'sysi.history', 'sysi.reports', 'sysi.findings', 'sysi.setFinding', 'sysi.audit', 'sysi.terminate', 'sysi.quit', 'sysi.disableStartup', 'sysi.quarantineFile', 'sysi.quarantine', 'sysi.restore', 'sysi.trashCaches', 'sysi.check',
   'dev.projects', 'dev.open', 'dev.createProject', 'dev.clone', 'dev.forget', 'dev.ls', 'dev.read', 'dev.write', 'dev.newEntry', 'dev.move', 'dev.trash', 'dev.reveal', 'dev.search', 'dev.files', 'dev.term.create', 'dev.term.write', 'dev.term.resize', 'dev.term.interrupt', 'dev.term.close', 'dev.term.list', 'dev.term.snapshot', 'dev.git.status', 'dev.git.stage', 'dev.git.unstage', 'dev.git.discard', 'dev.git.commit', 'dev.git.branches', 'dev.git.checkout', 'dev.git.merge', 'dev.git.abortMerge', 'dev.git.log', 'dev.git.show', 'dev.git.versions', 'dev.git.pull', 'dev.git.fetch', 'dev.git.push', 'dev.git.review', 'dev.agent.install', 'dev.agent.list', 'dev.agent.get', 'dev.agent.send', 'dev.agent.answer', 'dev.agent.interrupt', 'dev.agent.stop', 'dev.agent.reset', 'dev.agent.setMode', 'dev.task.list', 'dev.task.create', 'dev.task.approve', 'dev.task.pause', 'dev.task.resume', 'dev.task.cancel', 'dev.task.session', 'dev.lsp.servers', 'dev.lsp.open', 'dev.lsp.change', 'dev.lsp.saved', 'dev.lsp.close', 'dev.lsp.request', 'dev.diag.tools', 'dev.diag.run', 'dev.test.target', 'dev.test.run', 'dev.test.cancel', 'dev.test.history', 'dev.test.output', 'dev.debug.start', 'dev.debug.control', 'dev.debug.breakpoints', 'dev.debug.variables', 'dev.debug.scopes', 'dev.debug.evaluate', 'dev.debug.stop', 'dev.intel', 'dev.intel.index', 'dev.intel.ask', 'dev.intel.impact', 'dev.remember', 'dev.perf', 'dev.running'
 ]

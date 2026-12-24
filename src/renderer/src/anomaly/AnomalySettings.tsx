@@ -5,6 +5,7 @@ import { FolderPlus, Trash2 } from 'lucide-react'
 import { RULE_METRICS, SEVERITIES, type CustomRule } from '@shared/anomaly'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
+import { Learning } from './Insight'
 import { Empty, Panel, Sev, useLoad, when } from './AnomalyCentre'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -44,6 +45,12 @@ export function AnomalySettingsView() {
       <Panel title="How sensitive" testid="anom-sensitivity">
         <div className="seg w-fit" role="group" aria-label="Sensitivity">{(['low', 'normal', 'high'] as const).map((x) => <button key={x} data-active={s.sensitivity === x} aria-pressed={s.sensitivity === x} onClick={() => set({ sensitivity: x })}>{x === 'low' ? 'Only big changes' : x === 'normal' ? 'Balanced' : 'Small changes too'}</button>)}</div>
         <p className="mt-2 text-[12.5px] text-muted">JARVIS has {Math.round(o.learning.minutes / 60)} hours of this Mac’s history. Starting again clears what it learned about normal use, not your records or decisions.</p>
+        <div className="mt-3 space-y-2 border-t border-white/10 pt-2 text-[12.5px] text-ink/90">
+          <label className="flex items-center gap-2">Check<select className="hud-input !w-52 !py-0.5 text-[12px]" value={s.pace} onChange={(e) => set({ pace: e.target.value })}><option value="normal">at the normal pace</option><option value="light">a third as often (saves battery)</option></select></label>
+          <label className="flex items-center gap-2">Investigate by itself from<select className="hud-input !w-28 !py-0.5 text-[12px]" value={s.investigateFrom} onChange={(e) => set({ investigateFrom: e.target.value })}>{SEVERITIES.map((x) => <option key={x}>{x}</option>)}</select>severity</label>
+          <label className="flex items-center gap-2">Automatic AI readings a day<select className="hud-input !w-20 !py-0.5 text-[12px]" value={s.aiPerDay} onChange={(e) => set({ aiPerDay: Number(e.target.value) })}>{[...new Set([0, 1, 3, 10, s.aiPerDay])].map((x) => <option key={x} value={x}>{x || 'None'}</option>)}</select></label>
+          <p className="text-muted">AI readings are only for high and critical findings, and use your AI provider’s credit. Investigations work without them.</p>
+        </div>
         <button className="hud-btn mt-2 text-[12px]" onClick={() => window.confirm('Clear what JARVIS learned about normal use and start again?') && void run(() => call('anom.resetBaselines', true), 'Learning again.')}>Learn normal use again</button>
         <label className="mt-3 flex items-center gap-2 border-t border-white/10 pt-2 text-[12.5px] text-ink/90">Keep closed anomalies for<select className="hud-input !w-32 !py-0.5 text-[12px]" value={s.retentionDays} onChange={(e) => set({ retentionDays: Number(e.target.value) })}>{[...new Set([90, 180, 365, 730, s.retentionDays])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>
       </Panel>
@@ -54,6 +61,7 @@ export function AnomalySettingsView() {
         <Toggle k="notifyCritical" label="Critical: right away" />
         <Toggle k="notifyHigh" label="High: right away" />
         <Toggle k="notifyGrouped" label={`Medium: grouped, at most every ${s.groupMinutes} minutes`} />
+        <Toggle k="notifyPredictions" label="Predictions: when a problem may be under 3 days away" />
         <Toggle k="daily" label={`Daily health summary (after ${s.dailyHour}:00)`} />
         <Toggle k="weekly" label="Weekly report (Sunday evening)" />
         <p className="mt-1 text-[12px] text-muted">Low and info items never notify you. They are in the summaries.</p>
@@ -71,6 +79,7 @@ export function AnomalySettingsView() {
           <button className="hud-btn primary text-[12px]" data-testid="anom-rule-save">Add rule</button>
         </form>
       </Panel>
+      <Learning />
       <Panel title="What you taught JARVIS">{learned?.length ? learned.slice(0, 20).map((l) => <div key={l.key} className="flex items-center gap-2 border-t border-white/5 py-1 text-[12.5px] first:border-0"><span className="min-w-0 flex-1 truncate text-ink">{l.title}</span><span className="text-muted">{l.verdict === 'false_positive' ? 'normal' : 'real problem'}</span><button className="text-muted underline hover:text-accent" onClick={() => void run(() => call('anom.forget', l.key), 'Forgotten. JARVIS will report it again.')}>Forget</button></div>) : <Empty>When you mark something as normal, it is listed here and stays quiet unless it gets worse.</Empty>}</Panel>
       <Panel title="Permanent record" testid="anom-audit" right={audit ? (audit.intact ? `${audit.total} entries, intact` : 'Changed outside JARVIS!') : ''}>
         <div className="max-h-52 overflow-y-auto scroll-thin">{audit?.rows.length ? audit.rows.map((x: any) => <p key={x.id} className="border-t border-white/5 py-1 text-[12px] first:border-0"><span className="data text-muted">{when(x.at)}</span> <span className="text-ink">{x.action}</span> <span className="text-muted">{x.target}: {x.result}</span></p>) : <Empty>Every action and decision is recorded here and can’t be edited.</Empty>}</div>

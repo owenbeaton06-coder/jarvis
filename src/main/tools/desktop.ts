@@ -1,5 +1,6 @@
 // Desktop control. Everything here is permission-gated; destructive or external actions
 // always require an explicit approval card, and every call is in the activity log.
+import { readAny } from '../files/readers'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, renameSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -102,6 +103,7 @@ export async function readDocument(path: string, ctx: Pick<ToolContext, 'native'
     if (!r.text.trim()) throw new Error('This PDF has no extractable text (it may be a scan).')
     return { text: r.text, kind: `PDF, ${r.pages} pages` }
   }
+  if (/^\.(xlsx|xlsm|pptx|pptm|ods|odp|epub)$/.test(ext)) return { text: (await readAny(path, { native: ctx.native, ocr: true })).text, kind: ext.slice(1).toUpperCase() }
   if (TEXTUTIL_EXT.has(ext)) return { text: await run('/usr/bin/textutil', ['-convert', 'txt', '-stdout', path], 60000), kind: ext.slice(1).toUpperCase() }
   if (TEXT_EXT.has(ext) || st.size < 2_000_000) {
     const buf = await readFile(path)

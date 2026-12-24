@@ -1,5 +1,19 @@
 # JARVIS release notes
 
+## 0.10.0 (2026-12-24)
+
+- **Universal File Intelligence.** Open it from All features. JARVIS reads only the folders you choose, on this computer.
+  - **Search in plain words:** “my latest financial spreadsheets”, “documents I modified last month”. It matches names, words and meaning, and says why each file matches.
+  - **Reads more:** Excel, PowerPoint, OpenDocument, EPUB and archive listings join PDF, Word and text. Scanned PDFs and pictures are read with text recognition on your Mac.
+  - **Document Intelligence:** summaries in the document's own words, key points, topics, people, dates and deadlines, table analysis, comparisons, and answers from several documents with sources. An AI is optional and asked only after you confirm.
+  - **Duplicates:** identical files, nearly the same text, similar pictures, versions and matching names, with the space they use.
+  - **Organization Centre:** suggested folders, names and groupings. You see every step first, only ticked steps run, and moves can be undone.
+  - **Relationships:** versions, shared subjects, people, figures and projects, each with its reason, also in the Knowledge Graph.
+  - **Follows changes** as they happen, with exclusions, schedules, progress, a log and a read-only mode.
+  - Files that look sensitive (passwords, cards, identity, health, banking) are listed by name only.
+- **Safer removal of copies:** right before a copy goes to the Trash, JARVIS checks again that the one being kept is still there and still identical.
+- Document Centre no longer sends excerpts of sensitive-looking files to your AI.
+
 ## 0.9.0 (2026-12-24)
 
 - **Anomaly Detection 2.0.** Built on 0.8.0; your findings, rules and decisions stay.

@@ -283,10 +283,16 @@ export const ADAPTERS: Adapter[] = [
   },
   {
     type: 'doc',
-    rows: (db) => all(db, 'doc_files', 'SELECT id, path, folder, name, kind, mtime FROM doc_files WHERE error IS NULL').map((r) => ({ id: S(r.id), row: r })),
+    rows: (db) => all(db, 'doc_files', 'SELECT id, path, folder, name, kind, mtime FROM doc_files WHERE error IS NULL AND state <> \'no-text\' AND type NOT IN (\'code\', \'archive\')').map((r) => ({ id: S(r.id), row: r })),
     apply: (w, r) => {
       w.self({ type: 'document', name: S(r.name), description: `${S(r.kind)} file in ${S(r.folder)}`, meta: { path: r.path }, trust: 'user', importance: 0.3, validFrom: S(r.mtime) })
     }
+  },
+  {
+    // How your documents relate, each with the reason File Intelligence found.
+    type: 'doclink',
+    rows: (db) => all(db, 'fi_links', 'SELECT a, b, kind, why, strength FROM fi_links ORDER BY strength DESC LIMIT 4000').map((r) => ({ id: `${S(r.a)}-${S(r.b)}-${S(r.kind)}`, row: r })),
+    apply: (w, r) => w.edge(w.ref(`doc:${S(r.a)}`), w.ref(`doc:${S(r.b)}`), r.kind === 'version' || r.kind === 'copy' ? 'connected_to' : 'related_to', S(r.why), { confidence: Math.min(1, Number(r.strength)), explicit: false })
   },
   {
     type: 'notion',

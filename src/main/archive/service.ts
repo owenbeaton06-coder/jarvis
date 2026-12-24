@@ -107,6 +107,8 @@ export interface Analysis {
   labels?: { label: string; confidence: number }[]
   faces?: number
   text?: string
+  /** 64-bit picture fingerprint (16 hex digits). */
+  phash?: string
 }
 
 export interface ArchiveDeps {

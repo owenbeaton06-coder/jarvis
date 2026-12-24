@@ -31,6 +31,7 @@ import {
   type NamingStyle,
   type OrgReport
 } from '@shared/documents'
+import { sensitiveKinds } from '@shared/fileintel'
 import type { MainEvent } from '@shared/types'
 import type { Db } from '../db/client'
 import { now } from '../db/client'
@@ -46,6 +47,8 @@ export interface DocDeps {
   trash: (path: string) => Promise<void>
   /** AI judgment: categories and descriptive titles for files the rules are unsure about. */
   judge?: (files: { id: string; name: string; folder: string; ext: string; guess: string; text: string }[]) => Promise<{ id: string; category?: string; title?: string }[]>
+  /** Why files may not be changed right now (read-only mode), or null. */
+  blocked?: () => string | null
   /** Tell the user about new problems. */
   notify?: (title: string, body: string) => void
 }
@@ -285,7 +288,7 @@ export class DocumentService {
    * duplicates and older versions. Existing subfolders are preserved; files already inside a folder
    * that suits them are left alone.
    */
-  async planJudgment(root: string, instruction = '', mode: BatchMode = 'delegated'): Promise<DocBatch> {
+  async planJudgment(root: string, instruction = '', mode: BatchMode = 'delegated', o: { ai?: boolean } = {}): Promise<DocBatch> {
     const scan = await this.scan(root, { readText: true })
     const prefs = this.prefs()
     const report = emptyReport()
@@ -306,11 +309,11 @@ export class DocumentService {
     const cats = new Map(scan.files.map((f) => [f.path, classify(f, prefs)]))
     const titles = new Map<string, string>()
     let planner: DocBatch['planner'] = 'rules'
-    if (this.d.judge) {
+    if (this.d.judge && o.ai !== false) {
       const unsure = scan.files.filter((f) => (cats.get(f.path)!.confidence < 0.75 || poorlyNamed(f.name)) && !/^(installers|archives|code|video|audio)$/.test(cats.get(f.path)!.category)).slice(0, 60)
       if (unsure.length) {
         try {
-          const ans = await this.d.judge(unsure.map((f, i) => ({ id: `f${i}`, name: f.name, folder: dirname(f.rel) === '.' ? '(top level)' : dirname(f.rel), ext: f.ext, guess: cats.get(f.path)!.category, text: (f.text ?? '').slice(0, 400) })))
+          const ans = await this.d.judge(unsure.map((f, i) => ({ id: `f${i}`, name: f.name, folder: dirname(f.rel) === '.' ? '(top level)' : dirname(f.rel), ext: f.ext, guess: cats.get(f.path)!.category, text: sensitiveKinds(f.name, f.text).length ? '' : (f.text ?? '').slice(0, 400) })))
           for (const a of ans) {
             const f = unsure[Number(a.id.slice(1))]
             if (!f) continue
@@ -383,7 +386,7 @@ export class DocumentService {
       })
     }
     // Duplicates go to the Trash only with approval; never deleted outright.
-    for (const d of dups) for (const c of d.copies) ops.push({ id: id(), kind: 'trash', from: c, to: null, reason: `identical copy of “${basename(d.keep)}”`, confidence: 1, needsApproval: true, approval: 'moves a file to the Trash', status: 'proposed' })
+    for (const d of dups) for (const c of d.copies) ops.push({ id: id(), kind: 'trash', from: c, to: null, reason: `identical copy of “${basename(d.keep)}”`, confidence: 1, keep: d.keep, needsApproval: true, approval: 'moves a file to the Trash', status: 'proposed' })
     for (const e of scan.emptyDirs) if (!this.keepFolder(e)) ops.push({ id: id(), kind: 'rmdir', from: e, to: null, reason: 'empty folder', confidence: 1, needsApproval: true, approval: 'removes a folder', status: 'proposed' })
     // Mass moves are high-impact: more than 200 moves at once always ask first.
     if (ops.filter((o) => o.kind === 'move').length > 200) for (const o of ops) if (o.kind === 'move') ((o.needsApproval = true), (o.approval = 'part of a very large reorganization'))
@@ -420,11 +423,20 @@ export class DocumentService {
     return this.saveBatch('explicit', [this.rootOf(dest)!], o.instruction, 'instruction', ops, report)
   }
 
+  /** A plan made elsewhere in JARVIS (File Intelligence). It is only saved: running it needs `execute` with your approval. */
+  planOps(scope: string[], instruction: string, ops: Omit<DocOp, 'id' | 'confidence' | 'status'>[]): DocBatch {
+    if (!ops.length) throw new Error('There is nothing to do.')
+    const report = emptyReport()
+    report.analyzed = ops.filter((o) => o.from).length
+    report.awaitingApproval = ops.length
+    return this.saveBatch('suggestion', scope, instruction, 'rules', ops.map((o, i) => ({ ...o, id: `o${i + 1}`, confidence: 1, status: 'proposed' as const })), report)
+  }
+
   private saveBatch(mode: BatchMode, scope: string[], instruction: string, planner: DocBatch['planner'], ops: DocOp[], report: OrgReport): DocBatch {
     const t = now()
     const id = Number(this.db.prepare('INSERT INTO doc_batches (mode, scope, instruction, planner, status, report, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(mode, JSON.stringify(scope), instruction.slice(0, 2000), planner, 'planned', JSON.stringify(report), t).lastInsertRowid)
     const ins = this.db.prepare('INSERT INTO doc_ops (batch_id, op_key, seq, kind, src, dst, reason, confidence, needs_approval, approval, status, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    this.db.transaction(() => ops.forEach((o, i) => ins.run(id, o.id, i, o.kind, o.from, o.to, o.reason, o.confidence, o.needsApproval ? 1 : 0, o.approval ?? null, 'proposed', o.category ? JSON.stringify({ category: o.category }) : null)))()
+    this.db.transaction(() => ops.forEach((o, i) => ins.run(id, o.id, i, o.kind, o.from, o.to, o.reason, o.confidence, o.needsApproval ? 1 : 0, o.approval ?? null, 'proposed', o.category || o.keep ? JSON.stringify({ category: o.category, keep: o.keep }) : null)))()
     this.changed('batches')
     return this.batch(id)
   }
@@ -432,7 +444,7 @@ export class DocumentService {
   batch(id: number): DocBatch {
     const b = this.db.prepare('SELECT * FROM doc_batches WHERE id = ?').get(id) as { id: number; mode: BatchMode; scope: string; instruction: string; planner: DocBatch['planner']; status: DocBatch['status']; report: string | null; created_at: string; finished_at: string | null; undone_at: string | null } | undefined
     if (!b) throw new Error('No such organization batch.')
-    const ops = (this.db.prepare('SELECT * FROM doc_ops WHERE batch_id = ? ORDER BY seq').all(id) as OpRow[]).map((r) => ({ id: r.op_key, kind: r.kind, from: r.src, to: r.dst, reason: r.reason, confidence: r.confidence, needsApproval: !!r.needs_approval, approval: r.approval ?? undefined, status: r.status, error: r.error, category: r.meta ? (JSON.parse(r.meta) as { category?: DocCategory }).category : undefined }))
+    const ops = (this.db.prepare('SELECT * FROM doc_ops WHERE batch_id = ? ORDER BY seq').all(id) as OpRow[]).map((r) => ({ id: r.op_key, kind: r.kind, from: r.src, to: r.dst, reason: r.reason, confidence: r.confidence, needsApproval: !!r.needs_approval, approval: r.approval ?? undefined, status: r.status, error: r.error, ...(r.meta ? (JSON.parse(r.meta) as { category?: DocCategory; keep?: string }) : {}) }))
     return { id: b.id, mode: b.mode, scope: JSON.parse(b.scope), instruction: b.instruction, planner: b.planner, status: b.status, ops, report: b.report ? JSON.parse(b.report) : null, createdAt: b.created_at, finishedAt: b.finished_at, undoneAt: b.undone_at }
   }
   batches(limit = 30): DocBatch[] {
@@ -467,7 +479,7 @@ export class DocumentService {
   // ---------------------------------------------------------------- execution
 
   /** Every operation is checked against these rules immediately before it runs. */
-  private async check(o: DocOp): Promise<string | null> {
+  private async check(o: DocOp, movedTo: Map<string, string> = new Map()): Promise<string | null> {
     const src = o.from ? resolve(o.from) : null
     const dst = o.to ? resolve(o.to) : null
     if (src && !this.rootOf(src)) return 'outside the authorized folders'
@@ -489,6 +501,13 @@ export class DocumentService {
       const real = await realpath(p).catch(() => null)
       if (!real || !this.rootOf(real)) return 'destination resolves outside the authorized folders'
     }
+    if (o.kind === 'trash' && src && o.keep) {
+      // A copy is only removed while the one being kept is still there and still identical.
+      // (An earlier step of the same plan may have moved it.)
+      const keep = resolve(movedTo.get(o.keep) ?? o.keep)
+      if (keep === src || !existsSync(keep)) return `the copy to keep, “${basename(o.keep)}”, is no longer there`
+      if ((await hashFile(src)) !== (await hashFile(keep))) return `it is no longer identical to “${basename(o.keep)}”`
+    }
     if (o.kind === 'rmdir' && src && ((await readdir(src).catch(() => ['x'])).filter((n) => n !== '.DS_Store').length > 0)) return 'the folder is not empty any more'
     return null
   }
@@ -498,6 +517,8 @@ export class DocumentService {
    * if listed in `approve`. Each step is verified on disk before it counts as done.
    */
   async execute(batchId: number, o: { delegated: boolean; approve?: string[]; approveAll?: boolean }): Promise<DocBatch> {
+    const no = this.d.blocked?.()
+    if (no) throw new Error(no)
     const b = this.batch(batchId)
     if (b.status !== 'planned' && b.status !== 'partial') throw new Error(`This plan is ${b.status}.`)
     this.db.prepare(`UPDATE doc_batches SET status = 'running' WHERE id = ?`).run(batchId)
@@ -505,6 +526,7 @@ export class DocumentService {
     const approved = new Set(o.approve ?? [])
     const upd = this.db.prepare('UPDATE doc_ops SET status = ?, error = ?, size = ?, at = ? WHERE batch_id = ? AND op_key = ?')
     let pending = 0
+    const movedTo = new Map(b.ops.filter((x) => x.status === 'done' && x.from && x.to).map((x) => [x.from!, x.to!]))
     for (const op of b.ops) {
       if (op.status !== 'proposed') continue
       const allowed = op.needsApproval ? o.approveAll || approved.has(op.id) : o.delegated || o.approveAll || approved.has(op.id)
@@ -512,7 +534,7 @@ export class DocumentService {
         pending++
         continue
       }
-      const problem = await this.check(op)
+      const problem = await this.check(op, movedTo)
       if (problem) {
         upd.run('failed', problem, null, now(), batchId, op.id)
         ;(op.kind === 'mkdir' ? report.errors : report.attention).push({ path: op.from ?? op.to ?? '', ...(op.kind === 'mkdir' ? { error: problem } : { reason: problem }) } as never)
@@ -521,6 +543,7 @@ export class DocumentService {
       try {
         const size = await this.apply(op)
         upd.run('done', null, size, now(), batchId, op.id)
+        if (op.from && op.to) movedTo.set(op.from, op.to)
         if (op.kind === 'mkdir') report.foldersCreated.push(op.to!)
         else if (op.kind === 'rename') report.renamed.push({ from: op.from!, to: op.to! })
         else if (op.kind === 'move') {
@@ -585,6 +608,8 @@ export class DocumentService {
 
   /** Undo a batch: put every moved file back (newest first), remove folders it created if empty. */
   async undo(batchId: number): Promise<{ restored: number; problems: string[] }> {
+    const no = this.d.blocked?.()
+    if (no) throw new Error(no)
     const b = this.batch(batchId)
     if (b.undoneAt) throw new Error('This batch was already undone.')
     const problems: string[] = []
@@ -604,7 +629,8 @@ export class DocumentService {
         } else if (o.kind === 'rmdir') {
           await mkdir(o.from!, { recursive: true })
           restored++
-        } else if (o.kind === 'trash') {
+        } else if (o.kind === 'trash' && (await this.untrash(batchId, o))) restored++
+        else if (o.kind === 'trash') {
           problems.push(`“${basename(o.from!)}” is in the Trash: put it back from Finder (Trash → Put Back)`)
           continue
         }
@@ -616,6 +642,22 @@ export class DocumentService {
     this.db.prepare(`UPDATE doc_batches SET status = 'undone', undone_at = ? WHERE id = ?`).run(now(), batchId)
     this.changed('batches')
     return { restored, problems }
+  }
+
+  /** Take a file back out of the Trash when macOS lets JARVIS look there and exactly one file fits by name, ending and size. */
+  private async untrash(batchId: number, o: DocOp): Promise<boolean> {
+    if (existsSync(o.from!)) return false
+    const size = (this.db.prepare('SELECT size FROM doc_ops WHERE batch_id = ? AND op_key = ?').get(batchId, o.id) as { size: number | null }).size
+    const bin = join(this.d.homeDir, '.Trash')
+    const ext = extname(o.from!)
+    const base = basename(o.from!, ext)
+    const fits: string[] = []
+    for (const n of await readdir(bin).catch(() => [] as string[])) if (n.startsWith(base) && extname(n) === ext && (await stat(join(bin, n)).catch(() => null))?.size === size) fits.push(join(bin, n))
+    const exact = fits.length === 1 ? fits[0] : fits.find((f) => basename(f) === basename(o.from!))
+    if (!exact) return false
+    await mkdir(dirname(o.from!), { recursive: true })
+    await rename(exact, o.from!)
+    return existsSync(o.from!)
   }
 
   /** Learn destinations from what ran: each category's folder becomes the default (unless the user set one). */
@@ -699,7 +741,7 @@ export class DocumentService {
   }
 
   /** Approve (plan for your review), reject (stay quiet), or delegate (JARVIS fixes it with its judgment). */
-  async resolveFinding(id: number, decision: 'approve' | 'reject' | 'delegate'): Promise<DocBatch | null> {
+  async resolveFinding(id: number, decision: 'approve' | 'reject' | 'delegate', o: { ai?: boolean } = {}): Promise<DocBatch | null> {
     const f = this.findings('all').find((x) => x.id === id)
     if (!f) throw new Error('No such suggestion.')
     if (decision === 'reject') {
@@ -707,7 +749,7 @@ export class DocumentService {
       this.changed('findings')
       return null
     }
-    const plan = await this.planJudgment(f.root, `Fix: ${f.title}`, decision === 'delegate' ? 'delegated' : 'suggestion')
+    const plan = await this.planJudgment(f.root, `Fix: ${f.title}`, decision === 'delegate' ? 'delegated' : 'suggestion', o)
     // Keep the plan to what the finding is about.
     const relevant = new Set(f.paths)
     for (const o of plan.ops) if (o.from && !relevant.has(o.from) && o.kind !== 'mkdir') this.db.prepare(`UPDATE doc_ops SET status = 'skipped' WHERE batch_id = ? AND op_key = ?`).run(plan.id, o.id)

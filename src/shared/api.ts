@@ -543,6 +543,37 @@ export interface Rpc {
   'chess.setTracking': (on: boolean, goalId?: number | null) => import('./chess/types').ChessProfile
   'chess.targetedLesson': (concept: string) => import('./chess/curriculum').Lesson
   'chess.resetAll': () => void
+  // Universal File Intelligence
+  'fi.dashboard': () => import('./fileintel').FiDashboard
+  'fi.search': (q: string, filters?: import('./fileintel').FiFilters, sort?: import('./fileintel').FiSort) => import('./fileintel').FiSearch
+  'fi.insight': (id: number) => import('./fileintel').FiInsight
+  'fi.ask': (q: string, ids: number[] | null, o?: { ai?: boolean; confirmed?: boolean }) => import('./fileintel').FiAnswer
+  'fi.compare': (a: number, b: number) => import('./fileintel').FiCompare
+  'fi.aiReport': (ids: number[], kind: 'summary' | 'compare', confirmed: boolean) => string
+  'fi.aiInfo': () => { ready: boolean; label: string }
+  'fi.duplicates': (kind?: import('./fileintel').DupKind) => import('./fileintel').FiDup[]
+  'fi.dismissDup': (key: string) => void
+  'fi.planTrash': (ids: number[], keep: number | null, why: string) => import('./documents').DocBatch
+  'fi.planGroup': (ids: number[], name: string) => import('./documents').DocBatch
+  'fi.planOrganize': (root: string) => import('./documents').DocBatch
+  'fi.planFinding': (id: number) => import('./documents').DocBatch
+  'fi.unneeded': () => { file: import('./fileintel').FiFile; why: string }[]
+  'fi.clusters': () => { ids: number[]; files: import('./fileintel').FiFile[]; name: string; why: string; scattered: boolean }[]
+  'fi.map': (focus?: number) => { files: import('./fileintel').FiFile[]; links: import('./fileintel').FiLink[] }
+  'fi.problems': () => { state: import('./fileintel').ReadState; note: string; files: import('./fileintel').FiFile[] }[]
+  'fi.folders': () => import('./fileintel').FiFolder[]
+  'fi.addFolder': (path?: string) => import('./fileintel').FiFolder[] | null
+  'fi.setFolder': (path: string, o: { indexed?: boolean; organize?: boolean }) => import('./fileintel').FiFolder[]
+  'fi.settings': () => import('./fileintel').FiSettings
+  'fi.setSettings': (p: Partial<import('./fileintel').FiSettings>) => import('./fileintel').FiSettings
+  'fi.index': () => import('./fileintel').FiProgress
+  'fi.pause': (paused: boolean) => import('./fileintel').FiProgress
+  'fi.audit': () => import('./fileintel').FiAudit[]
+  'fi.open': (id: number) => void
+  'fi.reveal': (id: number) => void
+  'fi.remember': (id: number) => string
+  'fi.archive': (id: number) => string
+  'fi.watch': (path: string) => void
   'documents.folders': () => import('./documents').DocFolder[]
   'documents.addFolder': () => import('./documents').DocFolder[] | null
   'documents.removeFolder': (path: string) => void
@@ -1420,6 +1451,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'tools.dashboard', 'tools.setFavorite', 'tools.projects', 'tools.project', 'tools.createProject', 'tools.saveProject', 'tools.versions', 'tools.restoreVersion', 'tools.duplicateProject', 'tools.archiveProject', 'tools.deleteProject', 'tools.event', 'tools.setContext', 'tools.generate', 'tools.assist', 'tools.assets', 'tools.assetData', 'tools.deleteAsset', 'tools.importAsset', 'tools.addAssetBytes', 'tools.saveExport', 'tools.openProjectFile', 'tools.sendToVideo',
   'science.overview', 'science.settings', 'science.setSettings', 'science.runNow', 'science.candidates', 'science.candidate', 'science.report', 'science.run', 'science.runs', 'science.datasets', 'science.search', 'science.document', 'science.tasks', 'science.retryTask', 'science.events', 'science.investigate', 'science.reset',
   'chess.overview', 'chess.summary', 'chess.profile', 'chess.setPrefs', 'chess.weaknesses', 'chess.dismissWeakness', 'chess.memories', 'chess.engineStatus', 'chess.engineDetect', 'chess.engineInspect', 'chess.engineBrowse', 'chess.engineConnect', 'chess.engineDisconnect', 'chess.engineTest', 'chess.engineConfigure', 'chess.engineStrengths', 'chess.engineAnalyse', 'chess.engineMove', 'chess.hint', 'chess.assessmentStart', 'chess.assessmentCurrent', 'chess.assessmentAnswer', 'chess.lessons', 'chess.lesson', 'chess.lessonStart', 'chess.lessonCheck', 'chess.lessonQuiz', 'chess.lessonPlay', 'chess.lessonAdvance', 'chess.puzzleSets', 'chess.puzzleNext', 'chess.puzzleMove', 'chess.puzzleHint', 'chess.puzzleGiveUp', 'chess.practiceKinds', 'chess.practiceNext', 'chess.practiceAnswer', 'chess.saveGame', 'chess.importPgn', 'chess.games', 'chess.game', 'chess.deleteGame', 'chess.setGameColor', 'chess.analyseGame', 'chess.cancelAnalysis', 'chess.openingCourses', 'chess.explorer', 'chess.searchOpenings', 'chess.openingStudy', 'chess.openingQuiz', 'chess.openingQuizAnswer', 'chess.repertoire', 'chess.saveRepertoire', 'chess.deleteRepertoire', 'chess.drillResult', 'chess.librarySearch', 'chess.librarySave', 'chess.libraryDelete', 'chess.tutorAsk', 'chess.dailyPlan', 'chess.stats', 'chess.goals', 'chess.createGoal', 'chess.setTracking', 'chess.targetedLesson', 'chess.resetAll',
+  'fi.dashboard', 'fi.search', 'fi.insight', 'fi.ask', 'fi.compare', 'fi.aiReport', 'fi.aiInfo', 'fi.duplicates', 'fi.dismissDup', 'fi.planTrash', 'fi.planGroup', 'fi.planOrganize', 'fi.planFinding', 'fi.unneeded', 'fi.clusters', 'fi.map', 'fi.problems', 'fi.folders', 'fi.addFolder', 'fi.setFolder', 'fi.settings', 'fi.setSettings', 'fi.index', 'fi.pause', 'fi.audit', 'fi.open', 'fi.reveal', 'fi.remember', 'fi.archive', 'fi.watch',
   'documents.folders', 'documents.addFolder', 'documents.removeFolder', 'documents.setWatch', 'documents.plan', 'documents.organize', 'documents.execute', 'documents.editOp', 'documents.discard', 'documents.undo',
   'documents.batches', 'documents.batch', 'documents.findings', 'documents.monitor', 'documents.resolve', 'documents.prefs', 'documents.setPref', 'documents.deletePref', 'documents.resetPrefs', 'documents.reveal',
   'studio.list', 'studio.get', 'studio.create', 'studio.save', 'studio.versions', 'studio.snapshot', 'studio.restoreVersion', 'studio.duplicate', 'studio.setArchived', 'studio.trash', 'studio.restore', 'studio.purge',

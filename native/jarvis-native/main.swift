@@ -6,6 +6,7 @@ import AppKit
 import EventKit
 import Foundation
 import PDFKit
+import Vision
 
 let store = EKEventStore()
 let iso: ISO8601DateFormatter = {
@@ -378,7 +379,31 @@ case "pdf-text":
     for i in 0..<doc.pageCount {
         if let p = doc.page(at: i), let s = p.string { text += "\n\n--- Page \(i + 1) ---\n" + s }
     }
-    emit(["pages": doc.pageCount, "text": text])
+    emit(["pages": doc.pageCount, "text": text, "locked": doc.isLocked])
+
+case "pdf-ocr":
+    // Text recognition for scanned PDFs, on this Mac (Apple Vision).
+    guard let path = args["path"] as? String else { fail("path is required") }
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: path)) else { fail("Could not open PDF") }
+    let limit = min(doc.pageCount, (args["maxPages"] as? Int) ?? 25)
+    var text = ""
+    for i in 0..<limit {
+        autoreleasepool {
+            guard let page = doc.page(at: i) else { return }
+            let b = page.bounds(for: .mediaBox)
+            let scale = min(3.0, 2000.0 / max(b.width, b.height, 1))
+            let img = page.thumbnail(of: CGSize(width: b.width * scale, height: b.height * scale), for: .mediaBox)
+            var r = CGRect(origin: .zero, size: img.size)
+            guard let cg = img.cgImage(forProposedRect: &r, context: nil, hints: nil) else { return }
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.usesLanguageCorrection = true
+            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+            let t = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            if !t.isEmpty { text += "\n\n--- Page \(i + 1) ---\n" + t }
+        }
+    }
+    emit(["pages": doc.pageCount, "read": limit, "text": text])
 
 default:
     fail("unknown command \(cmd)")

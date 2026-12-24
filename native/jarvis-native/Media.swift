@@ -98,6 +98,24 @@ private func probeVideo(_ path: String, thumb: String?, max: Int) -> [String: An
     return out
 }
 
+/** 64-bit picture fingerprint: is each cell of a 9×8 grey thumbnail brighter than its right neighbour? */
+private func pictureHash(_ cg: CGImage) -> String? {
+    var px = [UInt8](repeating: 0, count: 72)
+    let ok = px.withUnsafeMutableBytes { buf -> Bool in
+        guard let c = CGContext(data: buf.baseAddress, width: 9, height: 8, bitsPerComponent: 8, bytesPerRow: 9, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        c.setFillColor(gray: 1, alpha: 1)
+        c.fill(CGRect(x: 0, y: 0, width: 9, height: 8))
+        c.interpolationQuality = .high
+        c.draw(cg, in: CGRect(x: 0, y: 0, width: 9, height: 8))
+        return true
+    }
+    guard ok else { return nil }
+    var h: UInt64 = 0
+    for y in 0..<8 { for x in 0..<8 { h = (h << 1) | (px[y * 9 + x] > px[y * 9 + x + 1] ? 1 : 0) } }
+    let s = String(h, radix: 16)
+    return String(repeating: "0", count: 16 - s.count) + s
+}
+
 private func analyze(_ cg: CGImage, ocr: Bool) -> [String: Any] {
     let handler = VNImageRequestHandler(cgImage: cg, options: [:])
     let classify = VNClassifyImageRequest()
@@ -112,6 +130,7 @@ private func analyze(_ cg: CGImage, ocr: Bool) -> [String: Any] {
         .prefix(12)
         .map { ["label": $0.identifier, "confidence": Double($0.confidence)] as [String: Any] }
     var out: [String: Any] = ["labels": Array(labels), "faces": faces.results?.count ?? 0]
+    if let h = pictureHash(cg) { out["phash"] = h }
     if ocr { out["text"] = String((text.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").prefix(20000)) }
     return out
 }

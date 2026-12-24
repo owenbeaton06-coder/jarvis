@@ -364,10 +364,26 @@ func privacy() -> [String: Any] {
     ]
 }
 
+/// Disk bytes per process, from the kernel's own counters. Processes macOS does not let us read are left out.
+private func diskIo() -> [String: Any] {
+    var pids = [pid_t](repeating: 0, count: 8192)
+    let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+    var out: [String: Any] = [:]
+    for pid in pids.prefix(Int(max(0, n))) where pid > 0 {
+        var info = rusage_info_v4()
+        let ok = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+        }
+        if ok == 0 { out[String(pid)] = ["read": info.ri_diskio_bytesread, "written": info.ri_diskio_byteswritten] }
+    }
+    return ["processes": out]
+}
+
 /// Dispatch for the commands in this file; nil = not a system command.
 func systemCommand(_ cmd: String, _ args: [String: Any]) -> [String: Any]? {
     switch cmd {
     case "audio": return audioStatus()
+    case "disk-io": return diskIo()
     case "audio-set": return setAudio(args)
     case "displays": return ["displays": displays()]
     case "appearance": return appearance()

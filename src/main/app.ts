@@ -362,7 +362,8 @@ export class JarvisApp {
       ai: { ready: () => this.providers.canSend().ok, complete: (p) => this.provider().complete(p) },
       connections: () => this.vault.status().filter((s) => s.configured && !/^account_/.test(s.name)).map((s) => s.name),
       remember: (text) => this.memory.save(text, { category: 'system', source: 'user', importance: 0.5, approved: true }),
-      trigger: (data) => void this.autonomy?.trigger('anomaly.detected', data)
+      trigger: (data) => void this.autonomy?.trigger('anomaly.detected', data),
+      ...(this.native.available ? { diskIo: () => this.native.diskIo() } : {})
     })
     this.sysintel.onTick = (procs, t) => e.onProcesses(procs, t)
     return (this.anomalyEngine = e)

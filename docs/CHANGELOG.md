@@ -1,5 +1,18 @@
 # JARVIS release notes
 
+## 0.9.0 (2026-12-24)
+
+- **Anomaly Detection 2.0.** Built on 0.8.0; your findings, rules and decisions stay.
+  - **Predictions:** disk filling up, memory leaks, slow rises in processor or memory use, apps getting heavier, battery drain, uploads, and problems likely to return. Each shows its evidence, confidence, likely consequences, prevention, and a time range when the data supports one. JARVIS later checks whether each came true and shows the score.
+  - **Investigation agent:** looks into medium and more serious findings by itself, ranks causes by evidence for and against, recommends what to do, and checks again after 10 minutes, an hour and six hours.
+  - **Digital health score** for seven areas, with reasons. What JARVIS can't see lowers visibility, never the score.
+  - **Processes:** location, maker, parent, processor, memory, disk and network use, history, and a plain verdict that keeps “unfamiliar” apart from “harmful”.
+  - **Timeline, workflows and reports:** filter everything that happened; choose what JARVIS does after a finding; daily, weekly, security, recurring, prediction, investigation and speed reports.
+  - **Learning you can inspect:** see and reset what is normal per app, blind spots, suggested rules, and whether earlier fixes worked. Automations that run just before a slowdown are pointed out.
+  - Ending a program or moving a file still always needs your approval. Automatic AI readings are off unless you turn them on.
+- **Faster process list:** each app's maker is checked once instead of once per helper process.
+- **Record a trade from Claude Code** with `scripts/jarvis-cli.sh trade`; it can be undone in TickR.
+
 ## 0.8.0 (2026-12-24)
 
 - **Anomaly Detection.** JARVIS learns what is normal for this Mac and your records, and explains what is not. Every finding shows how serious it is and, separately, how sure JARVIS is.

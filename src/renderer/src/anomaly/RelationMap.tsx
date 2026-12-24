@@ -5,13 +5,13 @@ import { call } from '../lib/rpc'
 import { Empty, SEV, useLoad } from './AnomalyCentre'
 
 const COLS: { types: string[]; label: string }[] = [
-  { types: ['anomaly'], label: 'Anomalies' },
+  { types: ['anomaly', 'prediction'], label: 'Anomalies and predictions' },
   { types: ['event', 'file', 'account'], label: 'Events, files and accounts' },
   { types: ['app'], label: 'Apps' },
   { types: ['process'], label: 'Processes' },
   { types: ['connection'], label: 'Connections' }
 ]
-const COLOR: Record<string, string> = { event: '#b08be0', file: '#4fd1a5', account: '#e08bb0', app: '#5b9bd5', process: '#7fa6b8', connection: '#e0a83a' }
+const COLOR: Record<string, string> = { prediction: '#e08bb0', event: '#b08be0', file: '#4fd1a5', account: '#e08bb0', app: '#5b9bd5', process: '#7fa6b8', connection: '#e0a83a' }
 const W = 210
 const GAP = 60
 const ROW = 40

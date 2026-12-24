@@ -6,11 +6,12 @@ import { CATEGORY_LABEL, SEVERITIES, bytes, type Anomaly, type Category, type Re
 import { LineChart, SERIES } from '../finance/charts'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
+import { Agent, HealthHistory, HealthParts, PredictionCard, Predictions, Processes, Reports, Timeline, Workflows, healthColor } from './Insight'
 import { RelationMap } from './RelationMap'
 import { AnomalySettingsView } from './AnomalySettings'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const PAGES = [['overview', 'Overview'], ['live', 'Live monitoring'], ['security', 'Security'], ['finance', 'Financial'], ['cases', 'Investigations'], ['map', 'Relationship map'], ['history', 'History'], ['settings', 'Settings']] as const
+const PAGES = [['overview', 'Overview'], ['predict', 'Predictions'], ['live', 'Live and processes'], ['security', 'Security'], ['finance', 'Financial'], ['cases', 'Investigations'], ['timeline', 'Timeline'], ['map', 'Relationship map'], ['workflows', 'Workflows'], ['history', 'History and reports'], ['settings', 'Settings']] as const
 type Page = (typeof PAGES)[number][0]
 export const SEV: Record<Severity, { color: string; icon: ReactNode }> = {
   info: { color: '#7fa6b8', icon: <Info size={11} /> },
@@ -70,7 +71,10 @@ export function AnomalyCentre() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin" data-testid={`anom-page-${page}`}>
         {page === 'overview' && <Overview show={show} go={setPage} />}
-        {page === 'live' && <Live />}
+        {page === 'predict' && <Predictions />}
+        {page === 'live' && <Live show={show} />}
+        {page === 'timeline' && <Timeline show={show} />}
+        {page === 'workflows' && <Workflows show={show} />}
         {page === 'security' && <Area cats={['security', 'network', 'file', 'account']} show={show} note="Unusual is not the same as dangerous. Each item says how sure JARVIS is and what else could explain it." />}
         {page === 'finance' && <Area cats={['finance']} show={show} note="JARVIS checks only what you saved or imported. No bank is connected, and nothing here is investment advice." />}
         {page === 'cases' && <Cases open={open} setOpen={setOpen} />}
@@ -83,7 +87,7 @@ export function AnomalyCentre() {
 }
 
 function Ring({ v }: { v: number | null }) {
-  const c = v === null ? '#6f97a6' : v >= 85 ? '#4fd1a5' : v >= 60 ? SEV.medium.color : SEV.critical.color
+  const c = healthColor(v)
   const r = 42
   return (
     <svg viewBox="0 0 110 110" className="h-[124px] w-[124px] shrink-0" role="img" aria-label={v === null ? 'Health not checked yet' : `Health ${v} out of 100`}>
@@ -118,7 +122,7 @@ function Overview({ show, go }: { show: (i: number | null) => void; go: (p: Page
     <div className="grid gap-3 lg:grid-cols-3">
       <Panel title="System health" testid="anom-health" right={o.running ? <span className="flex items-center gap-1.5"><i className="anom-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#4fd1a5]" />Watching</span> : 'Paused'}>
         <div className="flex items-center gap-4">
-          <Ring v={o.covered || o.active.length ? o.health : null} />
+          <Ring v={o.covered || o.active.length ? o.health.score : null} />
           <div className="space-y-1.5 text-[12.5px] text-muted">
             <p className="text-[14px] text-ink">{o.active.length ? `${o.active.length} thing${o.active.length > 1 ? 's' : ''} to look at` : o.covered ? 'Nothing unusual right now' : 'Not checked yet'}</p>
             <p>{o.covered} of {o.coverable} monitors working</p>
@@ -138,6 +142,9 @@ function Overview({ show, go }: { show: (i: number | null) => void; go: (p: Page
       <Panel title="Recent investigations" right={<button className="hover:text-accent" onClick={() => go('cases')}>All</button>}>
         {o.incidents.length ? o.incidents.slice(0, 5).map((i: any) => <button key={i.id} onClick={() => show(i.id)} className="flex w-full items-center gap-2 border-t border-white/5 py-1.5 text-left text-[12.5px] first:border-0 hover:text-accent"><Sev s={i.severity} /><span className="min-w-0 flex-1 truncate text-ink">{i.title}</span><span className="text-[11.5px] text-muted">{STATUS[i.status]}</span></button>) : <Empty>No investigations yet.</Empty>}
       </Panel>
+      <HealthParts parts={o.health.parts} coverage={o.health.coverage} />
+      {o.approvals.length > 0 && <Panel title="Waiting for your approval" className="lg:col-span-3" right={<button className="hover:text-accent" onClick={() => go('workflows')}>Open</button>}>{o.approvals.slice(0, 4).map((a: any) => <p key={a.id} className="py-0.5 text-[12.5px] text-ink">{a.label} <span className="text-muted">because: {a.title}</span></p>)}</Panel>}
+      {o.predictions.length > 0 && <Panel title="What may be coming" className="lg:col-span-3" right={<button className="hover:text-accent" onClick={() => go('predict')}>All, with reliability</button>}>{o.predictions.slice(0, 2).map((p: any) => <PredictionCard key={p.id} p={p} />)}</Panel>}
       <Panel title="Active anomalies" className="lg:col-span-3" testid="anom-active">
         {o.active.length ? o.active.slice(0, 12).map((a: Anomaly) => <Row key={a.id} a={a} show={show} />) : <Empty>{o.covered ? 'Nothing unusual is open. JARVIS keeps checking in the background.' : 'The first check has not finished yet.'}</Empty>}
       </Panel>
@@ -155,7 +162,7 @@ function Overview({ show, go }: { show: (i: number | null) => void; go: (p: Page
   )
 }
 
-function Live() {
+function Live({ show }: { show: (i: number | null) => void }) {
   const [l] = useLoad<any>(() => call('anom.live'), [], 15_000)
   if (!l) return <Empty>Reading…</Empty>
   const chart = (keys: [string, string][], title: string, f: (y: number) => string) => {
@@ -179,6 +186,7 @@ function Live() {
         {l.network.length ? l.network.map((n: any) => <div key={n.app} className="flex gap-3 border-t border-white/5 py-1 text-[12.5px]"><span className="w-40 shrink-0 truncate text-ink">{n.app}</span><span className="min-w-0 flex-1 truncate text-muted">{n.remotes.join(', ') || 'Waiting for connections'}</span><span className="data shrink-0 text-muted">{n.total}</span></div>) : <Empty>No connections read yet. This runs every 5 minutes, or press “Check now”.</Empty>}
         <p className="mt-1 text-[11.5px] text-muted">Your own apps only. macOS hides the connections of its system services.</p>
       </Panel>
+      <Processes show={show} />
       <Panel title="Event feed" className="lg:col-span-2" testid="anom-events">
         <div className="max-h-[300px] overflow-y-auto scroll-thin">{l.events.length ? l.events.map((e: any) => <div key={e.id} className="flex gap-3 border-t border-white/5 py-1 text-[12.5px] first:border-0"><span className="data w-32 shrink-0 text-muted">{when(e.at)}</span><span className="w-20 shrink-0 text-accent">{e.source}</span><span className="min-w-0 text-ink">{e.resource} <span className="text-muted">{e.detail || e.kind}</span></span></div>) : <Empty>No events yet. New programs, first connections, file changes and sign-ins appear here.</Empty>}</div>
       </Panel>
@@ -262,6 +270,7 @@ function Case({ id }: { id: number }) {
           <button className="hud-btn text-[12px]" disabled={busy} onClick={() => void go(() => call('anom.ai', id), 'JARVIS wrote its reading below.')}>{busy ? <Loader2 size={12} className="animate-spin" /> : 'Ask JARVIS to explain'}</button>
         </div>
       </div>
+      <Agent id={id} agent={c.agent} reload={load} />
       <div className="grid gap-3 xl:grid-cols-[1.25fr_1fr]">
         <Panel title="What JARVIS found" testid="anom-report">
           <dl>
@@ -312,9 +321,9 @@ function History({ show }: { show: (i: number | null) => void }) {
           <div className="mt-1 flex justify-between text-[11.5px] text-muted"><span>{new Date(a.perDay[0].t).toLocaleDateString()}</span><span>Most in a day: {Math.max(...a.perDay.map((d: any) => d.n))}</span><span>Today</span></div>
           <div className="mt-2 flex flex-wrap gap-x-4 text-[12px] text-muted">{a.byCategory.map((c: any) => <span key={c.category}>{CATEGORY_LABEL[c.category as Category]} <b className="data font-normal text-ink">{c.n}</b></span>)}</div>
         </Panel>
-        <Panel title="Health over time">{a.health.length > 1 ? <LineChart title="Score out of 100, hourly" height={170} series={[{ id: 'h', label: 'Health', color: SERIES[2], points: a.health.map((p: any) => ({ x: p.t, y: p.v })) }]} formatX={when} formatY={(y) => String(Math.round(y))} /> : <Empty>The trend appears after a few hours.</Empty>}</Panel>
+        <HealthHistory />
         <Panel title="Keeps coming back">{a.recurring.length ? a.recurring.map((r: any) => <p key={r.title} className="flex gap-2 border-t border-white/5 py-1 text-[12.5px] first:border-0"><span className="min-w-0 flex-1 text-ink">{r.title}</span><span className="data text-muted">{r.n}×</span><span className="text-muted">{when(r.last)}</span></p>) : <Empty>Nothing has repeated.</Empty>}</Panel>
-        <Panel title="Daily and weekly reports">{a.reports.length ? a.reports.slice(0, 8).map((r: any) => <p key={r.id} className="border-t border-white/5 py-1.5 text-[12.5px] first:border-0"><span className="text-ink">{r.title}</span> <span className="text-muted">{when(r.at)}</span><br /><span className="text-muted">{r.body}</span></p>) : <Empty>The first daily summary arrives this evening.</Empty>}</Panel>
+        <Reports saved={a.reports} />
       </div>
       <Panel title="All anomalies" testid="anom-history">{a.history.length ? a.history.map((x: Anomaly) => <div key={x.id}><Row a={x} show={show} /><p className="pb-1 pl-2 text-[11.5px] text-muted">{STATUS[x.status]}{x.note ? `: ${x.note}` : ''}</p></div>) : <Empty>Nothing recorded in this period.</Empty>}</Panel>
     </div>

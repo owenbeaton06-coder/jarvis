@@ -43,6 +43,8 @@ export interface Detection {
 export interface Anomaly extends Detection { id: number; uid: string; detectedAt: number; lastSeen: number; endedAt: number | null; count: number; status: Status; incidentId: number | null; note: string }
 
 // ---------------------------------------------------------------- statistics
+/** States that last. They end when they are no longer seen; everything else is a one-time event. */
+export const LASTING = new Set(['cpu', 'mem', 'gpu', 'rx', 'tx', 'app-cpu', 'leak', 'thermal', 'battery', 'disk', 'disk-drop', 'posture', 'custom', 'automation-load'])
 export const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 export function quantile(xs: number[], q: number): number {
   const s = xs.filter(finite).sort((a, b) => a - b)
@@ -361,7 +363,9 @@ export function rootCause(xs: Anomaly[], links: Link[], o: { context: string[]; 
   const best = s[0]
   return {
     what: s.length === 1 ? `${best.title}. ${best.observed}.` : `${s.length} related signals: ${s.map((x) => x.title).join('; ')}.`,
-    when: `Began about ${o.fmt(first)}${xs.every((x) => x.endedAt) ? `; back to normal by ${o.fmt(Math.max(...xs.map((x) => x.endedAt!)))}` : '; still active when last checked'}.`,
+    when: xs.every((x) => !LASTING.has(x.detector))
+      ? `${o.fmt(first)}${xs.length > 1 ? ' and shortly after' : ''}. ${xs.length > 1 ? 'These are one-time events' : 'This is a one-time event'}, not something that is still going on.`
+      : `Began about ${o.fmt(first)}${xs.every((x) => x.endedAt || !LASTING.has(x.detector)) ? `; back to normal by ${o.fmt(Math.max(...xs.map((x) => x.endedAt!)))}` : '; still going on when last checked'}.`,
     who: ents.length ? ents.map((e) => `${e.label} (${e.type})`) : ['No single program, file or account could be tied to this.'],
     changed: s.map((x) => `${x.resource}: ${x.observed}. Normal: ${x.expected}.`),
     related: links.map((l) => `${l.why}${l.strong ? '' : ' This is a link in time, not proof of a cause.'}`),

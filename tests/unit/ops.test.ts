@@ -13,7 +13,7 @@ import { EventHub, SOURCES } from '../../src/main/ops/hub'
 import { AI_PER_DAY, FlowEngine, type FlowActions } from '../../src/main/ops/flows'
 import { Timeline } from '../../src/main/ops/timeline'
 import { ResearchWorkspace, type ResearchDeps } from '../../src/main/ops/research'
-import { AppHealth, fixFor, scrub, type HealthDeps } from '../../src/main/ops/health'
+import { AppHealth, fixFor, lockPackages, scrub, type HealthDeps } from '../../src/main/ops/health'
 import { Desk } from '../../src/main/ops/desk'
 import { KnowledgeStore } from '../../src/main/knowledge/store'
 import { ingestAll } from '../../src/main/knowledge/ingest'
@@ -299,6 +299,11 @@ describe('app health', () => {
     const ok = health().checks()
     expect(ok.filter((c) => c.state === 'bad')).toEqual([])
     expect(health({ methods: () => ({ offered: ['a.b', 'gone.x'], answered: new Set(['a.b']) }) }).checks().find((c) => c.id === 'methods')).toMatchObject({ state: 'bad' })
+  })
+  it('names only public packages of a project, and says how many it left out', () => {
+    const t = JSON.stringify({ packages: { '': { dependencies: { a: '1' } }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz' }, 'node_modules/@work/secret': { version: '2.0.0', resolved: 'https://npm.work.example/secret.tgz' }, 'node_modules/a/node_modules/b': { version: '3.0.0', resolved: 'https://registry.npmjs.org/b/-/b-3.0.0.tgz' }, 'packages/x': { version: '1.0.0' } } })
+    expect(lockPackages(t)).toEqual({ packages: [{ name: 'a', version: '1.0.0', direct: true }, { name: 'b', version: '3.0.0', direct: false }], skipped: 1 })
+    expect(() => lockPackages('{')).toThrow('not valid')
   })
   it('asks only about packages inside the app, reads the fix, and tells about a flaw once', async () => {
     const sent: string[] = []

@@ -1,0 +1,49 @@
+# Development log
+
+What was built, what was checked and what is left. Newest first. Update it with every version.
+
+## 0.13.0: Autonomous Operations & Intelligence 2.0
+
+### What the audit found
+
+- Already working, so extended and not rebuilt: Knowledge Graph (merging, history, inferred links kept apart), memory (meaning search, versions, conflicts, expiry, review), Agent Workforce, File Intelligence, System Intelligence, Anomaly Detection, Cybersecurity Centre, Notion.
+- Missing: a shared event layer, workflows with more than one action, a command palette, one timeline, a research workspace, checks of JARVIS itself, linting, package flaw checks.
+- A real fault: every finished background job sent a notification, so routine jobs made up most of the list. Fixed.
+- A real fault: an error while drawing any screen blanked the whole window. Fixed with a boundary around each main screen.
+
+### Checklist
+
+| Phase | State | Notes |
+| --- | --- | --- |
+| 1 Audit | Done | Above |
+| 2 Command Centre | Done | Operations, ⌘K commands, Timeline |
+| 3 Knowledge Graph | Extended | Research joins the graph. The rest existed |
+| 4 Agent Workforce | Extended | Agents can read workflows, health and research. The rest existed |
+| 5 Memory | Extended | Every result says why it was found. "Relevant here" panel |
+| 6 File Intelligence | Extended | Search from ⌘K, folder suggestions in workflows. The rest existed |
+| 7 Workflows | Done | Visual builder, engine, templates, history |
+| 8 System Intelligence | Existed | Shown in Operations |
+| 9 Cybersecurity | Extended | Package flaw checks for JARVIS and for npm projects |
+| 10 Research | Done | Research Workspace |
+| 11 Interface | Done for the new screens | Older screens were not redesigned |
+| 12 Quality | Done | Lint, App Health, architecture map, recommendations |
+| 13 Integration | Done | Event Hub with typed, validated events |
+| 14 Validation | Done | Results below |
+
+### Test results (0.13.0)
+
+- Type checks (Mac, window) and lint: clean.
+- Unit tests: 1,171 passed, 10 skipped, 1 failed in the final full run. The failure was a test that calls the live Anthropic service and got a network error. It passed twice when re-run. An earlier full run had one similar failure in a test that calls Google; it also passed on a later re-run.
+- App tests: Operations 7/7, Security 7/7, website and phone 20/20.
+- The wider app run had 113 passes and 4 failures. Each failing file was re-run alone: `workforce` 2/2, `tickr3` 7/7, `worldsim` and `worldsim2` 11/11.
+- `worldsim` and `worldsim2` pass only with stored World Bank data (`WSIM_SNAPSHOT`, `WSIM_SNAPSHOT2`). Without it, the live download can take longer than the 90 second start-up limit of the test.
+- Not run: `release.spec.ts`, because no 0.13.0 public installer was built, and `voice-engine.spec.ts`, because it needs a voice model folder.
+
+### Outstanding
+
+- Package checks read npm lock files only. Python, Rust and others are not read.
+- The website does not have Operations, Workflows, Timeline, App Health, Research or commands. They need the Mac app.
+- Research and workflows are stored on this Mac and are not synced through the account.
+- App Health recommends splitting `src/main/app.ts` and breaking six dependency circles. Not done here, because it touches nearly everything and deserves its own version.
+- AI steps, "Suggest from text" and agent missions were tested with stand-ins, not with a live AI provider.
+- The builder is made for a mouse and a wide window. Steps can be moved with arrow keys.

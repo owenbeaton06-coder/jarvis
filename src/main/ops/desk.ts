@@ -71,7 +71,7 @@ export class Desk {
     this.waiting.set(id, { at: Date.now(), run })
     return { kind: 'confirm', id, title, detail, button }
   }
-  async accept(id: string): Promise<string> { const w = this.waiting.get(id); if (!w) throw new Error('That is no longer waiting. Type the command again.'); this.waiting.delete(id); return w.run() }
+  async accept(id: string): Promise<string> { const w = this.waiting.get(id); if (!w || Date.now() - w.at > 10 * 60_000) throw new Error('That is no longer waiting. Type the command again.'); this.waiting.delete(id); return w.run() }
 
   related(name: string): Reply {
     const g = this.d.graph()

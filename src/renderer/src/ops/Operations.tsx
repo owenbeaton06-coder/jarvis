@@ -24,11 +24,11 @@ export function Operations() {
           <Read p={o.day}>{(d) => <>
             {d.priorities.length ? <ol className="space-y-1.5">{d.priorities.map((p) => <li key={p.id} className="text-[13px]"><button className="text-left text-ink hover:text-accent" onClick={() => go({ deck: 'tasks' })}>{p.title}</button><p className="text-[12px] text-muted">{p.why}</p></li>)}</ol> : <Nothing>No open tasks.</Nothing>}
             {d.events.length > 0 && <div className="mt-2 border-t border-white/10 pt-2">{d.events.map((e, i) => <Fact key={i} label={e.title} n={clock(e.start)} />)}</div>}
-            {d.recommendations.length > 0 && <div className="mt-2 border-t border-white/10 pt-2"><p className="mb-1 text-[12px] text-faint">JARVIS recommends</p>{d.recommendations.map((r) => <p key={r.id} className="py-0.5 text-[13px] text-ink">{r.title}<span className="block text-[12px] text-muted">{r.why}</span></p>)}</div>}
+            {d.recommendations.length > 0 && <div className="mt-2 border-t border-white/10 pt-2"><p className="mb-1 text-[12px] text-muted">JARVIS recommends</p>{d.recommendations.map((r) => <p key={r.id} className="py-0.5 text-[13px] text-ink">{r.title}<span className="block text-[12px] text-muted">{r.why}</span></p>)}</div>}
           </>}</Read>
         </Box>
         <Box title="This Mac" testid="ops-system" right={<Small onClick={() => go({ view: 'system' })}>Open</Small>}>
-          <Read p={o.system}>{(s) => <><Meter label="Processor" v={s.cpu} /><Meter label="Memory" v={s.mem} /><Meter label="Disk used" v={s.disk} />{s.battery !== null && <Meter label="Battery" v={s.battery} note={s.charging ? '(charging)' : ''} />}{s.top.length > 0 && <p className="mt-1.5 text-[12px] text-faint">Busiest: {s.top.map((t) => `${t.name} ${t.cpu.toFixed(0)}%`).join(', ')}</p>}</>}</Read>
+          <Read p={o.system}>{(s) => <><Meter label="Processor" v={s.cpu} /><Meter label="Memory" v={s.mem} /><Meter label="Disk used" v={s.disk} />{s.battery !== null && <Meter label="Battery" v={s.battery} note={s.charging ? '(charging)' : ''} />}{s.top.length > 0 && <p className="mt-1.5 text-[12px] text-muted">Busiest: {s.top.map((t) => `${t.name} ${t.cpu.toFixed(0)}%`).join(', ')}</p>}</>}</Read>
         </Box>
         <Box title="Agents" testid="ops-agents" right={<Small onClick={() => go({ view: 'workforce' })}>Open</Small>}>
           <Read p={o.agents}>{(a) => <><Fact label="Working now" n={`${a.active} of ${a.total}`} /><Fact label="Active missions" n={a.missions} /><Fact label="Waiting for your approval" n={a.approvals} />{a.working.map((w, i) => <p key={i} className="mt-1 text-[12.5px] text-ink">{w.agent}: <span className="text-muted">{w.title}</span></p>)}</>}</Read>
@@ -66,7 +66,7 @@ export function Questions({ qs, done }: { qs: { runId: number; node: string; flo
   return (
     <section className="mb-3 space-y-3 rounded border border-[#e0a83a]/60 bg-[#e0a83a]/[0.07] p-3" data-testid="ops-questions" aria-label="Workflows waiting for your answer">
       {qs.map((q) => <div key={`${q.runId}${q.node}`} className="flex flex-wrap items-start gap-3">
-        <div className="min-w-[240px] flex-1 text-[13px]"><p className="text-ink">{q.title}</p><p className="whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{q.detail}</p><p className="text-[12px] text-faint">Asked by the workflow “{q.flow}”</p></div>
+        <div className="min-w-[240px] flex-1 text-[13px]"><p className="text-ink">{q.title}</p><p className="whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{q.detail}</p><p className="text-[12px] text-muted">Asked by the workflow “{q.flow}”</p></div>
         <button className="hud-btn primary text-[12.5px]" data-testid="ops-yes" onClick={() => say(q.runId, q.node, true)}>Yes</button>
         <button className="hud-btn text-[12.5px]" data-testid="ops-no" onClick={() => say(q.runId, q.node, false)}>No</button>
       </div>)}

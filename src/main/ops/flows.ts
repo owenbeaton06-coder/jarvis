@@ -260,7 +260,7 @@ export class FlowEngine {
         case 'trigger': return done('out')
         case 'condition': { const v = F.decide(n.config, s); return done(v ? 'yes' : 'no', { result: v }, F.parseRules(n.config.rules ?? '').map((x) => `${F.fill(x.left, s)} ${x.op} ${F.fill(x.right, s)}`).join('\n')) }
         case 'delay': return r.test ? done('out', { text: 'Test run: the wait was skipped' }) : this.put(r.id, n.id, { status: 'waiting', wake_at: new Date(+this.now() + F.delayMs(n.config)).toISOString() })
-        case 'approval': return ask(f('question'), `Workflow “${r.name}”${r.test ? ' (test run)' : ''}`)
+        case 'approval': return r.test ? done('yes', { approved: 'yes', text: `Test run: would ask “${f('question')}” and wait. This test goes on as if you said yes` }) : ask(f('question'), `Workflow “${r.name}”`)
         case 'set': { const v = f('value'); this.db.prepare("UPDATE ops_runs SET vars = json_set(vars, '$.' || json_quote(?), ?) WHERE id = ?").run(n.config.name.trim(), v, r.id); return done('out', { value: v }) }
         case 'transform': return done('out', { text: F.transform(n.config, s) }, f('input'))
         case 'file': return done('out', { ...a.file(f('path')) }, f('path'))

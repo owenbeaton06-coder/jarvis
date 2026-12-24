@@ -48,6 +48,7 @@ export function App() {
   const tickrWide = useStore((s) => s.centerView === 'finance' && s.financeTab === 'tickr')
   const studioChat = useStore((s) => s.studioChat)
   const cosmosChat = useStore((s) => s.cosmosChat)
+  const contextPanel = useStore((s) => s.contextPanel)
   // Today keeps the conversation beside it; the other Command Centre pages use the whole width.
   const opsWide = useStore((s) => !!s.commandFocus && !s.commandFocus.tab.startsWith('today'))
   const memoryUniverse = useStore((s) => s.memoryUniverse)
@@ -294,6 +295,7 @@ export function App() {
           animate={{ opacity: ready ? 1 : 0, y: 0 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
+          style={contextPanel ? { paddingRight: 350 } : undefined}
           className="grid min-h-0 flex-1 grid-cols-[minmax(270px,300px)_minmax(0,1fr)_minmax(380px,430px)] gap-3 px-3 pb-3 2xl:grid-cols-[330px_minmax(0,1fr)_470px]"
         >
           {centerView ? <Boundary key={centerView} place={centerView} className="col-span-3"><CenterView view={centerView} wide={(centerView === 'studio' && !studioChat) || centerView === 'performance' || centerView === 'notion' || centerView === 'security' || centerView === 'research' || (centerView === 'command' && opsWide) || centerView === 'science' || centerView === 'engineering' || centerView === 'strategy' || centerView === 'tools' || centerView === 'web' || centerView === 'looks' || centerView === 'evolution' || centerView === 'videos' || centerView === 'knowledge' || centerView === 'workforce' || centerView === 'hockey' || centerView === 'sonic' || centerView === 'hub' || centerView === 'comms' || centerView === 'world' || centerView === 'anomaly' || centerView === 'files' || (centerView === 'cosmos' && !cosmosChat) || tickrWide} /></Boundary> : layouts[mode]}

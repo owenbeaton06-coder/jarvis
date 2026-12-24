@@ -1,5 +1,18 @@
 # JARVIS release notes
 
+## 0.13.0 — Operations
+
+- **Search and commands (⌘K).** Search tasks, notes, memories, projects, people, files, reports, research, Notion, conversations, workflows and the Knowledge Graph in one box, open any feature, or type what you want: "create task call the bank tomorrow", "check whether any automations have failed". Anything that changes something shows what it will do and waits for a yes. All Features moved to ⇧⌘K.
+- **Operations.** A tab in the Command Centre with agents, automations, projects, memory, discoveries, connections, security, this Mac and JARVIS itself. A part that cannot be read says why.
+- **Timeline.** What every part of JARVIS did, in one list, filtered by kind, part, project, period and words.
+- **Workflows.** Draw an automation: what starts it, conditions, waits, questions, retries and actions. Eight ready-made ones, all switched off until you turn them on. Test one without doing anything for real, see every step of every run, try again from where it failed, bring back an earlier version. Steps that change something through a tool ask you every time.
+- **Research Workspace.** Questions, hypotheses, sources with a credibility score and its reasons, findings linked as evidence, contradictions, notes and conclusions. DOIs are looked up in Crossref. AI suggestions must quote the text and count for nothing until you accept them. Exports text, references and BibTeX, and joins the Knowledge Graph.
+- **App Health.** Checks of JARVIS's own parts, slow and failing requests, known flaws in its packages (and in an npm project you choose), recommendations with evidence, and a map of how JARVIS is built.
+- **Relevant here.** A side panel with memories, graph entries, tasks and events about what is open, and why each was chosen.
+- **Fewer notifications.** Routine background jobs that finish normally no longer notify you. Failures still do. Operations has "Mark all as read".
+- **Sturdier.** A screen that breaks shows a message and a retry instead of blanking the app. The code is now linted, and dead code the linter found was removed.
+- Details: docs/OPERATIONS.md.
+
 ## 0.12.0 — Cybersecurity Centre
 
 - **Security score with reasons.** Six areas, each with its own score. Areas JARVIS cannot see lower the "seeing" figure and never count as safe. An open serious finding limits the score.

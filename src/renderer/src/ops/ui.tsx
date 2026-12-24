@@ -18,18 +18,18 @@ export const Box = ({ title, right, children, testid, className = '' }: { title:
     {children}
   </section>
 )
-export const Nothing = ({ children }: { children: ReactNode }) => <p className="text-[12.5px] text-faint">{children}</p>
+export const Nothing = ({ children }: { children: ReactNode }) => <p className="text-[12.5px] text-muted">{children}</p>
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })
 export const dayOf = (iso: string) => { const d = new Date(iso), t = new Date(); const k = (x: Date) => x.toDateString(); const y = new Date(t); y.setDate(t.getDate() - 1); return k(d) === k(t) ? 'Today' : k(d) === k(y) ? 'Yesterday' : d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() === t.getFullYear() ? {} : { year: 'numeric' }) }) }
 export function Line({ e, day }: { e: Entry; day?: boolean }) {
   const [more, setMore] = useState(false)
   return (
     <li className="flex gap-3 py-1.5" data-testid="ops-entry">
-      <time className="w-[74px] shrink-0 pt-px text-[12px] tabular-nums text-faint" dateTime={e.at}>{day ? new Date(e.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : clock(e.at)}</time>
+      <time className="w-[74px] shrink-0 pt-px text-[12px] tabular-nums text-muted" dateTime={e.at}>{day ? new Date(e.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : clock(e.at)}</time>
       <div className="min-w-0 flex-1">
         <button className="block max-w-full text-left text-[13px] text-ink [overflow-wrap:anywhere] hover:text-accent" onClick={() => (e.open ? go(e.open) : setMore(!more))}>{e.title}</button>
         {e.detail && <p className={`text-[12px] text-muted [overflow-wrap:anywhere] ${more ? '' : 'line-clamp-2'}`}>{e.detail}</p>}
-        <p className="text-[11.5px] text-faint">{e.source}{e.project ? `, project ${e.project}` : ''}</p>
+        <p className="text-[11.5px] text-muted">{e.source}{e.project ? `, project ${e.project}` : ''}</p>
       </div>
       {e.ok === false && <State s="bad" label="Failed" />}
     </li>

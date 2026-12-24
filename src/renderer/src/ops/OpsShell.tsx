@@ -22,7 +22,7 @@ export function OpsShell() {
         {TABS.map(([id, l]) => <button key={id} data-testid={`ops-tab-${id}`} aria-current={tab === id ? 'page' : undefined} className={`rounded px-2 py-1 ${tab === id ? 'bg-accent/15 text-accent' : 'text-muted hover:text-ink'}`} onClick={() => useStore.setState({ commandFocus: { tab: id, at: Date.now() } })}>{l}</button>)}
       </nav>
       {tab === 'today' ? <CommandCentre /> : (
-        <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading…</div>}>
+        <Suspense fallback={<div className="p-6 text-[13px] text-muted">Loading…</div>}>
           {tab === 'ops' ? <Operations /> : tab === 'timeline' ? <TimelineView /> : tab === 'flows' ? <Workflows open={arg} /> : <Health />}
         </Suspense>
       )}

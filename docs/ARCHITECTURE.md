@@ -3,6 +3,11 @@
 Status: **audit and roadmap (no code changed)**, 13 December 2026, against `main` at `0fef044`.
 Figures below were measured from the repository, not estimated.
 
+> **Update, 0.13.0.** Point 2 below is partly solved. The Event Hub (`src/main/ops/hub.ts`) turns new records from
+> every module into typed, stored, replay-safe events that workflows subscribe to. See [OPERATIONS.md](OPERATIONS.md).
+> App Health → "How JARVIS is built" now shows module sizes, dependencies and circles for the installed version, so
+> the figures here are the state of December 2026 and the app shows today's.
+
 ---
 
 ## 0. Summary

@@ -186,7 +186,7 @@ const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
 const NOTION_TOPICS = /\b(my|i|i'm|i've|me|everything|jarvis)\b.*\b(projects?|tasks?|to-?dos?|goals?|ideas?|notes?|books?|contacts?|prioriti[sz]e|related|connections?)\b|\b(projects?|tasks?|goals?|ideas?|notes?|everything|connections?)\b.*\b(i|my|me|related|about)\b/i
 const NT_METHODS = RPC_METHODS.filter((m) => m.startsWith('nt.'))
 const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
-const OPS_METHODS = RPC_METHODS.filter((m) => m.startsWith('ops.') || m.startsWith('res.'))
+const OPS_METHODS = RPC_METHODS.filter((m) => (m.startsWith('ops.') && m !== 'ops.checkProject') || m.startsWith('res.'))
 const SEC_METHODS = RPC_METHODS.filter((m) => m.startsWith('sec.') && m !== 'sec.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
@@ -4117,7 +4117,17 @@ export class JarvisApp {
       'lab.reports': () => this.lab.reports(),
       'lab.reportGet': (id: number) => this.lab.reportGet(z.number().int().positive().parse(id)),
       'lab.refresh': () => this.lab.refresh(),
-      ...(Object.fromEntries(OPS_METHODS.map((m) => [m, (...a: unknown[]) => (this.operations.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `ops.${string}` | `res.${string}`>>),
+      ...(Object.fromEntries(OPS_METHODS.map((m) => [m, (...a: unknown[]) => (this.operations.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `ops.${string}` | `res.${string}`>>, 'ops.checkProject'>),
+      'ops.checkProject': async (path) => {
+        // The folder always comes from the system picker; a path is accepted only in isolated test profiles.
+        let dir = process.env.JARVIS_USER_DATA && path ? z.string().max(1000).parse(path) : null
+        if (!dir) {
+          const opts = { title: 'Choose a project folder to check its packages', buttonLabel: 'Check this project', properties: ['openDirectory' as const] }
+          const r = this.window ? await dialog.showOpenDialog(this.window, opts) : await dialog.showOpenDialog(opts)
+          dir = r.canceled ? null : (r.filePaths[0] ?? null)
+        }
+        return dir ? this.operations.health.checkProject(dir) : null
+      },
       ...(Object.fromEntries(SEC_METHODS.map((m) => [m, (...a: unknown[]) => (this.security.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `sec.${string}`>>, 'sec.addFolder'>),
       'sec.addFolder': async (path) => {
         // The folder always comes from the system picker; a path is accepted only in isolated test profiles.

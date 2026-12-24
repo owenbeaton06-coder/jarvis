@@ -31,6 +31,7 @@ export interface ToolServices {
   memory: MemoryService
   /** Second Brain document index (Mac only). */
   library?: import('../library').LibraryService
+  files?: import('../files/service').FileIntel
   /** Browser automation (Mac only). */
   browser?: import('../browser/service').BrowserService
   /** JARVIS Vision camera session (Mac only). */

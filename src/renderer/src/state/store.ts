@@ -124,7 +124,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | null
+  centerView: 'system' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | 'files' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */

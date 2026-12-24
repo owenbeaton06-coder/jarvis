@@ -60,6 +60,8 @@ export interface DocOp {
   approval?: string
   /** Category the planner assigned (used to learn destinations). */
   category?: DocCategory
+  /** For a duplicate: the identical file that stays. Checked again before the copy is removed. */
+  keep?: string
   status: 'proposed' | 'approved' | 'skipped' | 'done' | 'failed' | 'undone'
   error?: string | null
 }

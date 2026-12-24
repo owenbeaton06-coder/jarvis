@@ -182,7 +182,11 @@ export class NativeBridge {
   async runningApps(): Promise<{ name: string; bundleId: string; pid: number; active: boolean; hidden: boolean }[]> {
     return (await this.call<{ apps: { name: string; bundleId: string; pid: number; active: boolean; hidden: boolean }[] }>('running-apps', {}, 10000)).apps
   }
-  pdfText(path: string): Promise<{ pages: number; text: string }> {
+  /** Text recognition for a scanned PDF (Apple Vision, on this Mac). */
+  pdfOcr(path: string, maxPages = 25): Promise<{ pages: number; read: number; text: string }> {
+    return this.call('pdf-ocr', { path, maxPages }, 60000 + maxPages * 6000)
+  }
+  pdfText(path: string): Promise<{ pages: number; text: string; locked?: boolean }> {
     return this.call('pdf-text', { path }, 120000)
   }
 

@@ -41,6 +41,8 @@ import { createSonicModule, type SonicModule } from './sonic/module'
 import { DevCentre } from './devcentre/service'
 import { SysIntel } from './sysintel/service'
 import { AnomalyEngine } from './anomaly/service'
+import { FileIntel } from './files/service'
+import { readAny } from './files/readers'
 import { PlanetLab } from './science/lab'
 import { WorldSim } from './worldsim/service'
 import { createCommsModule, type CommsModule } from './comms/module'
@@ -178,6 +180,7 @@ async function openStripe(url: string): Promise<void> {
 const arcFilter = z.object({ q: z.string().max(300).optional(), category: z.enum(['Memory', 'Project', 'Activity', 'Media', 'Research', 'System']).nullable().optional(), project: z.string().max(80).nullable().optional(), from: z.string().max(10).nullable().optional(), to: z.string().max(10).nullable().optional(), page: z.number().int().min(0).optional(), oldestFirst: z.boolean().optional() })
 
 const DEV_METHODS = RPC_METHODS.filter((m) => m.startsWith('dev.'))
+const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
 
@@ -206,6 +209,7 @@ export class JarvisApp {
   readonly memory: MemoryService
   readonly account: AccountService
   updates?: UpdateChecker
+  files!: FileIntel
   readonly library: LibraryService
   readonly archive: ArchiveService
   readonly studio: StudioService
@@ -435,7 +439,28 @@ export class JarvisApp {
     const emit = (e: MainEvent) => this.emit(e)
     this.memory = new MemoryService(this.repos, paths.models, { askBeforeSensitive: () => this.settings.memory.askBeforeSensitive, log: this.log, judge: makeJudge(() => this.provider()) })
     this.browser = new BrowserService({ emit, mode: () => this.settings.browser.mode, browser: () => this.settings.browser.browser, screenshotsDir: join(paths.dataDir, 'screenshots'), log: this.log })
-    this.library = new LibraryService({ repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
+    this.files = new FileIntel({
+      db: this.repos.db.$raw,
+      native: this.native,
+      homeDir: homedir(),
+      settings: () => this.settings,
+      updateSettings: (p) => {
+        this.repos.settings.update(p)
+        emit({ type: 'data-changed', entity: 'settings' })
+      },
+      model: () => this.memory.embeddingModel(),
+      documents: () => this.documents,
+      changed: () => emit({ type: 'data-changed', entity: 'files' }),
+      progress: (p) => emit({ type: 'files-progress', progress: p }),
+      log: this.log,
+      ai: { info: () => { const c = this.providers.canSend(); return { ready: c.ok, label: c.ok ? `your AI (${this.provider().model})` : '' } }, complete: (p) => this.provider().complete(p) },
+      remember: (text) => this.memory.save(text, { category: 'fact', source: 'user', importance: 0.5, approved: true }),
+      archive: async (paths) => { const r = await this.archive.importPaths(paths); return { added: r.added.length, duplicates: r.duplicates.length } },
+      watchFolder: (path) => this.anomaly.addFolder(path),
+      open: (path) => shell.openPath(path),
+      reveal: (path) => shell.showItemInFolder(path)
+    })
+    this.library = new LibraryService({ intel: this.files, repos: this.repos, memory: this.memory, native: this.native, settings: () => this.settings, homeDir: homedir(), emit, log: this.log })
     this.mac = new MacSystemController(this.native, (url) => shell.openExternal(url))
     this.permissions = new PermissionManager({
       native: this.native,
@@ -649,8 +674,9 @@ export class JarvisApp {
       homeDir: homedir(),
       emit,
       log: this.log,
-      readText: async (p) => (await readDocument(p, { native: this.native })).text,
+      readText: async (p) => (await readAny(p, { native: this.native, ocr: false })).text,
       trash: (p) => shell.trashItem(p),
+      blocked: () => this.files.blocked(),
       notify: (title, body) => this.notifier?.notify(title, body, 'documents'),
       judge: async (files) => {
         const out = await this.provider().complete({
@@ -779,6 +805,7 @@ export class JarvisApp {
         calendar: () => this.calendar(),
         memory: this.memory,
         library: this.library,
+        files: this.files,
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
@@ -1542,8 +1569,12 @@ export class JarvisApp {
     setTimeout(() => this.account.start(), 1500)
     // Second Brain: keep the index current (only folders you authorized; only while signed in).
     const indexLibrary = () => !this.locked && this.library.folders().length && void this.library.reindex().catch((e) => this.log('library index failed', e))
-    setTimeout(indexLibrary, 30_000)
-    this.libraryTimer = setInterval(indexLibrary, 30 * 60_000)
+    // File Intelligence follows changes as they happen and checks everything on the schedule you set.
+    setTimeout(() => {
+      if (this.locked || this.stopping) return
+      this.files.start()
+      if (this.files.settings().schedule > 0) indexLibrary()
+    }, 30_000)
     // One scheduler for everything JARVIS does on its own: the morning briefing is a recurring job.
     this.ensureBriefingJob()
     // Archive: finish any processing interrupted last time, watch auto-import folders, and a
@@ -2409,7 +2440,7 @@ export class JarvisApp {
   }
 
   private lastRequest: string | null = null
-  private libraryTimer: NodeJS.Timeout | null = null
+  private stopping = false
 
   /**
    * The scheduled morning briefing: once a day, at or after the chosen time, while signed in.
@@ -2468,10 +2499,11 @@ export class JarvisApp {
       this.notifier.stop()
       this.monitor.stop()
       this.sysIntel?.stop()
-    this.anomalyEngine?.stop()
       this.anomalyEngine?.stop()
+      this.files.stop()
     } else if (!first) {
       this.notifier.start()
+      this.files.start()
       this.monitor.start()
       if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) this.startMonitoring()
     }
@@ -2872,7 +2904,8 @@ export class JarvisApp {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.monitor.stop()
     this.jobs.stop()
-    if (this.libraryTimer) clearInterval(this.libraryTimer)
+    this.stopping = true
+    this.files.stop()
     this.archive.stop()
     this.account.stop()
     this.notifier.stop()
@@ -3935,6 +3968,17 @@ export class JarvisApp {
         if (!dir) return false
         await this.anomaly.addFolder(dir)
         return true
+      },
+      ...(Object.fromEntries(FI_METHODS.map((m) => [m, (...a: unknown[]) => (this.files.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `fi.${string}`>>, 'fi.addFolder'>),
+      'fi.addFolder': async (path) => {
+        // The folder always comes from the system picker; a path is accepted only in isolated test profiles.
+        let dir = process.env.JARVIS_USER_DATA && path ? z.string().max(1000).parse(path) : null
+        if (!dir) {
+          const opts = { title: 'Choose a folder for JARVIS to read', buttonLabel: 'Let JARVIS read this folder', properties: ['openDirectory' as const] }
+          const r = this.window ? await dialog.showOpenDialog(this.window, opts) : await dialog.showOpenDialog(opts)
+          dir = r.canceled ? null : (r.filePaths[0] ?? null)
+        }
+        return dir ? this.files.addFolder(dir) : null
       },
       ...(Object.fromEntries(SYSI_METHODS.map((m) => [m, (...a: unknown[]) => (this.sysintel.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `sysi.${string}`>>),
       ...(Object.fromEntries(DEV_METHODS.map((m) => [m, (...a: unknown[]) => (this.dev.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `dev.${string}`>>),

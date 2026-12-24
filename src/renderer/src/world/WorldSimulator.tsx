@@ -1,49 +1,53 @@
 // WORLD SIMULATOR — globe / map of real World Bank data, country intelligence, a scenario builder, results
 // (baseline vs scenario with uncertainty bands), saved scenarios and side-by-side comparison. Real data is
 // labelled with its year and source; projections are labelled as model projections.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { geoContains, geoEquirectangular, geoNaturalEarth1, geoPath, geoGraticule10 } from 'd3-geo'
-import { feature } from 'topojson-client'
-import countries50 from 'world-atlas/countries-50m.json'
-import isoCountries from 'i18n-iso-countries'
-import { Box, GitCompare, Globe2, Loader2, Map as MapIcon, Play, Plus, RefreshCw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
-import { CHOKEPOINTS, COMMODITIES, INDICATORS, METRIC_LABEL, PRESETS, SHOCK_LABEL, type CountryMeta, type Metric, type ScenarioSpec, type Shock, type ShockType, type SimResult } from '@shared/worldsim'
-import { LineChart, SERIES } from '../finance/charts'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { Box, GitCompare, Globe2, Loader2, Map as MapIcon, Pause, Play, Plus, RefreshCw, Trash2, Wand2, X } from 'lucide-react'
+import { CHOKEPOINTS, COMMODITIES, INDICATORS, PRESETS, SHOCK_LABEL, type CountryMeta, type ScenarioSpec, type Shock, type ShockType, type SimResult } from '@shared/worldsim'
+import { moduleTitle } from '@shared/wsim/modules'
+import type { HistoryInput } from '@shared/wsim/history'
 import { call, errText } from '../lib/rpc'
-import { isLite } from '../lib/perf'
 import { toast } from '../state/store'
+import { CountryPicker, Globe, Map2D, Names, Num, RAMP, fmt, scale } from './parts'
+import { Compare, ResultView, Results } from './Results'
+import { Modules, type Ran } from './Modules'
+import type { RanFuture } from './Futures'
+import type { RanHistory } from './History'
+
+const Trade = lazy(() => import('./Trade').then((m) => ({ default: m.Trade })))
+const Power = lazy(() => import('./Power').then((m) => ({ default: m.Power })))
+const Futures = lazy(() => import('./Futures').then((m) => ({ default: m.Futures })))
+const History = lazy(() => import('./History').then((m) => ({ default: m.History })))
+const Timeline = lazy(() => import('./History').then((m) => ({ default: m.Timeline })))
+const Worlds = lazy(() => import('./Worlds').then((m) => ({ default: m.Worlds })))
+const Lab = lazy(() => import('./Lab').then((m) => ({ default: m.Lab })))
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Feature = { type: 'Feature'; id: string; properties: { name: string }; geometry: any }
-const FEATURES: Feature[] = (feature(countries50 as any, (countries50 as any).objects.countries) as any).features
-const iso3Of = (f: Feature) => isoCountries.numericToAlpha3(String(f.id).padStart(3, '0')) ?? null
-const fmt = (v: number | null | undefined, unit = '') => {
-  if (v === null || v === undefined || !Number.isFinite(v)) return '—'
-  const a = Math.abs(v)
-  const s = a >= 1e12 ? `${(v / 1e12).toFixed(2)} T` : a >= 1e9 ? `${(v / 1e9).toFixed(2)} B` : a >= 1e6 ? `${(v / 1e6).toFixed(2)} M` : a >= 1e3 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toFixed(2)
-  return unit && !unit.startsWith('%') && unit !== 'US$' ? `${s} ${unit}` : unit === 'US$' ? `$${s}` : unit.startsWith('%') ? `${s}%` : s
-}
-/** Sequential colour (one hue, light→dark) for magnitude; quantile breaks so outliers don't wash the map out. */
-const RAMP = ['#0d2a3f', '#123d5c', '#18527a', '#1f6a99', '#2a84b8', '#45a0d2', '#72bde4', '#a9daf2']
-function scale(vals: number[]) {
-  const s = [...vals].sort((a, b) => a - b)
-  const q = RAMP.map((_, i) => s[Math.floor((i / RAMP.length) * (s.length - 1))])
-  return (v: number) => RAMP[Math.max(0, q.filter((x) => v >= x).length - 1)]
-}
+const PAGES = [['explore', 'Explore'], ['develop', 'Development'], ['trade', 'Trade'], ['tech', 'Technology'], ['resources', 'Resources'], ['disasters', 'Disasters'], ['power', 'Power index'], ['futures', 'Futures'], ['history', 'Alt. history'], ['timeline', 'Timeline'], ['worlds', 'World builder'], ['lab', 'Lab']] as const
+type PageId = (typeof PAGES)[number][0] | 'result'
+const LONG: [string, string, string, number, number][] = [['long:gdppc', 'Income per person since 1500 (Maddison)', 'intl $', 1500, 2022], ['long:pop', 'Population 1500 to 2100 (UN projection from 2024)', 'people', 1500, 2100]]
 
 export function WorldSimulator() {
   const [status, setStatus] = useState<any>(null)
+  const [page, setPage] = useState<PageId>('explore')
   const [metric, setMetric] = useState('gdpPc')
+  const [year, setYear] = useState<number | null>(null)
+  const [playing, setPlaying] = useState(false)
   const [values, setValues] = useState<Map<string, { v: number; year: number }>>(new Map())
   const [mode, setMode] = useState<'3d' | '2d'>('3d')
   const [sel, setSel] = useState<string | null>(null)
   const [right, setRight] = useState<'build' | 'results' | 'saved' | 'compare'>('build')
   const [spec, setSpec] = useState<ScenarioSpec>(PRESETS[0].spec)
-  const [result, setResult] = useState<{ id: number | null; result: SimResult; summary: string } | null>(null)
+  const [result, setResult] = useState<Ran | null>(null)
+  const [ran, setRan] = useState<Partial<Record<PageId, Ran | null>>>({})
+  const [future, setFuture] = useState<RanFuture | null>(null)
+  const [hist, setHist] = useState<RanHistory | null>(null)
+  const [histStart, setHistStart] = useState<HistoryInput | null>(null)
+  const [worldId, setWorldId] = useState<number | null>(null)
   const [cmp, setCmp] = useState<number[]>([])
   const [countries, setCountries] = useState<CountryMeta[]>([])
+  const [cmd, setCmd] = useState('')
+  const [busy, setBusy] = useState(false)
   const loadStatus = () => void call('wsim.status').then(setStatus, (e) => toast(errText(e), 'error'))
   useEffect(() => {
     loadStatus()
@@ -51,16 +55,77 @@ export function WorldSimulator() {
     const t = setInterval(() => status?.refreshing && loadStatus(), 1500)
     return () => (off(), clearInterval(t))
   }, [status?.refreshing]) // eslint-disable-line react-hooks/exhaustive-deps
+  const long = LONG.find((l) => l[0] === metric)
+  const [y0, y1] = long ? [long[3], long[4]] : [2000, new Date().getFullYear() - 1]
   useEffect(() => {
     if (!status?.countries) return
-    void call('wsim.map', metric).then((r) => setValues(new Map(r.map((x) => [x.iso3, { v: x.v, year: x.year }]))), () => undefined)
-    void call('wsim.countries').then(setCountries, () => undefined)
-  }, [metric, status?.countries, status?.fetchedAt])
-  const ind = INDICATORS.find((i) => i.key === metric)!
+    let live = true
+    void call('wsim.map', metric, year ?? (long ? 2020 : undefined)).then((r) => live && setValues(new Map(r.map((x) => [x.iso3, { v: x.v, year: x.year }]))), () => undefined)
+    return () => { live = false }
+  }, [metric, year, status?.countries, status?.fetchedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (status?.countries) void call('wsim.countries').then(setCountries, () => undefined) }, [status?.countries, status?.fetchedAt])
+  useEffect(() => {
+    if (!playing) return
+    const step = long ? 10 : 1
+    const t = setInterval(() => setYear((y) => { const n = (y ?? y0) + step; if (n > y1) { setPlaying(false); return y1 } return n }), 700)
+    return () => clearInterval(t)
+  }, [playing, y0, y1, long])
+  const names = useMemo(() => new Map(countries.map((c) => [c.iso3, { name: c.name, lat: c.lat, lon: c.lon }])), [countries])
+  const ind = INDICATORS.find((i) => i.key === metric) ?? { label: long![1], unit: long![2], code: 'long' }
   const color = useMemo(() => scale([...values.values()].map((x) => x.v)), [values])
+  /** Opens any saved simulation on the page that understands it. */
+  const openSaved = async (id: number) => {
+    try {
+      const g = await call('wsim.get', id)
+      if (!g.result) return toast('That scenario has no result.', 'warn')
+      if (g.kind === 'future') (setFuture({ id, results: g.result as any, summary: g.summary }), setPage('futures'))
+      else if (g.kind === 'history') (setHist({ id, result: g.result as any, summary: g.summary }), setHistStart(null), setPage('history'))
+      else (setResult({ id, result: g.result, summary: g.summary }), setPage('result'))
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  const runSpec = async (s: ScenarioSpec) => {
+    setBusy(true)
+    try {
+      setResult(await call('wsim.run', s, true))
+      setPage('result')
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const ask = async () => {
+    setBusy(true)
+    try {
+      const r = await call('wlab.command', cmd)
+      if (r.kind === 'world') (setWorldId(r.ids[0]), setPage('worlds'))
+      else if (r.kind === 'compare') (setCmp(r.ids), setPage('lab'))
+      else await openSaved(r.ids[0])
+      setCmd('')
+    } catch (e) {
+      toast(errText(e), 'warn')
+    } finally {
+      setBusy(false)
+    }
+  }
   if (!status) return <p className="flex items-center gap-2 p-5 text-[13px] text-muted"><Loader2 size={14} className="animate-spin" /> Loading the World Simulator…</p>
+  const mod = page === 'develop' || page === 'tech' || page === 'disasters' || page === 'resources' ? page : null
   return (
+    <Names.Provider value={names}>
     <div className="flex min-h-0 flex-1 flex-col" data-testid="world-sim">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 px-3 py-1.5">
+        <nav className="flex min-w-0 flex-wrap gap-x-0.5 text-[11.5px]" aria-label="World Simulator sections">
+          {PAGES.map(([id, l]) => <button key={id} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined} data-testid={`wsim-nav-${id}`} className={`rounded px-2 py-1 ${page === id ? 'bg-accent/15 text-accent' : 'text-muted hover:text-ink'}`}>{l}</button>)}
+          {page === 'result' && <span className="rounded bg-accent/15 px-2 py-1 text-accent">Result</span>}
+        </nav>
+        <form className="ml-auto flex min-w-[220px] flex-1 gap-1 sm:max-w-[420px]" onSubmit={(e) => (e.preventDefault(), cmd.trim().length > 2 && !busy && void ask())}>
+          <input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Ask: compare three energy policies for Germany" className="hud-input min-w-0 flex-1 !py-1 !text-[12px]" aria-label="Ask the World Simulator" data-testid="wsim-command" />
+          <button className="hud-btn !px-2 !py-0" disabled={busy || cmd.trim().length < 3} aria-label="Run" data-testid="wsim-command-run">{busy ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}</button>
+        </form>
+      </div>
+      {(page === 'explore' || !status.countries) && (
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-1.5">
         <div className="seg" role="group" aria-label="View">
           <button data-active={mode === '3d'} onClick={() => setMode('3d')} data-testid="wsim-3d">
@@ -70,8 +135,11 @@ export function WorldSimulator() {
             <MapIcon size={12} className="mr-1 inline" /> Map
           </button>
         </div>
-        <select value={metric} onChange={(e) => setMetric(e.target.value)} className="hud-input !h-7 !w-56 !py-0 text-[11.5px]" data-testid="wsim-metric" aria-label="Map indicator">
-          {['economy', 'trade', 'demography', 'geography', 'governance'].map((g) => (
+        <select value={metric} onChange={(e) => (setMetric(e.target.value), setYear(null), setPlaying(false))} className="hud-input !h-7 !w-56 !py-0 text-[11.5px]" data-testid="wsim-metric" aria-label="Map indicator">
+          <optgroup label="history and projections">
+            {LONG.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </optgroup>
+          {['economy', 'trade', 'technology', 'development', 'demography', 'geography', 'resources', 'environment', 'governance'].map((g) => (
             <optgroup key={g} label={g}>
               {INDICATORS.filter((i) => i.group === g).map((i) => (
                 <option key={i.key} value={i.key}>
@@ -81,18 +149,34 @@ export function WorldSimulator() {
             </optgroup>
           ))}
         </select>
+        <button className="hud-btn !px-1.5 !py-0.5" onClick={() => (!playing && (year === null || year >= y1) && setYear(y0), setPlaying(!playing))} aria-label={playing ? 'Pause' : 'Play through time'} data-testid="wsim-play">{playing ? <Pause size={11} /> : <Play size={11} />}</button>
+        <input type="range" min={y0} max={y1} value={year ?? (long ? 2020 : y1)} onChange={(e) => (setPlaying(false), setYear(Number(e.target.value)))} className="w-36" aria-label="Year" data-testid="wsim-year" />
+        <button className="w-14 text-left text-[11.5px] tabular-nums text-ink" title="Back to the latest value of each country" onClick={() => (setYear(null), setPlaying(false))}>{year ?? (long ? 2020 : 'latest')}</button>
         <span className="ml-auto text-[11px] text-faint" data-testid="wsim-status">
-          {status.refreshing ? `Fetching World Bank data… ${status.progress.done}/${status.progress.total} (${status.progress.label})` : status.countries ? `${status.countries} economies · World Bank data fetched ${status.fetchedAt ? new Date(status.fetchedAt).toLocaleDateString() : '—'}` : 'No data yet'}
+          {status.refreshing ? `Fetching data… ${status.progress.done}/${status.progress.total} (${status.progress.label})` : status.countries ? `${status.countries} economies · data fetched ${status.fetchedAt ? new Date(status.fetchedAt).toLocaleDateString() : '—'}` : 'No data yet'}
         </span>
-        <button className="hud-btn flex items-center gap-1 !py-0.5 text-[11px]" disabled={status.refreshing} onClick={async () => { try { const r = await call('wsim.refresh'); toast(r.failed.length ? `Some sources failed: ${r.failed.join('; ')}` : 'Data refreshed.', r.failed.length ? 'warn' : 'info') } catch (e) { toast(errText(e), 'error') } loadStatus() }} data-testid="wsim-refresh">
+        <button className="hud-btn flex items-center gap-1 !py-0.5 text-[11px]" disabled={status.refreshing} onClick={async () => { setTimeout(loadStatus, 300); try { const r = await call('wsim.refresh'); toast(r.failed.length ? `Some sources failed: ${r.failed.join('; ')}` : 'Data refreshed.', r.failed.length ? 'warn' : 'info') } catch (e) { toast(errText(e), 'error') } loadStatus() }} data-testid="wsim-refresh">
           <RefreshCw size={11} className={status.refreshing ? 'animate-spin' : ''} /> Refresh data
         </button>
       </div>
+      )}
       {!status.countries ? (
         <div className="m-auto max-w-md p-6 text-center text-[13px] text-muted">
           <Globe2 size={32} className="mx-auto mb-2 text-accent" />
-          {status.refreshing ? 'Fetching World Bank indicators for every country (about 10–30 seconds)…' : 'Press “Refresh data” to download World Bank indicators for every country (free, public data).'}
+          {status.refreshing ? 'Downloading public data for every country (about a minute)…' : 'Press “Refresh data” to download public data for every country (free: World Bank, IMF, UN projections, trade and history).'}
         </div>
+      ) : page !== 'explore' ? (
+        <Suspense fallback={<p className="p-4 text-[12px] text-muted">Loading…</p>}>
+          {mod && <Modules key={mod} page={mod} countries={countries} ran={ran[mod] ?? null} setRan={(r) => setRan((x) => ({ ...x, [mod]: r }))} setCompare={(ids) => (setCmp(ids), setPage('lab'))} />}
+          {page === 'trade' && <Trade countries={countries} ran={ran.trade ?? null} setRan={(r) => setRan((x) => ({ ...x, trade: r }))} />}
+          {page === 'power' && <Power />}
+          {page === 'futures' && <Futures key={future?.id ?? 0} ran={future} setRan={setFuture} />}
+          {page === 'history' && <History countries={countries} ran={hist} setRan={setHist} start={histStart} />}
+          {page === 'timeline' && <Timeline onHistory={(h) => (setHist(null), setHistStart(h), setPage('history'))} onScenario={(s) => void runSpec(s)} />}
+          {page === 'worlds' && <Worlds openId={worldId} ran={ran.worlds ?? null} setRan={(r) => setRan((x) => ({ ...x, worlds: r }))} />}
+          {page === 'lab' && <Lab countries={countries} open={(id) => void openSaved(id)} edit={(s) => (setSpec(s), setRight('build'), setPage('explore'))} runSpec={(s) => void runSpec(s)} cmp={cmp} setCmp={setCmp} />}
+          {page === 'result' && result && <div className="min-h-0 flex-1"><ResultView r={result} setR={setResult} fictional={/^X\d\d$/.test(result.result.countries[0] ?? '')} /></div>}
+        </Suspense>
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)_400px]">
           <div className="min-h-0 overflow-y-auto border-r border-white/10 scroll-thin">
@@ -101,7 +185,7 @@ export function WorldSimulator() {
           <div className="relative min-h-[360px]">
             {mode === '3d' ? <Globe values={values} color={color} sel={sel} onPick={setSel} highlight={result?.result.countries ?? []} /> : <Map2D values={values} color={color} sel={sel} onPick={setSel} unit={ind.unit} />}
             <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/50 px-2 py-1 text-[10.5px] text-muted">
-              {ind.label} ({ind.unit}) · latest year per country · {INDICATORS.find((i) => i.key === metric)?.code.startsWith('GOV') ? 'World Bank WGI' : 'World Bank WDI'} · grey: no data
+              {ind.label} ({ind.unit}) · {year ?? (long ? 2020 : 'latest year per country')}{metric === 'long:pop' && (year ?? 2020) >= 2024 ? ' (UN projection)' : ''} · {long ? 'Our World in Data' : status.sources.find((x: any) => x.indicator === metric)?.source ?? 'World Bank'} · grey: no data
               <div className="mt-0.5 flex gap-px">{RAMP.map((c) => <span key={c} className="h-1.5 w-5" style={{ background: c }} />)}</div>
             </div>
           </div>
@@ -115,200 +199,15 @@ export function WorldSimulator() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin">
               {right === 'build' && <Builder spec={spec} setSpec={setSpec} countries={countries} onResult={(r) => (setResult(r), setRight('results'))} />}
-              {right === 'results' && (result ? <Results r={result} /> : <p className="text-[12.5px] text-muted">Run a scenario to see results.</p>)}
-              {right === 'saved' && <Saved open={(r) => (setResult(r), setRight('results'))} cmp={cmp} setCmp={setCmp} goCompare={() => setRight('compare')} />}
+              {right === 'results' && (result ? <><button className="hud-btn mb-2 w-full !py-0.5 text-[11.5px]" onClick={() => setPage('result')} data-testid="wsim-full-result">Open full view: domino effect, map and analysis</button><Results r={result} /></> : <p className="text-[12.5px] text-muted">Run a scenario to see results.</p>)}
+              {right === 'saved' && <Saved open={(id) => void openSaved(id)} cmp={cmp} setCmp={setCmp} goCompare={() => setRight('compare')} />}
               {right === 'compare' && <Compare ids={cmp} countries={countries} />}
             </div>
           </div>
         </div>
       )}
     </div>
-  )
-}
-
-// ---------------------------------------------------------------- globe (three.js, choropleth texture from d3-geo)
-function Globe({ values, color, sel, onPick, highlight }: { values: Map<string, { v: number }>; color: (v: number) => string; sel: string | null; onPick: (iso3: string) => void; highlight: string[] }) {
-  const host = useRef<HTMLDivElement>(null)
-  const tex = useRef<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture } | null>(null)
-  const focus = useRef<((lat: number, lon: number) => void) | null>(null)
-  useEffect(() => {
-    const el = host.current!
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isLite() ? 1 : 2))
-    el.appendChild(renderer.domElement)
-    const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100)
-    camera.position.set(0, 0.6, 3.6)
-    const controls = new OrbitControls(camera, renderer.domElement)
-    controls.enableDamping = true
-    controls.minDistance = 1.6
-    controls.maxDistance = 6
-    controls.autoRotate = !isLite()
-    controls.autoRotateSpeed = 0.35
-    const canvas = document.createElement('canvas')
-    canvas.width = 4096
-    canvas.height = 2048
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.anisotropy = 4
-    tex.current = { canvas, texture }
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), new THREE.MeshPhongMaterial({ map: texture, shininess: 6, specular: new THREE.Color('#0a2a44') }))
-    scene.add(globe)
-    // Atmosphere glow.
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 48), new THREE.MeshBasicMaterial({ color: '#3aa8ff', transparent: true, opacity: 0.07, side: THREE.BackSide })))
-    scene.add(new THREE.AmbientLight('#9cc9ff', 1.1))
-    const sun = new THREE.DirectionalLight('#ffffff', 1.1)
-    sun.position.set(3, 2, 4)
-    scene.add(sun)
-    // Chokepoints as glowing markers.
-    const ll = (lat: number, lon: number, r = 1.005) => {
-      const phi = ((90 - lat) * Math.PI) / 180
-      const th = ((lon + 180) * Math.PI) / 180
-      return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th))
-    }
-    for (const c of CHOKEPOINTS) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffb547' }))
-      m.position.copy(ll(c.lat, c.lon, 1.01))
-      m.userData.name = c.name
-      scene.add(m)
-    }
-    focus.current = (lat, lon) => {
-      const p = ll(lat, lon, camera.position.length())
-      camera.position.copy(p)
-      controls.autoRotate = false
-    }
-    const resize = () => {
-      const w = el.clientWidth || 1
-      const h = el.clientHeight || 1
-      renderer.setSize(w, h, false)
-      renderer.domElement.style.width = '100%'
-      renderer.domElement.style.height = '100%'
-      camera.aspect = w / h
-      camera.updateProjectionMatrix()
-    }
-    const ro = new ResizeObserver(resize)
-    ro.observe(el)
-    resize()
-    // Click → lat/lon → country.
-    const ray = new THREE.Raycaster()
-    let down = { x: 0, y: 0 }
-    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY })
-    const onUp = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return
-      const r = renderer.domElement.getBoundingClientRect()
-      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
-      const hit = ray.intersectObject(globe)[0]
-      if (!hit) return
-      const p = hit.point.clone().normalize()
-      const lat = 90 - (Math.acos(p.y) * 180) / Math.PI
-      let lon = (Math.atan2(p.z, -p.x) * 180) / Math.PI - 180
-      if (lon < -180) lon += 360
-      const f = FEATURES.find((x) => geoContains(x as any, [lon, lat]))
-      const iso = f ? iso3Of(f) : null
-      if (iso) onPick(iso)
-    }
-    renderer.domElement.addEventListener('pointerdown', onDown)
-    renderer.domElement.addEventListener('pointerup', onUp)
-    let raf = 0
-    let last = 0
-    const loop = (t: number) => {
-      raf = requestAnimationFrame(loop)
-      if (document.hidden || (isLite() && t - last < 41)) return
-      last = t
-      controls.autoRotate = controls.autoRotate && !isLite()
-      controls.update()
-      renderer.render(scene, camera)
-    }
-    raf = requestAnimationFrame(loop)
-    return () => {
-      cancelAnimationFrame(raf)
-      ro.disconnect()
-      renderer.domElement.removeEventListener('pointerdown', onDown)
-      renderer.domElement.removeEventListener('pointerup', onUp)
-      controls.dispose()
-      texture.dispose()
-      renderer.dispose()
-      renderer.domElement.remove()
-    }
-  }, [onPick])
-  // Repaint the choropleth texture whenever data, selection or highlight change.
-  useEffect(() => {
-    const t = tex.current
-    if (!t) return
-    const g = t.canvas.getContext('2d')!
-    const proj = geoEquirectangular().scale(t.canvas.width / (2 * Math.PI)).translate([t.canvas.width / 2, t.canvas.height / 2])
-    const path = geoPath(proj, g)
-    g.fillStyle = '#041321'
-    g.fillRect(0, 0, t.canvas.width, t.canvas.height)
-    g.strokeStyle = 'rgba(120,180,230,0.12)'
-    g.lineWidth = 1
-    g.beginPath()
-    path(geoGraticule10())
-    g.stroke()
-    const hl = new Set(highlight)
-    for (const f of FEATURES) {
-      const iso = iso3Of(f)
-      const v = iso ? values.get(iso) : undefined
-      g.beginPath()
-      path(f as any)
-      g.fillStyle = iso === sel ? '#ffd36b' : v ? color(v.v) : '#1b2733'
-      g.fill()
-      g.strokeStyle = hl.has(iso ?? '') ? '#b68cff' : 'rgba(170,215,255,0.45)'
-      g.lineWidth = hl.has(iso ?? '') ? 3 : 1.1
-      g.stroke()
-    }
-    t.texture.needsUpdate = true
-  }, [values, color, sel, highlight])
-  useEffect(() => {
-    if (!sel || !focus.current) return
-    const f = FEATURES.find((x) => iso3Of(x) === sel)
-    if (!f) return
-    const [[x0, y0], [x1, y1]] = geoPath().bounds(f as any)
-    focus.current((y0 + y1) / 2, (x0 + x1) / 2)
-  }, [sel])
-  return <div ref={host} className="absolute inset-0 cursor-grab" data-testid="wsim-globe" />
-}
-
-// ---------------------------------------------------------------- 2D map (SVG)
-function Map2D({ values, color, sel, onPick, unit }: { values: Map<string, { v: number; year: number }>; color: (v: number) => string; sel: string | null; onPick: (iso3: string) => void; unit: string }) {
-  const [hover, setHover] = useState<{ name: string; v?: { v: number; year: number }; x: number; y: number } | null>(null)
-  const [zoom, setZoom] = useState({ k: 1, x: 0, y: 0 })
-  const proj = useMemo(() => geoNaturalEarth1().fitSize([960, 500], { type: 'Sphere' } as any), [])
-  const path = useMemo(() => geoPath(proj), [proj])
-  const paths = useMemo(() => FEATURES.map((f) => ({ f, d: path(f as any) ?? '', iso: iso3Of(f) })), [path])
-  return (
-    <div className="absolute inset-0" onMouseLeave={() => setHover(null)} data-testid="wsim-map">
-      <svg viewBox="0 0 960 500" className="h-full w-full" onWheel={(e) => setZoom((z) => ({ ...z, k: Math.max(1, Math.min(8, z.k * (e.deltaY < 0 ? 1.15 : 0.87))) }))}>
-        <g transform={`translate(${480 - 480 * zoom.k + zoom.x} ${250 - 250 * zoom.k + zoom.y}) scale(${zoom.k})`}>
-          <path d={path({ type: 'Sphere' } as any) ?? ''} fill="#041321" stroke="rgba(120,180,230,0.25)" strokeWidth={0.6 / zoom.k} />
-          <path d={path(geoGraticule10()) ?? ''} fill="none" stroke="rgba(120,180,230,0.08)" strokeWidth={0.4 / zoom.k} />
-          {paths.map(({ f, d, iso }) => {
-            const v = iso ? values.get(iso) : undefined
-            return (
-              <path key={String(f.id) + f.properties.name} d={d} fill={iso === sel ? '#ffd36b' : v ? color(v.v) : '#1b2733'} stroke="rgba(170,215,255,0.5)" strokeWidth={0.35 / zoom.k} className="cursor-pointer transition-[fill] duration-300 hover:brightness-125" onClick={() => iso && onPick(iso)} onMouseMove={(e) => setHover({ name: f.properties.name, v, x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY })} />
-            )
-          })}
-          {CHOKEPOINTS.map((c) => {
-            const p = proj([c.lon, c.lat])
-            return p ? <circle key={c.id} cx={p[0]} cy={p[1]} r={3 / zoom.k} fill="#ffb547"><title>{c.name}: {c.note}</title></circle> : null
-          })}
-        </g>
-      </svg>
-      <div className="absolute top-2 right-2 flex flex-col gap-1">
-        <button className="hud-btn !p-1" aria-label="Zoom in" onClick={() => setZoom((z) => ({ ...z, k: Math.min(8, z.k * 1.4) }))}>
-          <Plus size={13} />
-        </button>
-        <button className="hud-btn !p-1" aria-label="Reset zoom" onClick={() => setZoom({ k: 1, x: 0, y: 0 })}>
-          <X size={13} />
-        </button>
-      </div>
-      {hover && (
-        <div className="pointer-events-none absolute rounded border border-white/15 bg-[#06121f]/95 px-2 py-1 text-[11px]" style={{ left: hover.x + 12, top: hover.y + 12 }}>
-          <div className="text-ink">{hover.name}</div>
-          <div className="text-muted">{hover.v ? `${fmt(hover.v.v, unit)} (${hover.v.year})` : 'no data'}</div>
-        </div>
-      )}
-    </div>
+    </Names.Provider>
   )
 }
 
@@ -350,7 +249,7 @@ function CountryPanel({ iso3, onClose, addToScenario }: { iso3: string; onClose:
     void call('wsim.country', iso3).then(setD, (e) => toast(errText(e), 'warn'))
   }, [iso3])
   if (!d) return <p className="p-3 text-[12px] text-muted">Loading…</p>
-  const groups = ['economy', 'trade', 'demography', 'geography', 'governance']
+  const groups = ['economy', 'trade', 'technology', 'development', 'demography', 'geography', 'resources', 'environment', 'governance']
   return (
     <div className="p-3 text-[12px]" data-testid="wsim-country">
       <div className="flex items-start gap-2">
@@ -386,13 +285,13 @@ function CountryPanel({ iso3, onClose, addToScenario }: { iso3: string; onClose:
           ))}
         </div>
       ))}
-      <p className="mt-2 text-[10.5px] text-faint">Real data: World Bank (WDI, WGI). Hover a row for its source code and fetch date. Membership lists are a JARVIS reference compiled from the organisations’ pages.</p>
+      <p className="mt-2 text-[10.5px] text-faint">Real data: World Bank, and energy reserves via Our World in Data. Hover a row for its source code and fetch date. Membership lists are a JARVIS reference compiled from the organisations’ pages.</p>
     </div>
   )
 }
 
 // ---------------------------------------------------------------- scenario builder
-const NEW: Record<ShockType, () => Shock> = {
+const NEW: Record<Exclude<ShockType, 'module'>, () => Shock> = {
   growth: () => ({ type: 'growth', countries: [], delta: 1, years: 5 }),
   commodity: () => ({ type: 'commodity', commodity: 'oil', change: -20, years: 3 }),
   fta: () => ({ type: 'fta', a: [], b: [] }),
@@ -406,50 +305,11 @@ const NEW: Record<ShockType, () => Shock> = {
   stability: () => ({ type: 'stability', countries: [], delta: -0.5 })
 }
 
-function CountryPicker({ value, onChange, countries, label }: { value: string[]; onChange: (v: string[]) => void; countries: CountryMeta[]; label: string }) {
-  const [q, setQ] = useState('')
-  const hits = q.length >= 2 ? countries.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()) && !value.includes(c.iso3)).slice(0, 6) : []
-  return (
-    <div>
-      <div className="text-[10.5px] text-faint">{label}</div>
-      <div className="flex flex-wrap gap-1">
-        {value.map((c) => (
-          <span key={c} className="flex items-center gap-1 rounded-sm bg-accent/15 px-1.5 text-[11px] text-ink">
-            {countries.find((x) => x.iso3 === c)?.name ?? c}
-            <button onClick={() => onChange(value.filter((x) => x !== c))} aria-label={`Remove ${c}`}>
-              <X size={10} />
-            </button>
-          </span>
-        ))}
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="+ country" className="w-28 bg-transparent text-[11.5px] text-ink outline-none" data-testid="wsim-picker" />
-      </div>
-      {hits.map((h) => (
-        <button key={h.iso3} onClick={() => (onChange([...value, h.iso3]), setQ(''))} className="block w-full px-1 text-left text-[11.5px] text-muted hover:bg-white/5 hover:text-ink">
-          {h.name}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function Num({ label, value, onChange, min, max, step = 1, unit }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; unit: string }) {
-  return (
-    <label className="block text-[11.5px]">
-      <span className="flex text-muted">
-        {label}
-        <input type="number" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="ml-auto w-20 rounded border border-white/10 bg-black/40 px-1 text-right text-ink" />
-        <span className="ml-1 w-14 text-faint">{unit}</span>
-      </span>
-      <input type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-full" />
-    </label>
-  )
-}
-
 function ShockEditor({ s, set, remove, countries }: { s: Shock; set: (s: Shock) => void; remove: () => void; countries: CountryMeta[] }) {
   return (
     <div className="space-y-1 rounded border border-white/10 bg-black/20 p-2" data-testid="wsim-shock">
       <div className="flex items-center text-[12px] text-ink">
-        {SHOCK_LABEL[s.type]}
+        {s.type === 'module' ? <span title="Set on its own page; you can combine it with other changes here.">{moduleTitle(s, (x) => countries.find((c) => c.iso3 === x)?.name ?? x)}</span> : SHOCK_LABEL[s.type]}
         <button className="ml-auto text-faint hover:text-crimson" onClick={remove} aria-label="Remove change">
           <Trash2 size={12} />
         </button>
@@ -506,7 +366,7 @@ function ShockEditor({ s, set, remove, countries }: { s: Shock; set: (s: Shock) 
 function Builder({ spec, setSpec, countries, onResult }: { spec: ScenarioSpec; setSpec: (s: ScenarioSpec) => void; countries: CountryMeta[]; onResult: (r: { id: number | null; result: SimResult; summary: string }) => void }) {
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState('')
-  const [add, setAdd] = useState<ShockType>('growth')
+  const [add, setAdd] = useState<Exclude<ShockType, 'module'>>('growth')
   const run = async () => {
     setBusy(true)
     try {
@@ -548,8 +408,8 @@ function Builder({ spec, setSpec, countries, onResult }: { spec: ScenarioSpec; s
         <ShockEditor key={i} s={s} countries={countries} set={(n) => setSpec({ ...spec, shocks: spec.shocks.map((x, j) => (j === i ? n : x)) })} remove={() => setSpec({ ...spec, shocks: spec.shocks.filter((_, j) => j !== i) })} />
       ))}
       <div className="flex gap-1">
-        <select value={add} onChange={(e) => setAdd(e.target.value as ShockType)} className="hud-input !py-0.5 text-[11.5px]" data-testid="wsim-add-type">
-          {(Object.keys(SHOCK_LABEL) as ShockType[]).map((t) => (
+        <select value={add} onChange={(e) => setAdd(e.target.value as 'growth')} className="hud-input !py-0.5 text-[11.5px]" data-testid="wsim-add-type">
+          {(Object.keys(SHOCK_LABEL) as ShockType[]).filter((t) => t !== 'module').map((t) => (
             <option key={t} value={t}>
               {SHOCK_LABEL[t]}
             </option>
@@ -569,165 +429,8 @@ function Builder({ spec, setSpec, countries, onResult }: { spec: ScenarioSpec; s
   )
 }
 
-// ---------------------------------------------------------------- results
-const pctOf = (s: number, b: number) => (b ? (s / b - 1) * 100 : 0)
-const sign = (x: number, d = 2) => `${x >= 0 ? '+' : ''}${x.toFixed(d)}`
-function Results({ r: { id, result: r, summary } }: { r: { id: number | null; result: SimResult; summary: string } }) {
-  const [c, setC] = useState(r.countries[0] ?? '')
-  const [m, setM] = useState<Metric>('gdp')
-  const [impl, setImpl] = useState<string[]>([])
-  const [explain, setExplain] = useState<string | null>(null)
-  const [q, setQ] = useState('')
-  const H = r.years.length - 1
-  useEffect(() => {
-    setC(r.countries[0] ?? '')
-    if (id) void call('wsim.implications', id).then(setImpl, () => undefined)
-  }, [id, r])
-  const base = r.baseline[c]?.[m] ?? []
-  const sc = r.scenario[c]?.[m] ?? []
-  const pts = (ys: number[]) => r.years.map((x, i) => ({ x, y: ys[i] }))
-  const ask = async () => {
-    if (!id) return
-    try {
-      const e = await call('wsim.explain', id, q || undefined)
-      setExplain(e.text)
-    } catch (err) {
-      toast(errText(err), 'error')
-    }
-  }
-  return (
-    <div className="space-y-3 text-[12px]" data-testid="wsim-results">
-      <div>
-        <div className="font-display text-[14px] text-ink">{r.spec.name}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
-          <span className={`rounded-sm border px-1.5 uppercase ${r.confidence === 'low' ? 'border-amber/50 text-amber' : 'border-accent/50 text-accent'}`}>{r.confidence} confidence</span>
-          <span className="text-faint">
-            {r.years[0]}–{r.years[H]} · {r.spec.runs} runs · {r.ms} ms
-          </span>
-        </div>
-        <p className="mt-1 text-muted">{summary}</p>
-      </div>
-      <div className="rounded border border-white/10 p-2">
-        <div className="flex flex-wrap gap-1">
-          <select value={c} onChange={(e) => setC(e.target.value)} className="hud-input !w-32 !py-0.5 text-[11.5px]" data-testid="wsim-result-country">
-            {r.countries.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select value={m} onChange={(e) => setM(e.target.value as Metric)} className="hud-input !w-44 !py-0.5 text-[11.5px]">
-            {(Object.keys(METRIC_LABEL) as Metric[]).map((k) => (
-              <option key={k} value={k}>
-                {METRIC_LABEL[k]}
-              </option>
-            ))}
-          </select>
-        </div>
-        {base.length > 1 ? (
-          <LineChart title={`${c}: ${METRIC_LABEL[m]}`} height={170} zeroBase={false} series={[{ id: 'b', label: 'Baseline', color: '#8899aa', points: pts(base) }, { id: 'p50', label: 'Scenario (median)', color: SERIES[0], points: pts(sc.map((x) => x.p50)) }, { id: 'p10', label: '10th pct', color: '#2a5f86', points: pts(sc.map((x) => x.p10)) }, { id: 'p90', label: '90th pct', color: '#2a5f86', points: pts(sc.map((x) => x.p90)) }]} formatX={(x) => String(x)} formatY={(y) => fmt(y)} />
-        ) : (
-          <p className="text-faint">One-year horizon: see the table.</p>
-        )}
-      </div>
-      <table className="w-full text-[11.5px]" data-testid="wsim-result-table">
-        <thead className="text-left text-[10px] text-faint uppercase">
-          <tr>
-            <th>Country</th>
-            <th className="text-right">GDP vs base</th>
-            <th className="text-right">Range</th>
-            <th className="text-right">Infl. Δ</th>
-            <th className="text-right">Unemp. Δ</th>
-            <th className="text-right">Pop. Δ</th>
-          </tr>
-        </thead>
-        <tbody>
-          {r.countries.map((x) => (
-            <tr key={x} className="border-t border-white/5">
-              <td className="text-ink">{x}</td>
-              <td className="text-right tabular-nums">{sign(pctOf(r.scenario[x].gdp[H].p50, r.baseline[x].gdp[H]))}%</td>
-              <td className="text-right tabular-nums text-faint">
-                {sign(pctOf(r.scenario[x].gdp[H].p10, r.baseline[x].gdp[H]), 1)}…{sign(pctOf(r.scenario[x].gdp[H].p90, r.baseline[x].gdp[H]), 1)}
-              </td>
-              <td className="text-right tabular-nums">{sign(r.scenario[x].inflation.reduce((a, b) => a + b.p50, 0) / r.years.length - r.baseline[x].inflation.reduce((a, b) => a + b, 0) / r.years.length)} pp</td>
-              <td className="text-right tabular-nums">{sign(r.scenario[x].unemployment[H].p50 - r.baseline[x].unemployment[H], 1)} pp</td>
-              <td className="text-right tabular-nums">{sign(pctOf(r.scenario[x].population[H].p50, r.baseline[x].population[H]), 2)}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <Section title="Short, medium and long term (world GDP vs baseline)">
-        <div className="flex gap-3">
-          {[0, Math.min(4, H), H].filter((v, i, a) => a.indexOf(v) === i).map((t) => (
-            <div key={t} className="rounded border border-white/10 px-2 py-1">
-              <div className="text-[10px] text-faint">{r.years[t]}</div>
-              <div className="tabular-nums text-ink">{sign(pctOf(r.world.gdp[t].p50, r.world.gdpBaseline[t]))}%</div>
-              <div className="text-[10px] tabular-nums text-faint">
-                {sign(pctOf(r.world.gdp[t].p10, r.world.gdpBaseline[t]))}…{sign(pctOf(r.world.gdp[t].p90, r.world.gdpBaseline[t]))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Section>
-      <Section title="Regional effects (by end)">
-        {Object.entries(r.regions)
-          .map(([k, v]) => [k, pctOf(v.scenario[H].p50, v.baseline[H])] as const)
-          .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-          .map(([k, v]) => (
-            <div key={k} className="flex">
-              <span className="text-muted">{k}</span>
-              <span className="ml-auto tabular-nums">{sign(v)}%</span>
-            </div>
-          ))}
-      </Section>
-      <Section title="Largest effects worldwide">
-        {r.effects.slice(0, 12).map((e) => (
-          <div key={e.iso3} className="flex">
-            <span className="text-muted">{e.name}</span>
-            <span className="ml-auto tabular-nums">
-              {sign(e.gdpPct.p50)}% <span className="text-faint">({sign(e.gdpPct.p10, 1)}…{sign(e.gdpPct.p90, 1)})</span>
-            </span>
-          </div>
-        ))}
-      </Section>
-      {impl.length > 0 && (
-        <Section title="Geopolitical and structural implications">
-          {impl.map((x) => (
-            <div key={x} className="text-muted">
-              • {x}
-            </div>
-          ))}
-        </Section>
-      )}
-      <Section title="Assumptions (what drives these numbers)">
-        {r.assumptions.map((a, i) => (
-          <div key={i} className="mb-1">
-            <span className={`mr-1 text-[10px] uppercase ${a.kind === 'data' ? 'text-ok' : a.kind === 'parameter' ? 'text-accent' : 'text-amber'}`}>{a.kind}</span>
-            <span className="text-ink/90">{a.label}.</span> <span className="text-muted">{a.detail}</span>
-          </div>
-        ))}
-      </Section>
-      {id && (
-        <Section title="Ask JARVIS about this scenario">
-          <div className="flex gap-1">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Why does Germany lose more than Italy?" className="hud-input !py-0.5 text-[12px]" data-testid="wsim-ask" />
-            <button className="hud-btn !py-0.5" onClick={() => void ask()} data-testid="wsim-explain">
-              <Sparkles size={12} />
-            </button>
-          </div>
-          {explain && <p className="mt-1 whitespace-pre-wrap text-muted" data-testid="wsim-explanation">{explain}</p>}
-        </Section>
-      )}
-    </div>
-  )
-}
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div>
-    <div className="mb-1 text-[10px] tracking-[0.18em] text-accent uppercase">{title}</div>
-    {children}
-  </div>
-)
-
-function Saved({ open, cmp, setCmp, goCompare }: { open: (r: { id: number; result: SimResult; summary: string }) => void; cmp: number[]; setCmp: (f: (c: number[]) => number[]) => void; goCompare: () => void }) {
-  const [list, setList] = useState<{ id: number; name: string; summary: string; createdAt: string }[]>([])
+function Saved({ open, cmp, setCmp, goCompare }: { open: (id: number) => void; cmp: number[]; setCmp: (f: (c: number[]) => number[]) => void; goCompare: () => void }) {
+  const [list, setList] = useState<{ id: number; name: string; summary: string; createdAt: string; kind: string }[]>([])
   const load = () => void call('wsim.list').then(setList, () => undefined)
   useEffect(load, [])
   return (
@@ -737,10 +440,10 @@ function Saved({ open, cmp, setCmp, goCompare }: { open: (r: { id: number; resul
           <GitCompare size={12} className="mr-1 inline" /> Compare {cmp.length} scenarios
         </button>
       )}
-      {list.map((s) => (
+      {list.slice(0, 200).map((s) => (
         <div key={s.id} className="flex items-start gap-2 border-t border-white/5 py-1">
-          <input type="checkbox" checked={cmp.includes(s.id)} onChange={(e) => setCmp((c) => (e.target.checked ? [...c, s.id].slice(-4) : c.filter((x) => x !== s.id)))} aria-label={`Compare ${s.name}`} className="mt-1" />
-          <button className="min-w-0 flex-1 text-left" onClick={async () => { const g = await call('wsim.get', s.id); if (g.result) open({ id: g.id, result: g.result, summary: g.summary }) }}>
+          <input type="checkbox" disabled={s.kind !== 'scenario' && s.kind !== 'world'} checked={cmp.includes(s.id)} onChange={(e) => setCmp((c) => (e.target.checked ? [...c, s.id].slice(-6) : c.filter((x) => x !== s.id)))} aria-label={`Compare ${s.name}`} className="mt-1" />
+          <button className="min-w-0 flex-1 text-left" onClick={() => open(s.id)}>
             <span className="text-ink">{s.name}</span>
             <span className="block text-[11px] text-muted">{s.summary}</span>
             <span className="text-[10px] text-faint">{new Date(s.createdAt).toLocaleString()}</span>
@@ -755,53 +458,3 @@ function Saved({ open, cmp, setCmp, goCompare }: { open: (r: { id: number; resul
   )
 }
 
-function Compare({ ids, countries }: { ids: number[]; countries: CountryMeta[] }) {
-  const [d, setD] = useState<any>(null)
-  useEffect(() => {
-    if (ids.length >= 2) void call('wsim.compare', ids).then(setD, (e) => toast(errText(e), 'error'))
-  }, [ids.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (ids.length < 2) return <p className="text-[12px] text-muted">Tick two to four saved scenarios in “Saved”.</p>
-  if (!d) return <p className="text-[12px] text-muted">Comparing…</p>
-  const name = (c: string) => countries.find((x) => x.iso3 === c)?.name ?? c
-  const regions = Object.keys(d.scenarios[0]?.regions ?? {})
-  return (
-    <div className="overflow-x-auto text-[11.5px]" data-testid="wsim-compare">
-      <table className="w-full">
-        <thead>
-          <tr className="text-left">
-            <th />
-            {d.scenarios.map((s: any) => (
-              <th key={s.id} className="px-1 align-bottom text-ink">
-                {s.name}
-                <div className="text-[10px] font-normal text-faint">by {s.horizonYear} · {s.confidence}</div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          <tr className="border-t border-white/10">
-            <td className="py-0.5 text-faint">World GDP</td>
-            {d.scenarios.map((s: any) => <td key={s.id} className="px-1 tabular-nums">{sign(s.worldGdpPct.p50)}% <span className="text-faint">({sign(s.worldGdpPct.p10, 1)}…{sign(s.worldGdpPct.p90, 1)})</span></td>)}
-          </tr>
-          <tr className="border-t border-white/5">
-            <td className="py-0.5 text-faint">World population</td>
-            {d.scenarios.map((s: any) => <td key={s.id} className="px-1 tabular-nums">{sign(s.worldPopPct)}%</td>)}
-          </tr>
-          {regions.map((rg) => (
-            <tr key={rg} className="border-t border-white/5">
-              <td className="py-0.5 text-faint">{rg}</td>
-              {d.scenarios.map((s: any) => <td key={s.id} className="px-1 tabular-nums">{sign(s.regions[rg] ?? 0)}%</td>)}
-            </tr>
-          ))}
-          {d.countries.map((c: string) => (
-            <tr key={c} className="border-t border-white/5">
-              <td className="py-0.5 text-ink/90">{name(c)} GDP</td>
-              {d.scenarios.map((s: any) => <td key={s.id} className="px-1 tabular-nums">{s.countries[c] ? `${sign(s.countries[c].gdpPct)}%` : '—'}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-2 text-[10.5px] text-faint">Each scenario is compared with its own baseline at its end year. Model projections, not forecasts.</p>
-    </div>
-  )
-}

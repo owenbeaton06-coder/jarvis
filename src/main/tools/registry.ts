@@ -62,6 +62,7 @@ export interface ToolServices {
   planetLab?: import('../science/lab').PlanetLab
   /** World Simulator (Mac only). */
   worldSim?: import('../worldsim/service').WorldSim
+  worldLab?: import('../worldsim/lab').WorldLab
   strategy?: import('../strategy/service').StrategyService
   /** Video watching (and its downloader). */
   video?: import('../video/service').VideoService

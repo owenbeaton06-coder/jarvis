@@ -1188,19 +1188,44 @@ export interface Rpc {
   // ---- World Simulator
   'wsim.status': () => SysAny
   'wsim.refresh': () => { ok: string[]; failed: string[] }
-  'wsim.map': (key: string) => { iso3: string; v: number; year: number }[]
+  'wsim.map': (key: string, year?: number) => { iso3: string; v: number; year: number }[]
   'wsim.country': (iso3: string) => SysAny
   'wsim.countries': () => import('./worldsim').CountryMeta[]
   'wsim.presets': () => { id: string; title: string; spec: import('./worldsim').ScenarioSpec }[]
   'wsim.run': (spec: import('./worldsim').ScenarioSpec, save?: boolean) => { id: number | null; result: import('./worldsim').SimResult; summary: string }
   'wsim.plan': (text: string) => import('./worldsim').ScenarioSpec
-  'wsim.list': () => { id: number; name: string; summary: string; notes: string; createdAt: string }[]
-  'wsim.get': (id: number) => { id: number; name: string; spec: import('./worldsim').ScenarioSpec; result: import('./worldsim').SimResult | null; summary: string; notes: string; createdAt: string }
+  'wsim.list': () => { id: number; name: string; summary: string; notes: string; createdAt: string; kind: string; projectId: number | null; description: string; modelVersion: string }[]
+  'wsim.get': (id: number) => { id: number; name: string; spec: import('./worldsim').ScenarioSpec; result: import('./worldsim').SimResult | null; summary: string; notes: string; createdAt: string; kind: string; description: string; projectId: number | null; modelVersion: string }
   'wsim.delete': (id: number) => void
   'wsim.notes': (id: number, notes: string) => void
   'wsim.compare': (ids: number[]) => SysAny
   'wsim.implications': (id: number) => string[]
   'wsim.explain': (id: number, q?: string) => { text: string; ai: boolean }
+  'wlab.defaults': () => { prices: Record<string, number>; market: string[]; products: Record<string, string> }
+  'wlab.trade': (iso3: string) => SysAny
+  'wlab.flows': (product: string, iso3?: string) => { from: string; to: string; usd: number; year: number }[]
+  'wlab.supply': (supplier: string, product: string, loss: number, years: number) => { id: number | null; result: import('./worldsim').SimResult; summary: string }
+  'wlab.power': (weights: Record<string, number>) => { categories: typeof import('./wsim/power').POWER_CATEGORIES; rows: import('./wsim/power').PowerRow[]; excluded: number }
+  'wlab.futures': (inputs: import('./wsim/futures').FutureInput[]) => { id: number | null; results: import('./wsim/futures').FutureResult[]; summary: string }
+  'wlab.history': (input: import('./wsim/history').HistoryInput) => { id: number | null; result: import('./wsim/history').HistoryResult; summary: string }
+  'wlab.historyYear': (year: number) => { iso3: string; name: string; year: number; gdppc: number; pop: number | null }[]
+  'wlab.timeline': () => import('./wsim/events').WorldEvent[]
+  'wlab.worlds': () => { id: number; name: string; updatedAt: string; countries: string[] }[]
+  'wlab.world': (id: number) => { id: number; world: import('./wsim/worlds').World }
+  'wlab.saveWorld': (world: import('./wsim/worlds').World, id?: number | null) => number
+  'wlab.deleteWorld': (id: number) => void
+  'wlab.runWorld': (id: number, spec: import('./worldsim').ScenarioSpec) => { id: number | null; result: import('./worldsim').SimResult; summary: string }
+  'wlab.projects': () => { id: number; name: string; description: string; createdAt: string; n: number }[]
+  'wlab.saveProject': (name: string, description?: string, id?: number) => number
+  'wlab.deleteProject': (id: number) => void
+  'wlab.update': (id: number, p: { name?: string; description?: string; notes?: string; projectId?: number | null }) => void
+  'wlab.duplicate': (id: number) => number
+  'wlab.runs': () => { id: number; scenarioId: number | null; kind: string; name: string; spec: string; seed: number; modelVersion: string; summary: string; ranAt: string }[]
+  'wlab.analyse': (id: number) => { variables: string[]; unexpected: string[]; missing: string[]; challenges: string[]; alternatives: { title: string; why: string; spec?: import('./worldsim').ScenarioSpec }[] }
+  'wlab.suggest': () => { title: string; why: string; spec?: import('./worldsim').ScenarioSpec }[]
+  'wlab.command': (text: string) => { kind: 'scenario' | 'compare' | 'future' | 'history' | 'world'; ids: number[]; summary: string }
+  'wlab.report': (id: number) => string
+  'wlab.export': (id: number, format: 'md' | 'csv' | 'json') => string | null
   // ---- Exoplanet Research Laboratory (results described in src/main/science/lab.ts)
   'lab.overview': () => SysAny
   'lab.feed': (q?: { q?: string; kinds?: import('./science/lab').TargetKind[]; stages?: import('./science/lab').Stage[]; distMax?: number; radiusMin?: number; radiusMax?: number; periodMin?: number; periodMax?: number; sort?: 'significance' | 'habitability' | 'distance' | 'recent' | 'radius' | 'period'; collection?: boolean; offset?: number; limit?: number }) => { rows: SysAny[]; total: number }
@@ -1383,6 +1408,7 @@ export const RPC_METHODS: RpcMethod[] = [
   'integrations.status', 'integrations.requestCalendarAccess',
   'voice.start', 'voice.stop', 'voice.audio', 'voice.pushToTalk', 'voice.stopSpeaking', 'voice.speak', 'voice.voices', 'voice.engine', 'voice.installEngine', 'voice.testEngine', 'voice.pronunciations', 'voice.addPronunciation', 'voice.removePronunciation', 'voice.previewPronunciation', 'voice.playback', 'voice.status', 'voice.micPermission', 'voice.transcribe', 'voice.services', 'voice.testTts', 'voice.testStt', 'app.pickFolder', 'app.pickFile', 'app.exportPdf', 'app.openExternal', 'app.info', 'app.update', 'app.openPrivacy',
   'wsim.status', 'wsim.refresh', 'wsim.map', 'wsim.country', 'wsim.countries', 'wsim.presets', 'wsim.run', 'wsim.plan', 'wsim.list', 'wsim.get', 'wsim.delete', 'wsim.notes', 'wsim.compare', 'wsim.implications', 'wsim.explain',
+  'wlab.defaults', 'wlab.trade', 'wlab.flows', 'wlab.supply', 'wlab.power', 'wlab.futures', 'wlab.history', 'wlab.historyYear', 'wlab.timeline', 'wlab.worlds', 'wlab.world', 'wlab.saveWorld', 'wlab.deleteWorld', 'wlab.runWorld', 'wlab.projects', 'wlab.saveProject', 'wlab.deleteProject', 'wlab.update', 'wlab.duplicate', 'wlab.runs', 'wlab.analyse', 'wlab.suggest', 'wlab.command', 'wlab.report', 'wlab.export',
   'lab.overview', 'lab.feed', 'lab.detail', 'lab.setStage', 'lab.acceptRecommendation', 'lab.save', 'lab.compare', 'lab.habitability', 'lab.weights', 'lab.setWeights', 'lab.missions', 'lab.templates', 'lab.suggest', 'lab.createMission', 'lab.rerunMission', 'lab.deleteMission', 'lab.weekly', 'lab.weeklyArchive', 'lab.report', 'lab.reports', 'lab.reportGet', 'lab.refresh',
   'kg.create', 'kg.update', 'kg.retire', 'kg.merge', 'kg.asOf', 'kg.changes', 'kg.analytics', 'kg.integrity', 'kg.relations', 'kg.sources', 'kg.syncNow',
   'sysi.status', 'sysi.setSettings', 'sysi.health', 'sysi.processes', 'sysi.process', 'sysi.explain', 'sysi.thermal', 'sysi.battery', 'sysi.miners', 'sysi.security', 'sysi.startup', 'sysi.loginItems', 'sysi.network', 'sysi.recommendations', 'sysi.caches', 'sysi.updates', 'sysi.history', 'sysi.reports', 'sysi.findings', 'sysi.setFinding', 'sysi.audit', 'sysi.terminate', 'sysi.quit', 'sysi.disableStartup', 'sysi.quarantineFile', 'sysi.quarantine', 'sysi.restore', 'sysi.trashCaches', 'sysi.check',

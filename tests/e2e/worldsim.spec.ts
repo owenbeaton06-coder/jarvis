@@ -61,7 +61,7 @@ test('a preset runs with baseline vs scenario, ranges, implications and assumpti
   await page.getByTestId('wsim-preset-oil-40').click()
   await page.getByTestId('wsim-run').click()
   await expect(page.getByTestId('wsim-results')).toContainText('Oil price −40%', { timeout: 60_000 })
-  await expect(page.getByTestId('wsim-result-table')).toContainText('SAU')
+  await expect(page.getByTestId('wsim-result-table')).toContainText('Saudi Arabia')
   await expect(page.getByTestId('wsim-results')).toContainText('Assumptions')
   await expect(page.getByTestId('wsim-results')).toContainText('confidence')
   await expect(page.getByTestId('wsim-results')).toContainText(/exporters/)

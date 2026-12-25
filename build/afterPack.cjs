@@ -8,11 +8,13 @@ const { join } = require('node:path')
 
 const LOCAL = 'JARVIS Local Signing'
 
-function hasIdentity(name) {
+/** The certificate's fingerprint: signing by fingerprint works without marking the certificate as trusted. */
+function identity(name) {
   try {
-    return execFileSync('security', ['find-identity', '-p', 'codesigning'], { encoding: 'utf8' }).includes(`"${name}"`)
+    const out = execFileSync('security', ['find-identity', '-p', 'codesigning'], { encoding: 'utf8' })
+    return out.split('\n').find((l) => l.includes(`"${name}"`))?.match(/\b[0-9A-F]{40}\b/)?.[0] ?? null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -24,10 +26,11 @@ exports.default = async function (context) {
   const helper = join(app, 'Contents', 'Resources', 'bin', 'jarvis-native')
   // Public releases never carry this Mac's private local certificate (JARVIS_RELEASE=1): they use the
   // neutral ad-hoc signature below until a Developer ID is available.
-  if (!process.env.JARVIS_RELEASE && hasIdentity(LOCAL)) {
+  const id = process.env.JARVIS_RELEASE ? null : identity(LOCAL)
+  if (id) {
     console.log(`  • JARVIS: signing with "${LOCAL}" (stable identity: permissions survive rebuilds)`)
-    execFileSync('codesign', ['--force', '--sign', LOCAL, '--identifier', 'com.jarvis.native', helper], { stdio: 'inherit' })
-    execFileSync('codesign', ['--force', '--deep', '--sign', LOCAL, app], { stdio: 'inherit' })
+    execFileSync('codesign', ['--force', '--sign', id, '--identifier', 'com.jarvis.native', helper], { stdio: 'inherit' })
+    execFileSync('codesign', ['--force', '--deep', '--sign', id, app], { stdio: 'inherit' })
     return
   }
   // No certificate: sign ad-hoc, but give the app and its helper an explicit designated requirement

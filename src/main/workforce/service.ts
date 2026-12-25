@@ -48,6 +48,8 @@ export interface WorkforceDeps {
   /** Self-Improvement: file a proposal (deduplicated by title); returns its id. */
   propose?: (p: { title: string; description: string; kind: 'investigate' | 'config' | 'research'; level: 0 | 1 | 2 | 3 }) => string | null
   notify?: (title: string, body: string, level: 'info' | 'warn') => void
+  /** Why this Mac should be left alone for now (busy, low battery), or null. */
+  rest?: () => Promise<string | null>
   emit: (e: MainEvent) => void
   log: (m: string, e?: unknown) => void
   clock?: () => Date
@@ -92,6 +94,7 @@ export class WorkforceService {
   private emitTimer: NodeJS.Timeout | null = null
   private jarvisState: { state: 'idle' | 'planning' | 'synthesizing' | 'reviewing'; detail: string } = { state: 'idle', detail: '' }
 
+  private rests = new Map<string, number>()
   constructor(private d: WorkforceDeps) {
     this.store = new WorkforceStore(d.db, d.clock)
   }
@@ -128,6 +131,11 @@ export class WorkforceService {
     if (!s.enabled) throw new Error('Agent Workforce is switched off (Agent Workforce → Settings).')
     const objective = o.objective.trim()
     if (objective.length < 8) throw new Error('Describe the objective in a sentence or more.')
+    // The same work never runs twice at once.
+    const same = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim()
+    const twin = this.store.missions({ status: ['planning', 'awaiting_approval', 'running', 'paused', 'verifying'], limit: 200 }).find((x) => same(x.objective) === same(objective))
+    if (twin && o.origin === 'user') throw new Error(`The agents already have this mission (“${twin.title}”, ${twin.status.replace('_', ' ')}).`)
+    if (twin) return twin
     const waits = o.origin === 'jarvis' && s.approveJarvisMissions
     const m = this.store.insertMission({
       title: (o.title?.trim() || objective.split(/[.!?\n]/)[0]).slice(0, 120),
@@ -436,6 +444,22 @@ export class WorkforceService {
       this.store.updateTask(t.id, { status: 'pending', stage: m.status === 'paused' ? 'Paused' : `Mission ${m.status}` })
       return { result: `Not run: the mission is ${m.status}.`, verified: null }
     }
+    // Background work gives way when this Mac is busy: up to five short rests, and never for urgent missions.
+    const rested = this.rests.get(t.id) ?? 0
+    let rest: string | null = null
+    if (this.d.rest && m.priority >= 3 && rested < 5) {
+      rest = await this.d.rest().catch(() => null)
+      // The mission may have been paused or cancelled while this was measured.
+      t = this.store.task(taskId)
+      if (!t || t.jobId !== jobId || !(t.status === 'queued' || t.status === 'running') || this.must(t.missionId).status !== 'running') return { result: 'Not run: the mission changed.', verified: null }
+    }
+    if (rest) {
+      this.rests.set(t.id, rested + 1)
+      this.store.updateTask(t.id, { stage: `Resting: ${rest}` })
+      this.changed()
+      return { status: 'waiting_external', result: `${rest}, so the agent rests.`, retryAt: new Date(this.now().getTime() + 120_000) }
+    }
+    this.rests.delete(t.id)
     const ai = this.d.aiReady()
     if (!ai.ok) {
       this.store.updateTask(t.id, { status: 'pending', stage: 'Waiting for the AI provider' })

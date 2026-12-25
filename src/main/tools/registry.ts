@@ -35,6 +35,8 @@ export interface ToolServices {
   /** Cybersecurity Centre. */
   security?: import('../security/service').SecurityCentre
   operations?: import('../ops/service').Operations
+  /** Autonomous Intelligence Centre. */
+  centre?: import('../centre/service').Centre
   /** Browser automation (Mac only). */
   browser?: import('../browser/service').BrowserService
   /** JARVIS Vision camera session (Mac only). */

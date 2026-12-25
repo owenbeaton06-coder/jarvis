@@ -79,6 +79,7 @@ export const MIRRORED_KEYS = new Set(MIRRORED.map(([m, a]) => mirrorKey(m, a)))
 const READABLE: Record<string, string> = {
   performance: 'overview views view categories dependencies habits timer timeEntries coach recommendations reports freeSlots forecast forecastInput forecastLog simulate accuracy estimateHistory',
   eng: 'projects tree file source impact search tasks task events diff bugs agents',
+  ic: 'overview team tasks agents objectives objective strategy decision improve pipelines pipeline exportResearch reports report liveReport diagnostics',
   strat: 'opportunities opportunity compare config sources agents',
   auto: 'audit rules ruleRuns',
   looks: 'dashboard images imageData consents recommendations routines wardrobe outfitIdeas outfits products preferences report',

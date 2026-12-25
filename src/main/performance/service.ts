@@ -909,6 +909,7 @@ export class PerformanceService {
       const g = typeof x.goalId === 'number' ? this.goal(x.goalId) : null
       if (!g) return null
       if (x.type === 'deadline' && typeof x.after === 'string') return { type: 'deadline', goalId: g.id, before: g.targetDate, after: date(x.after)! }
+      if (x.type === 'milestone_deadline' && typeof x.after === 'string' && typeof x.milestoneId === 'number') { const m = this.milestone(x.milestoneId); return m.goalId === g.id ? { type: 'milestone_deadline', milestoneId: m.id, before: m.deadline, after: date(x.after)! } : null }
       if (x.type === 'priority' && PRIORITIES.includes(x.after as Priority)) return { type: 'priority', goalId: g.id, before: g.priority, after: x.after as Priority }
       if (x.type === 'status' && (x.after === 'paused' || x.after === 'active')) return { type: 'status', goalId: g.id, before: g.status, after: x.after }
       if (x.type === 'split' && Array.isArray(x.children)) {

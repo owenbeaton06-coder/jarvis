@@ -137,6 +137,8 @@ export class ResearchWorkspace {
     else this.db.prepare('INSERT INTO res_links (finding_id, hypothesis_id, stance) VALUES (?, ?, ?) ON CONFLICT(finding_id, hypothesis_id) DO UPDATE SET stance = excluded.stance').run(fid, hid, stance)
     if (!quiet) this.touch(id, stance === null ? 'Evidence unlinked' : `Evidence linked: ${stance}`)
   }
+  /** Says which source a finding came from. */
+  setSource(fid: number, sid: number): void { const id = this.of('res_findings', fid); if (this.of('res_sources', sid) !== id) throw new Error('They belong to different research.'); this.db.prepare('UPDATE res_findings SET source_id = ? WHERE id = ?').run(sid, fid) }
   /** Accepting an AI suggestion makes it count; it stays marked as suggested by AI. */
   accept(fid: number, yes: boolean): void { const id = this.of('res_findings', fid); if (yes) this.db.prepare('UPDATE res_findings SET accepted = 1, at = ? WHERE id = ?').run(this.iso(), fid); else this.db.prepare('DELETE FROM res_findings WHERE id = ? AND accepted = 0').run(fid); this.touch(id, yes ? 'AI suggestion accepted' : 'AI suggestion rejected') }
 

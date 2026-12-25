@@ -8,6 +8,7 @@ import { createIntelligenceModule } from './modules/intelligence'
 import { createSiiModule, type SiiModule } from './sii/module'
 import { createKnowledgeModule, type KnowledgeModule } from './knowledge/module'
 import { createWorkforceModule, type WorkforceModule } from './workforce/module'
+import { Centre } from './centre/service'
 import { createPaperModule, type PaperModule } from './finance/paper/module'
 import { createHockeyModule, type HockeyModule } from './hockey/module'
 import { VideoService } from './video/service'
@@ -139,7 +140,7 @@ import { filesDeps, studioDeps, documentsDeps, videoDeps } from './wiring/librar
 import { marketDeps, paperDeps } from './wiring/finance'
 import { performanceDeps, chessDeps, scienceDeps, hockeyDeps, sonicDeps } from './wiring/intelligence'
 import { notionDeps, pluginsDeps, webDeps, commsDeps } from './wiring/connections'
-import { branchesDeps, siiDeps, workforceDeps } from './wiring/agents'
+import { branchesDeps, centreDeps, siiDeps, workforceDeps } from './wiring/agents'
 
 const osascript = (script: string) => new Promise<void>((res, rej) => execFile('/usr/bin/osascript', ['-e', script], { timeout: 120000 }, (e) => (e ? rej(e) : res())))
 
@@ -156,6 +157,7 @@ const NOTION_TOPICS = /\b(my|i|i'm|i've|me|everything|jarvis)\b.*\b(projects?|ta
 const NT_METHODS = RPC_METHODS.filter((m) => m.startsWith('nt.'))
 const FI_METHODS = RPC_METHODS.filter((m) => m.startsWith('fi.') && m !== 'fi.addFolder')
 const OPS_METHODS = RPC_METHODS.filter((m) => (m.startsWith('ops.') && m !== 'ops.checkProject') || m.startsWith('res.'))
+const IC_METHODS = RPC_METHODS.filter((m) => m.startsWith('ic.'))
 const SEC_METHODS = RPC_METHODS.filter((m) => m.startsWith('sec.') && m !== 'sec.addFolder')
 const ANOM_METHODS = RPC_METHODS.filter((m) => m.startsWith('anom.') && m !== 'anom.addFolder')
 const SYSI_METHODS = RPC_METHODS.filter((m) => m.startsWith('sysi.'))
@@ -459,6 +461,9 @@ export class JarvisApp {
       bases: url ? { osv: `${url}/osv`, crossref: `${url}/crossref` } : undefined
     }))
   }
+  private ic: Centre | null = null
+  /** Autonomous Intelligence Centre: made the first time something needs it. */
+  get centre(): Centre { return (this.ic ??= new Centre(centreDeps(this))) }
   /** Outside services: connected, broken (with the reason) or never set up. Read from their own status; nothing is contacted. */
   private connections(): { id: string; label: string; state: 'ok' | 'warn' | 'bad' | 'off'; detail: string; fix: string | null }[] {
     const has = new Map(this.vault.status().map((s) => [s.name as string, s.configured]))
@@ -680,6 +685,10 @@ export class JarvisApp {
             if (made.length && st?.notify?.reports) this.notifier?.notify('Performance report ready', 'Your report is in Performance Intelligence → Reports.', 'performance')
             return { result: `Checked goals; ${sent.length} notification(s); ${made.length ? `report(s) for ${made.join(', ')}` : 'no new report'}.`, verified: true }
           }
+          if (job.payload.task === 'centre.daily') {
+            if (this.locked) return { result: 'Signed out; skipped.', verified: true }
+            return { result: await this.centre.daily(), verified: true }
+          }
           if (job.payload.task === 'documents.monitor') {
             if (this.locked) return { result: 'Signed out; folders were not checked.', verified: true }
             const f = await this.documents.monitor()
@@ -742,6 +751,7 @@ export class JarvisApp {
         get notion() { return app.notion },
         get security() { return app.security },
         get operations() { return app.operations },
+        get centre() { return app.centre },
         browser: this.browser,
         camera: this.camera(),
         mac: this.mac,
@@ -1127,6 +1137,7 @@ export class JarvisApp {
       this.archive.rewatch()
     }, 8000)
     this.jobs.ensure('system:performance-daily', { kind: 'system', title: 'Performance check', objective: 'Recalculates goal progress, sends deadline / risk / habit alerts you enabled, and makes weekly and monthly reports.', recur: 'every:3h', payload: { task: 'performance.daily' }, priority: 4 }, true)
+    this.jobs.ensure('system:centre-daily', { kind: 'system', title: 'Intelligence Centre review', objective: 'Makes the daily and weekly operations reports, checks whether objectives are on time, and looks at the agents’ work for things to improve. Changes nothing by itself.', recur: 'daily@07:30', payload: { task: 'centre.daily' }, priority: 4 }, true)
     this.jobs.ensure('system:documents-monitor', { kind: 'system', title: 'Document Centre check', objective: 'Looks for clutter, duplicates, old versions, misplaced and poorly named files in the folders you let JARVIS organize.', recur: 'every:6h', payload: { task: 'documents.monitor' }, priority: 5 }, true)
     this.watchDocuments()
     this.jobs.ensure('system:archive-scan', { kind: 'system', title: 'Archive indexing', objective: 'Imports new media from the folders you set to auto-import, and finishes thumbnails and on-device analysis.', recur: 'every:1h', payload: { task: 'archive.scan' }, priority: 5 }, true)
@@ -1316,11 +1327,13 @@ export class JarvisApp {
       this.sysIntel?.stop()
       this.anomalyEngine?.stop()
       this.securityCentre?.stop()
+      this.ic?.stop()
       this.ops?.stop()
       this.files.stop()
       this.notion.stop()
     } else if (!first) {
       this.operations.start()
+      this.centre.start()
       this.notifier.start()
       this.files.start()
       this.notion.start()
@@ -1523,6 +1536,7 @@ export class JarvisApp {
   emit(e: MainEvent): void {
     // Knowledge Graph live sync: records that feed the graph changed (debounced; structure only, no AI).
     if (e.type === 'data-changed' && ['memories', 'contacts', 'tasks', 'notes', 'projects', 'performance', 'conversations'].includes(e.entity)) this.knowledge?.nudge()
+    if (e.type === 'data-changed' && e.entity === 'centre') this.knowledge?.nudge(['ic_decision'])
     // A record changed: the Event Hub looks for new events soon, so workflows react quickly.
     if ((e.type === 'data-changed' && e.entity !== 'ops') || e.type === 'jobs-changed') this.ops?.hub.nudge()
     const w = this.window
@@ -1613,6 +1627,7 @@ export class JarvisApp {
     this.monitor.stop()
     this.jobs.stop()
     this.stopping = true
+    this.ic?.stop()
     this.ops?.stop()
     this.securityCentre?.stop()
     this.files.stop()
@@ -2097,6 +2112,7 @@ export class JarvisApp {
       ...(this.sonic.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `sonic.${string}`>>),
       ...(this.comms.handlers() as unknown as Pick<Handlers, Extract<keyof Handlers, `comms.${string}`>>),
       ...worldHandlers(this),
+      ...(Object.fromEntries(IC_METHODS.map((m) => [m, (...a: unknown[]) => (this.centre.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Pick<Handlers, Extract<keyof Handlers, `ic.${string}`>>),
       ...(Object.fromEntries(OPS_METHODS.map((m) => [m, (...a: unknown[]) => (this.operations.handlers() as unknown as Record<string, (...x: unknown[]) => unknown>)[m](...a)])) as unknown as Omit<Pick<Handlers, Extract<keyof Handlers, `ops.${string}` | `res.${string}`>>, 'ops.checkProject'>),
       'ops.checkProject': async (path) => {
         // The folder always comes from the system picker; a path is accepted only in isolated test profiles.

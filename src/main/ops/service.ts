@@ -116,7 +116,7 @@ export class Operations {
   private convo(): number { return (this.conversation ??= this.d.repos.conversations.create('Workflows', { origin: 'agent' }).id) }
 
   /** Goes to the review list: the user's own approval is what makes it a memory. */
-  private async suggestMemory(text: string): Promise<{ id: number | null; note: string }> {
+  async suggestMemory(text: string): Promise<{ id: number | null; note: string }> {
     const { screen } = await import('../memory/service')
     const s = screen(text)
     if (s.secret) throw new Error('That looks like a password or key. JARVIS never stores those in memory.')

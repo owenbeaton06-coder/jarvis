@@ -1,5 +1,18 @@
 # JARVIS release notes
 
+## 0.15.0 — Intelligence Centre
+
+- **Intelligence Centre.** One screen with nine sections: overview, agents, tasks, objectives, strategy, improvement, research, history and diagnostics.
+- **Everything that needs you in one list,** with the buttons to answer it.
+- **Five new agents:** Strategic Planning, Personal Assistant, Memory Management, Data Analysis and File Intelligence. JARVIS now has 49 agents in 7 departments.
+- **Long-term objectives.** JARVIS plans milestones, you give them to agents, and it says when you fall behind and what would help. Only you mark something as finished.
+- **Decisions.** Options are scored with risks and a best and worst case. You can change every score, and your choice stays in the history.
+- **Research pipeline.** From question to conclusion, with exact quotes, conflicts between sources and a memory you approve.
+- **Daily and weekly reports,** which can be saved as text or as a table.
+- **The intelligence bus.** JARVIS's systems pass work to each other by fixed rules, and every message is recorded.
+- **Agents rest** when the Mac is very busy or the battery is low, and the same mission cannot run twice.
+- Details: docs/INTELLIGENCE_CENTRE.md.
+
 ## 0.14.1
 
 - **Local builds are signed with this Mac's own certificate** (`scripts/setup-signing.sh`). The certificate is not marked as trusted, and public releases never use it. It does not stop the Keychain question after an update: macOS lists the Keychain item's allowed apps by exact build unless the app is signed with an Apple team. Choose “Always Allow” once per update.

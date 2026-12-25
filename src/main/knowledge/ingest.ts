@@ -336,6 +336,16 @@ export const ADAPTERS: Adapter[] = [
     }
   },
   {
+    // Decisions made in the Intelligence Centre, with the objective they belong to and what came of them.
+    type: 'ic_decision',
+    rows: (db) => all(db, 'ic_decisions', "SELECT id, question, options, chosen, reason, outcome, goal_id, decided_at FROM ic_decisions WHERE status = 'decided'").map((r) => ({ id: S(r.id), row: r })),
+    apply: (w, r) => {
+      const chosen = J<{ id: string; name: string }[]>(r.options, []).find((o) => o.id === r.chosen)?.name ?? ''
+      const id = w.self({ type: 'decision', name: S(r.question), description: `Chose “${chosen}”. ${S(r.reason)}${r.outcome ? ` Outcome: ${S(r.outcome)}` : ''}`, meta: { kind: 'choice', chosen }, access: 'personal', trust: 'user', confidence: 1, importance: 0.6, validFrom: S(r.decided_at) })
+      if (r.goal_id) w.edge(id, w.ref(`goal:${S(r.goal_id)}`), 'about', 'You linked this decision to the goal')
+    }
+  },
+  {
     // Agent Workforce: completed missions are knowledge (an AI-produced deliverable, labelled as such).
     type: 'wf_mission',
     rows: (db) => all(db, 'wf_missions', "SELECT m.id, m.title, m.objective, m.result, m.verification, m.created_at, m.completed_at, EXISTS (SELECT 1 FROM wf_tasks t JOIN wf_departments d ON d.id = t.department_id WHERE t.mission_id = m.id AND d.kg_branch = 'finance') AS finance FROM wf_missions m WHERE m.status = 'completed'").map((r) => ({ id: S(r.id), row: r })),

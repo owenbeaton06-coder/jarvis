@@ -123,7 +123,7 @@ interface State {
   /** TickR: a company to open (from chat, Investments or elsewhere). */
   tickrFocus: { symbol: string; exchange: string } | null
   /** Full-view workspace replacing the central content (the chat stays), and the Finance quick overlay. */
-  centerView: 'system' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | 'files' | null
+  centerView: 'system' | 'centre' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'dev' | 'world' | 'anomaly' | 'files' | null
   /** Video Library: open this video's page when the library opens (from Memory). */
   videoFocus: number | null
   /** Open the Knowledge Universe on a node (from chat or elsewhere). */
@@ -138,6 +138,8 @@ interface State {
   commandFocus: { tab: string; at: number } | null
   /** Research Workspace: the project to open. */
   researchFocus: { id: number; at: number } | null
+  /** Which section of the Intelligence Centre to open, and which item in it. */
+  centreFocus: { page: import('../centre/parts').Page; id?: string; at: number } | null
   /** The command palette (⌘K), the “Relevant here” panel, and what the open screen is showing. */
   palette: boolean
   contextPanel: boolean
@@ -275,6 +277,7 @@ export const useStore = create<State>(() => ({
   sonicFocus: null,
   commandFocus: null,
   researchFocus: null,
+  centreFocus: null,
   palette: false,
   contextPanel: false,
   subject: null,

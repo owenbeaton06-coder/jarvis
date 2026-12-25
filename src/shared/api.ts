@@ -1332,6 +1332,54 @@ export interface Rpc {
   'anom.storage': () => { lines: string[]; rows: { path: string; kb: number; grew: number | null }[] }
   'anom.healthHistory': (days?: number) => { metric: string; t: number; v: number }[]
   // Operations and the Research Workspace
+  // Autonomous Intelligence Centre
+  'ic.overview': () => import('./centre/views').CentreOverview
+  'ic.answer': (id: string, yes: boolean) => string
+  'ic.retry': (missionId: string) => void
+  'ic.team': () => import('./centre/views').CentreTeam
+  'ic.tasks': () => import('./centre/views').CentreTasks
+  'ic.agents': () => { id: string; name: string; does: string }[]
+  'ic.objectives': () => import('./centre/views').ObjectiveRow[]
+  'ic.objective': (goalId: number) => import('./centre/views').ObjectiveFull
+  'ic.planObjective': (text: string, days?: number | null) => import('./centre/objective').ObjectivePlan
+  'ic.createObjective': (plan: import('./centre/objective').ObjectivePlan, decisionId?: number | null) => number
+  'ic.startMilestone': (milestoneId: number) => { missionId: string; waits: boolean }
+  'ic.completeMilestone': (milestoneId: number, done?: boolean) => void
+  'ic.assign': (milestoneId: number, agentId: string | null) => void
+  'ic.check': (goalId: number, criterion: string, done: boolean) => void
+  'ic.doneWhen': (goalId: number, list: { id: string; text: string; kind: import('./centre/objective').CriterionKind }[]) => void
+  'ic.finish': (goalId: number) => void
+  'ic.helping': (goalId: number, on: boolean) => void
+  'ic.adjust': (goalId: number, proposal: string) => string
+  'ic.strategy': () => import('./centre/views').CentreStrategy
+  'ic.decision': (id: number) => import('./centre/views').DecisionFull
+  'ic.think': (o: { question: string; context?: string; goalId?: number | null }) => number
+  'ic.addDecision': (o: { question: string; context?: string; goalId?: number | null; options: string[] }) => number
+  'ic.editDecision': (id: number, o: { criteria: import('./centre/decide').Criterion[]; options: import('./centre/decide').Option[] }) => import('./centre/views').DecisionFull
+  'ic.decide': (id: number, option: string, reason: string, reviewAt?: string | null) => import('./centre/views').DecisionFull
+  'ic.dropDecision': (id: number) => void
+  'ic.outcome': (id: number, text: string) => void
+  'ic.decisionPlan': (id: number) => import('./centre/objective').ObjectivePlan
+  'ic.improve': () => import('./centre/views').CentreImprove
+  'ic.look': () => { created: number; updated: number }
+  'ic.submitImprovement': (id: string) => void
+  'ic.rejectImprovement': (id: string) => void
+  'ic.pipelines': () => import('./centre/views').PipelineRow[]
+  'ic.pipeline': (id: number) => import('./centre/views').PipelineFull
+  'ic.ask': (question: string, goalId?: number | null) => number
+  'ic.begin': (id: number) => void
+  'ic.stopResearch': (id: number) => void
+  'ic.accept': (id: number, findingId: number, yes: boolean) => void
+  'ic.draft': (id: number) => string
+  'ic.conclude': (id: number, text: string) => void
+  'ic.remember': (id: number) => string
+  'ic.exportResearch': (id: number) => string
+  'ic.reports': () => import('./centre/views').CentreReportRow[]
+  'ic.report': (id: number) => import('./centre/views').CentreReport
+  'ic.liveReport': (kind: 'daily' | 'weekly') => import('./centre/report').OpsReport
+  'ic.makeReport': (kind: 'daily' | 'weekly') => number
+  'ic.diagnostics': () => import('./centre/views').CentreDiagnostics
+  'ic.saveSettings': (p: Partial<import('./centre/views').CentreSettings>) => import('./centre/views').CentreSettings
   'ops.overview': () => import('./ops/overview').OpsOverview
   'ops.timeline': (q?: import('./ops/timeline').TimelineQuery) => { entries: import('./ops/timeline').Entry[]; more: boolean; missing: string[]; sources: string[] }
   'ops.events': (limit?: number) => import('./ops/events').OpsEvent[]
@@ -1588,6 +1636,8 @@ export const RPC_METHODS: RpcMethod[] = [
   'wlab.defaults', 'wlab.trade', 'wlab.flows', 'wlab.supply', 'wlab.power', 'wlab.futures', 'wlab.history', 'wlab.historyYear', 'wlab.timeline', 'wlab.worlds', 'wlab.world', 'wlab.saveWorld', 'wlab.deleteWorld', 'wlab.runWorld', 'wlab.projects', 'wlab.saveProject', 'wlab.deleteProject', 'wlab.update', 'wlab.duplicate', 'wlab.runs', 'wlab.analyse', 'wlab.suggest', 'wlab.command', 'wlab.report', 'wlab.export',
   'lab.overview', 'lab.feed', 'lab.detail', 'lab.setStage', 'lab.acceptRecommendation', 'lab.save', 'lab.compare', 'lab.habitability', 'lab.weights', 'lab.setWeights', 'lab.missions', 'lab.templates', 'lab.suggest', 'lab.createMission', 'lab.rerunMission', 'lab.deleteMission', 'lab.weekly', 'lab.weeklyArchive', 'lab.report', 'lab.reports', 'lab.reportGet', 'lab.refresh',
   'kg.create', 'kg.update', 'kg.retire', 'kg.merge', 'kg.asOf', 'kg.changes', 'kg.analytics', 'kg.integrity', 'kg.relations', 'kg.sources', 'kg.syncNow',
+  // Autonomous Intelligence Centre
+  'ic.overview', 'ic.answer', 'ic.retry', 'ic.team', 'ic.tasks', 'ic.agents', 'ic.objectives', 'ic.objective', 'ic.planObjective', 'ic.createObjective', 'ic.startMilestone', 'ic.completeMilestone', 'ic.assign', 'ic.check', 'ic.doneWhen', 'ic.finish', 'ic.helping', 'ic.adjust', 'ic.strategy', 'ic.decision', 'ic.think', 'ic.addDecision', 'ic.editDecision', 'ic.decide', 'ic.dropDecision', 'ic.outcome', 'ic.decisionPlan', 'ic.improve', 'ic.look', 'ic.submitImprovement', 'ic.rejectImprovement', 'ic.pipelines', 'ic.pipeline', 'ic.ask', 'ic.begin', 'ic.stopResearch', 'ic.accept', 'ic.draft', 'ic.conclude', 'ic.remember', 'ic.exportResearch', 'ic.reports', 'ic.report', 'ic.liveReport', 'ic.makeReport', 'ic.diagnostics', 'ic.saveSettings',
   // Operations and the Research Workspace
   'ops.overview', 'ops.timeline', 'ops.events', 'ops.search', 'ops.command', 'ops.confirm', 'ops.commands', 'ops.clearCommands', 'ops.context', 'ops.flows', 'ops.flow', 'ops.checkFlow', 'ops.saveFlow', 'ops.useTemplate', 'ops.enableFlow', 'ops.removeFlow', 'ops.restoreFlow', 'ops.runFlow', 'ops.runs', 'ops.run', 'ops.cancelRun', 'ops.retryRun', 'ops.answer', 'ops.questions', 'ops.flowTools', 'ops.health', 'ops.checkPackages', 'ops.checkProject', 'ops.architecture', 'ops.recommend', 'ops.fault', 'res.list', 'res.get', 'res.create', 'res.update', 'res.remove', 'res.addQuestion', 'res.answerQuestion', 'res.questionToTask', 'res.addHypothesis', 'res.decide', 'res.addNote', 'res.del', 'res.addSource', 'res.rateSource', 'res.addFinding', 'res.link', 'res.accept', 'res.suggest', 'res.fromReport', 'res.candidates', 'res.addCandidate', 'res.remember', 'res.export',
   'sec.overview', 'sec.check', 'sec.accounts', 'sec.addAccount', 'sec.removeAccount', 'sec.answer', 'sec.credentials', 'sec.addEmail', 'sec.removeEmail', 'sec.checkPassword', 'sec.decide', 'sec.removeFolder', 'sec.saveRotation', 'sec.removeRotation', 'sec.devices', 'sec.trust', 'sec.permissions', 'sec.review', 'sec.network', 'sec.threats', 'sec.incidents', 'sec.case', 'sec.investigate', 'sec.stepDone', 'sec.incidentReport', 'sec.report', 'sec.reports', 'sec.actions', 'sec.propose', 'sec.approve', 'sec.decline', 'sec.graph', 'sec.explain', 'sec.settings', 'sec.setSettings', 'sec.audit', 'sec.open', 'sec.addFolder',

@@ -17,6 +17,7 @@ export function go(t: Target): void {
   const f = t.focus
   if (t.view === 'command') return openOps(f ?? 'today')
   const extra: Record<string, unknown> = t.view === 'research' ? { researchFocus: f ? { id: Number(f), at } : null }
+    : t.view === 'centre' ? { centreFocus: f ? { page: f.split(':')[0], id: f.split(':')[1], at } : { page: 'command', at } }
     : t.view === 'knowledge' && f ? { knowledgeFocus: { id: Number(f), at } }
     : t.view === 'workforce' && f ? { workforceFocus: { missionId: f.replace(/^mission:/, ''), at } }
     : {}

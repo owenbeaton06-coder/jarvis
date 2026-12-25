@@ -737,6 +737,19 @@ export const SEED_ORG: SeedDepartment[] = [
       A('audio-engineer', 'Audio Engineer', 'Mix and mastering engineer', 'Balances, pans, EQs, compresses, adds space, automates and masters to a loudness target; renders and exports', ['mixing', 'mastering', 'loudness', 'export'], ['sonic_edit', 'sonic_render', 'sonic_explain', 'sonic_export']),
       A('quality-evaluator', 'Quality Evaluator', 'Quality evaluator', 'Checks notes in key and range, voice-leading errors, clipping, loudness and true peak, and reports what to fix', ['quality review', 'technical checks', 'musical coherence'], ['sonic_explain', 'sonic_analyze', 'sonic_render'], 'independent', 'light')
     ]
+  },
+  {
+    id: 'core',
+    name: 'Core Intelligence',
+    objective: 'Plan long-term objectives, prepare the user’s day, keep memory in order, and turn JARVIS’s own records and files into useful answers.',
+    kgBranch: 'brain',
+    director: A('strategic-planning', 'Strategic Planning Agent', 'Strategic planner', 'Plans long-term objectives, compares options, finds risks and recommends what to do first', ['strategic planning', 'scenario analysis', 'risk assessment', 'prioritisation', 'objectives'], ['centre_status', 'performance_status', 'opp_list', 'opp_get', 'tasks_list', ...KG, 'memory_search'], 'supervised', 'deep'),
+    agents: [
+      A('personal-assistant', 'Personal Assistant Agent', 'Personal assistant', 'Prepares the day from tasks, calendar and objectives, and drafts notes and tasks', ['daily planning', 'reminders', 'organisation', 'preparation'], ['tasks_list', 'tasks_add', 'calendar_list', 'calendar_conflicts', 'notes_search', 'notes_create', 'centre_status', 'memory_search'], 'supervised'),
+      A('memory-management', 'Memory Management Agent', 'Memory curator', 'Finds duplicate, outdated and conflicting memories and proposes what to keep. Changes need your approval', ['memory review', 'duplicates', 'contradictions', 'knowledge upkeep'], ['memory_search', ...KG], 'supervised'),
+      A('data-analysis', 'Data Analysis Agent', 'Data analyst', 'Turns JARVIS’s records into checked figures, trends and clear summaries', ['data analysis', 'statistics', 'trends', 'reporting'], ['centre_status', 'performance_status', 'library_search', ...KG]),
+      A('file-intelligence', 'File Intelligence Agent', 'File analyst', 'Finds, summarises and connects your indexed documents. It never moves or deletes files', ['documents', 'file search', 'summaries', 'connections'], ['library_search', 'documents_find', 'documents_status', ...KG, 'notes_create'])
+    ]
   }
 ]
 

@@ -5,6 +5,8 @@ Figures below were measured from the repository, not estimated.
 
 > **Update, 0.13.0.** Point 2 below is partly solved. The Event Hub (`src/main/ops/hub.ts`) turns new records from
 > every module into typed, stored, replay-safe events that workflows subscribe to. See [OPERATIONS.md](OPERATIONS.md).
+> The Intelligence Centre (`src/main/centre`) connects agents, goals, research, decisions and self-improvement over a
+> bus with fixed rules. See [INTELLIGENCE_CENTRE.md](INTELLIGENCE_CENTRE.md).
 > App Health → "How JARVIS is built" now shows module sizes, dependencies and circles for the installed version, so
 > the figures here are the state of December 2026 and the app shows today's.
 

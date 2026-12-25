@@ -1,7 +1,7 @@
 // Full-view workspaces that take over the central area of the home screen (System Intelligence,
 // Financial Intelligence). The chat column and the current session stay exactly as they were;
 // Back (or Esc) returns to the home layout, and each view keeps its own state (e.g. the Finance tab).
-import { NotebookText, ShieldCheck, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar, FlaskConical } from 'lucide-react'
+import { BrainCircuit, NotebookText, ShieldCheck, FileSearch, Gauge, ArrowLeft, AudioWaveform, MessageSquare, Globe, Sparkles, Clapperboard, Code2, Compass, FolderTree, Target, Cpu, GraduationCap, Images, Telescope, Wallet, Wrench, Dna, MonitorPlay, Network, Trophy, Users, Globe2, Radar, FlaskConical } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Studio } from '../studio/Studio'
 import { DocumentCentre } from '../documents/DocumentCentre'
@@ -32,6 +32,7 @@ const WorldSimulator = lazy(() => import('../world/WorldSimulator').then((m) => 
 const ResearchView = lazy(() => import('../ops/LookOnly').then((m) => ({ default: m.ResearchView })))
 const onMac = (): boolean => window.jarvis.platform !== 'web'
 const OpsShell = lazy(() => import('../ops/OpsShell').then((m) => ({ default: m.OpsShell })))
+const IntelligenceCentre = lazy(() => import('../centre/IntelligenceCentre').then((m) => ({ default: m.IntelligenceCentre })))
 const ResearchCentre = lazy(() => import('../research/ResearchCentre').then((m) => ({ default: m.ResearchCentre })))
 const CommsCentre = lazy(() => import('../comms/CommsCentre').then((m) => ({ default: m.CommsCentre })))
 const SystemHub = lazy(() => import('../systems/Systems').then((m) => ({ default: m.SystemHub })))
@@ -64,6 +65,7 @@ const VIEWS = {
   hub: { title: 'Systems', icon: <Network size={14} /> },
   comms: { title: 'Communications', icon: <MessageSquare size={14} /> },
   cosmos: { title: 'Cosmos', icon: <Telescope size={14} /> },
+  centre: { title: 'Intelligence Centre', icon: <BrainCircuit size={14} /> },
   research: { title: 'Research Workspace', icon: <FlaskConical size={14} /> },
   command: { title: 'Command Centre', icon: <Gauge size={14} /> },
   contacts: { title: 'Contacts', icon: <Users size={14} /> },
@@ -74,7 +76,7 @@ const VIEWS = {
   files: { title: 'File Intelligence', icon: <FileSearch size={14} /> }
 } as const
 
-export function CenterView({ view, wide }: { view: 'system' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
+export function CenterView({ view, wide }: { view: 'system' | 'centre' | 'research' | 'security' | 'notion' | 'finance' | 'learn' | 'archive' | 'studio' | 'documents' | 'performance' | 'science' | 'engineering' | 'strategy' | 'tools' | 'web' | 'looks' | 'evolution' | 'videos' | 'knowledge' | 'workforce' | 'hockey' | 'sonic' | 'hub' | 'comms' | 'cosmos' | 'command' | 'contacts' | 'world' | 'anomaly' | 'files'; wide?: boolean }) {
   const other = view === 'system' ? 'finance' : 'system'
   return (
     <section className={`hud-panel ${wide ? 'col-span-3' : 'col-span-2'} flex min-h-0 flex-col overflow-hidden`} aria-label={VIEWS[view].title}>
@@ -129,6 +131,12 @@ export function CenterView({ view, wide }: { view: 'system' | 'research' | 'secu
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading Command Centre…</div>}>
             <OpsShell />
+          </Suspense>
+        </div>
+      ) : view === 'centre' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading the Intelligence Centre…</div>}>
+            <IntelligenceCentre />
           </Suspense>
         </div>
       ) : view === 'research' ? (

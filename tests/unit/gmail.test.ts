@@ -217,7 +217,7 @@ describe('real Google endpoints', () => {
     h.vault.set('google_client_secret', 'x')
     let url = ''
     const auth = new GoogleAuth(h.vault, () => '000000000000-invalid.apps.googleusercontent.com', async (u) => void (url = u), () => undefined, GOOGLE_ENDPOINTS, CALENDAR_SERVICE)
-    const pending = auth.connect(3000).catch((e) => e)
+    const pending = auth.connect(20_000).catch((e) => e)
     for (let i = 0; i < 50 && !url; i++) await new Promise((r) => setTimeout(r, 20))
     const res = await fetch(url, { redirect: 'follow' })
     const html = await res.text()
@@ -225,7 +225,7 @@ describe('real Google endpoints', () => {
     expect(html).toMatch(/invalid_client|OAuth client was not found/)
     auth.cancel()
     expect((await pending).message).toMatch(/cancelled/)
-  })
+  }, 25_000)
 
   it('real Google Calendar API rejects an invalid token with 401', async () => {
     const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', { headers: { Authorization: 'Bearer ya29.invalid' } })

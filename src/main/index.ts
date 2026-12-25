@@ -582,6 +582,7 @@ app.whenReady().then(async () => {
     jarvis.notifier.start()
     jarvis.monitor.start()
     jarvis.operations.start()
+    jarvis.centre.start()
     // System Intelligence's light tracker (skipped in isolated test profiles unless asked for).
     if (!process.env.JARVIS_USER_DATA || process.env.JARVIS_TEST_SYSINTEL) jarvis.startMonitoring()
   }

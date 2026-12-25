@@ -41,6 +41,8 @@ export const TOOL_LABEL: Record<string, string> = {
   finance_record: 'Recording in your ledger',
   security_centre: 'Checking your security',
   operations_status: 'Checking on JARVIS',
+  centre_status: 'Checking the Intelligence Centre',
+  centre_change: 'Updating the Intelligence Centre',
   workflows: 'Looking at your workflows',
   workflow_change: 'Changing a workflow',
   research_workspace: 'Opening your research',

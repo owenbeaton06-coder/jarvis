@@ -2,6 +2,14 @@
 
 What was built, what was checked and what is left. Newest first. Update it with every version.
 
+## 0.15.0: Intelligence Centre
+
+- **Audit first.** Agents, missions, goals, research, reports, approvals and JARVIS Evolution existed. They were extended and connected, not rebuilt. Missing: one place for them, five core agents, planning and pace of objectives, scored decisions, a research pipeline, operations reports and fixed rules for what systems send each other.
+- **Checked:** 1,206 unit tests, 114 full-app tests, types, lint, and migration 0058 on a copy of a real database (408 tables, no existing record changed). The AI in the full-app tests is scripted.
+- **Found and fixed while testing:** the resting rule was not handed to the agents, a cancel during the load check was ignored, and an objective's progress ignored finished milestones.
+- **Not checked:** long missions with a real AI provider.
+- **Left:** File Intelligence as an agent reads the document library only (file tools are off limits to agents on purpose). On the website the Centre is look-only and needs the server deployed.
+
 ## 0.13.0: Autonomous Operations & Intelligence 2.0
 
 ### What the audit found

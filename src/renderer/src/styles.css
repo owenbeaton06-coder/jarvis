@@ -1479,3 +1479,14 @@ button:hover > .nexus-chat-orb {
 .sec-alert { box-shadow: inset 2px 0 0 rgba(240, 82, 95, 0.75), inset 60px 0 60px -60px rgba(240, 82, 95, 0.16); }
 :root[data-perf='lite'] :is(.sec-sweep, .sec-ring, .sec-blip, .sec-page) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sec-sweep, .sec-ring, .sec-blip, .sec-page { animation: none; } }
+
+/* Intelligence Centre: deep navy with one slow light behind the page. Nothing else moves unless work is running. */
+.ic-room { background: radial-gradient(1100px 520px at 50% -160px, rgba(46, 140, 214, 0.17), transparent 70%), linear-gradient(180deg, rgba(4, 13, 24, 0.72), rgba(2, 7, 13, 0.82)); }
+.ic-two { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.ic-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); }
+@media (max-width: 1100px) { .ic-two, .ic-side { grid-template-columns: minmax(0, 1fr); } }
+.m-view .ic-two, .m-view .ic-side { grid-template-columns: minmax(0, 1fr); }
+.ic-breathe { animation: ic-breathe 2.8s ease-in-out infinite; }
+@keyframes ic-breathe { 50% { opacity: 0.45; } }
+:root[data-perf='lite'] .ic-breathe { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ic-breathe { animation: none; } }

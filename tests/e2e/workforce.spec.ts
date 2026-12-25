@@ -166,7 +166,7 @@ test('Agent Workforce: overview, departments, directory, a mission with parallel
 
   // The branch reports its health from the real service.
   const b = (await call('branches.detail', 'workforce')) as { facts: { label: string; value: string }[] }
-  expect(b.facts.find((f) => f.label === 'Agents')?.value).toBe('44') // 6 directors + 38 specialists (incl. Cybersecurity)
+  expect(b.facts.find((f) => f.label === 'Agents')?.value).toBe('49') // 7 directors + 42 specialists
   expect(errors).toEqual([])
 })
 

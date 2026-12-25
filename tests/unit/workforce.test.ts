@@ -96,7 +96,7 @@ function fakeTools(log: { name: string; input: unknown }[]): WorkforceTools {
   }
 }
 
-function setup(script: Script, o: { central?: (n: string) => string | null; settings?: Record<string, unknown>; db?: ReturnType<typeof createRepos> } = {}) {
+function setup(script: Script, o: { rest?: () => Promise<string | null>; central?: (n: string) => string | null; settings?: Record<string, unknown>; db?: ReturnType<typeof createRepos> } = {}) {
   const repos = o.db ?? createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-wf-')), 'db.sqlite'))
   const executed: { name: string; input: unknown }[] = []
   const { provider, stats } = scripted(script)
@@ -112,6 +112,7 @@ function setup(script: Script, o: { central?: (n: string) => string | null; sett
     providerFor: provider,
     providerModels: () => ({ provider: 'groq', main: 'big-model', utility: 'small-model' }),
     aiReady: () => ({ ok: true }),
+    rest: o.rest,
     remember: async (t) => (remembered.push(t), 1),
     propose: (p) => (proposals.push(p.title), 'p1'),
     emit: () => undefined,
@@ -145,11 +146,11 @@ const PLAN = {
 
 // ------------------------------------------------------------------ pure rules
 describe('workforce — organisation and central permissions', () => {
-  it('seeds six departments with directors, and every seeded tool exists in the real registry', () => {
+  it('seeds every department with a director, and every seeded tool exists in the real registry', () => {
     const names = new Set(ALL_TOOLS.map((t) => t.name))
     for (const d of SEED_ORG) for (const a of [d.director, ...d.agents]) for (const t of a.tools) expect(names.has(t), `${a.id} → ${t}`).toBe(true)
     const { wf } = setup({})
-    expect(wf.store.departments().map((d) => d.id)).toEqual(['research', 'engineering', 'finance', 'business', 'operations', 'sonic'])
+    expect(wf.store.departments().map((d) => d.id)).toEqual(['research', 'engineering', 'finance', 'business', 'operations', 'sonic', 'core'])
     for (const d of wf.store.departments()) {
       const dir = wf.store.agent(d.directorId!)!
       expect(dir.kind).toBe('director')
@@ -442,6 +443,25 @@ describe('workforce — missions end to end (real job engine, scripted model)', 
     await drain(1500)
     expect(wf.store.tasks(m.id).every((x) => x.status === 'cancelled')).toBe(true)
     expect(wf.missionView(m.id).mission.status).toBe('cancelled')
+  })
+
+  it('agents rest while the Mac is busy, urgent work does not, and a cancel during the check is respected', async () => {
+    const { wf, engine } = setup({ plan: PLAN }, { rest: async () => 'This Mac is busy' })
+    const m = wf.createMission({ objective: 'Research A and B and compare them', origin: 'user' })
+    await wf.plan(m.id)
+    const t = wf.store.tasks(m.id).find((x) => x.status === 'queued')!
+    const signal = new AbortController().signal
+    expect(await wf.runTask(t.id, t.jobId!, signal)).toMatchObject({ status: 'waiting_external', result: expect.stringContaining('busy') })
+    expect(wf.store.task(t.id)!.status).toBe('queued')
+    const p = wf.runTask(t.id, t.jobId!, signal)
+    wf.cancel(m.id)
+    expect((await p).result).toMatch(/Not run/)
+    expect(wf.store.task(t.id)!.status).toBe('cancelled')
+    const u = wf.createMission({ objective: 'Something urgent to compare now', priority: 1, origin: 'user' })
+    await wf.plan(u.id)
+    const x = wf.store.tasks(u.id).find((y) => y.status === 'queued')!
+    expect((await wf.runTask(x.id, x.jobId!, signal)).status).not.toBe('waiting_external')
+    void engine
   })
 
   it('JARVIS-initiated missions wait for your approval; background schedules start missions', async () => {

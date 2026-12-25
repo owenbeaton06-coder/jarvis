@@ -27,6 +27,7 @@ export interface WorkforceHost {
   remember?: (text: string) => Promise<number | null>
   propose?: (p: { title: string; description: string; kind: 'investigate' | 'config' | 'research'; level: 0 | 1 | 2 | 3 }) => string | null
   notify?: (title: string, body: string, level: 'info' | 'warn') => void
+  rest?: () => Promise<string | null>
   emit: (e: MainEvent) => void
   log: (m: string, e?: unknown) => void
 }
@@ -80,6 +81,7 @@ export function createWorkforceModule(h: WorkforceHost) {
     aiReady: h.aiReady,
     knowledge: h.knowledge,
     remember: h.remember,
+    rest: h.rest,
     propose: h.propose,
     notify: h.notify,
     emit: h.emit,

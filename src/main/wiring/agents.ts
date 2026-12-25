@@ -8,6 +8,7 @@ import { createSiiModule } from '../sii/module'
 import { backgroundToolFilter } from '../jobs/background'
 import { createWorkforceModule } from '../workforce/module'
 import type { JarvisApp } from '../app'
+import type { Centre } from '../centre/service'
 
 export function branchesDeps(jarvis: JarvisApp, once: ReturnType<typeof keeper>['keep']): ConstructorParameters<typeof BranchService>[0] {
   return {
@@ -138,6 +139,25 @@ export function siiDeps(jarvis: JarvisApp): Parameters<typeof createSiiModule>[0
   }
 }
 
+export function centreDeps(jarvis: JarvisApp): ConstructorParameters<typeof Centre>[0] {
+  const running = <T,>(x: T | undefined | null, name: string): T => { if (!x) throw new Error(`${name} is not running.`); return x }
+  return {
+    repos: jarvis.repos, perf: jarvis.performance, intel: jarvis.intel, jobs: jarvis.jobs, registry: jarvis.registry, log: jarvis.log,
+    wf: () => running(jarvis.workforce, 'The Agent Workforce').wf,
+    ops: () => jarvis.operations,
+    sii: () => running(jarvis.sii, 'JARVIS Evolution'),
+    strategy: () => running(jarvis.strategy, 'Strategic Intelligence'),
+    central: (name) => backgroundToolFilter(jarvis.registry.get(name), jarvis.settings, jarvis.settings.autonomy),
+    ai: { ready: () => jarvis.providers.canSend().ok, complete: (p) => jarvis.provider().complete(p) },
+    known: async (q) => (await jarvis.knowledge?.kg.promptLines(q, 'brain', 8)) ?? [],
+    snapshot: () => jarvis.monitor.snapshot(),
+    paused: () => jarvis.locked || jarvis.settings.autonomy.paused,
+    notify: (title, body, level) => jarvis.notifier?.notify(title, body, 'mission', level),
+    changed: () => jarvis.emit({ type: 'data-changed', entity: 'centre' }),
+    goalsChanged: () => { jarvis.emit({ type: 'data-changed', entity: 'performance' }); jarvis.emit({ type: 'data-changed', entity: 'tasks' }) }
+  }
+}
+
 export function workforceDeps(jarvis: JarvisApp): Parameters<typeof createWorkforceModule>[0] {
   const emit = (e: MainEvent): void => jarvis.emit(e)
   return {
@@ -156,6 +176,7 @@ export function workforceDeps(jarvis: JarvisApp): Parameters<typeof createWorkfo
       return s.provider === 'groq' ? { provider: 'groq', main: s.groqModel, utility: s.groqUtilityModel || null } : s.provider === 'anthropic' ? { provider: 'anthropic', main: s.anthropicModel, utility: s.utilityModel || null } : s.provider === 'openai' ? { provider: 'openai', main: s.openaiModel, utility: null } : { provider: s.provider, main: s.customModel, utility: null }
     },
     aiReady: () => jarvis.providers.canSend(),
+    rest: () => jarvis.centre.rest(),
     knowledge: (q, branch, max) => jarvis.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([]),
     remember: async (text) => {
       const r = await jarvis.memory.save(text, { category: 'project', source: 'extracted', importance: 2 })

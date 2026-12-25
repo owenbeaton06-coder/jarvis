@@ -18,7 +18,7 @@ export function OpsShell() {
   useEffect(() => { setArg(focus?.tab.includes(':') ? focus.tab.slice(focus.tab.indexOf(':') + 1) : null) }, [focus])
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="ops-shell">
-      <nav className="flex shrink-0 flex-wrap gap-x-0.5 border-b border-white/10 px-3 py-1.5 text-[12px]" aria-label="Command Centre sections">
+      <nav className="flex shrink-0 flex-wrap gap-x-0.5 border-b border-white/10 px-3 py-1.5 text-[12px]" aria-label="Command Centre pages">
         {TABS.map(([id, l]) => <button key={id} data-testid={`ops-tab-${id}`} aria-current={tab === id ? 'page' : undefined} className={`rounded px-2 py-1 ${tab === id ? 'bg-accent/15 text-accent' : 'text-muted hover:text-ink'}`} onClick={() => useStore.setState({ commandFocus: { tab: id, at: Date.now() } })}>{l}</button>)}
       </nav>
       {tab !== 'today' && <LookOnlyNote />}

@@ -41,9 +41,9 @@ What was built, what was checked and what is left. Newest first. Update it with 
 
 ### Outstanding
 
-- Package checks read npm lock files only. Python, Rust and others are not read.
-- The website does not have Operations, Workflows, Timeline, App Health, Research or commands. They need the Mac app.
+- The website shows Operations, Workflows, Timeline, App Health and Research look only (0.14.0). Commands and changes need the Mac app.
+- Package checks read the folder you choose, not the folders inside it.
 - Research and workflows are stored on this Mac and are not synced through the account.
-- App Health recommends splitting `src/main/app.ts` and breaking six dependency circles. Not done here, because it touches nearly everything and deserves its own version.
+- `src/main/app.ts` still builds every service in one long constructor (about 1,200 lines). Its handlers and self-tests moved to `src/main/handlers/` in 0.14.0.
 - AI steps, "Suggest from text" and agent missions were tested with stand-ins, not with a live AI provider.
 - The builder is made for a mouse and a wide window. Steps can be moved with arrow keys.

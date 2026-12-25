@@ -72,14 +72,33 @@ export class BranchService {
 
   /** Tool names executed by a branch. */
   toolsOf(id: BranchId): string[] {
-    return this.d.registry
-      .info()
-      .filter((t) => branchOfTool(t.name, t.category) === id)
-      .map((t) => t.name)
+    return this.toolGroups?.get(id) ?? this.groupTools().get(id) ?? []
+  }
+  /** The tools of every branch at once (while a list is being made it is worked out only once). */
+  private toolGroups: Map<BranchId, string[]> | null = null
+  private groupTools(): Map<BranchId, string[]> {
+    const g = new Map<BranchId, string[]>()
+    for (const t of this.d.registry.info()) { const b = branchOfTool(t.name, t.category); if (b) g.set(b, [...(g.get(b) ?? []), t.name]) }
+    return g
   }
 
-  async list(): Promise<BranchSummary[]> {
-    return Promise.all(BRANCH_IDS.map((id) => this.summary(id)))
+  private listing: Promise<BranchSummary[]> | null = null
+  /** Everyone asking at the same moment gets the same answer. */
+  list(): Promise<BranchSummary[]> {
+    this.listing ??= this.readAll().finally(() => { this.listing = null })
+    return this.listing
+  }
+  private async readAll(): Promise<BranchSummary[]> {
+    const out: BranchSummary[] = []
+    this.toolGroups = this.groupTools()
+    try {
+      for (const id of BRANCH_IDS) {
+        out.push(await this.summary(id))
+        // Let clicks and speech through between two branches.
+        await new Promise<void>((r) => setImmediate(r))
+      }
+    } finally { this.toolGroups = null }
+    return out
   }
 
   async summary(id: BranchId): Promise<BranchSummary> {

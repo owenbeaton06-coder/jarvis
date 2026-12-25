@@ -121,6 +121,7 @@ import { BrainRuns } from './brain/runs'
 import { SystemMonitor } from './system/monitor'
 import { PluginManager } from './plugins/manager'
 import { PersonalityService } from './personality/service'
+import { keeper } from './brain/keep'
 import { BranchService } from './brain/branches'
 import { BRANCH_IDS } from '@shared/branches'
 import { FinanceService } from './finance/service'
@@ -1130,25 +1131,27 @@ export class JarvisApp {
       },
       log: this.log
     })
+    // Each system's overview reads a lot, and the status cards ask several times a minute.
+    const once = keeper({ took: (name, ms) => this.ops?.health.meter(`systems.list, ${name}`, ms, null) }).keep
     this.branches = new BranchService({
-      evolution: () => this.sii?.branchInfo(),
-      hockey: () => {
+      evolution: once('evolution', 10_000, () => this.sii?.branchInfo()),
+      hockey: once('hockey', 60_000, () => {
         if (!this.hockey) return undefined
         const r = this.hockey.hockey.researchStatus()
         return { players: r.counts.players, profiles: r.counts.profiles, prospects: r.counts.prospects, lastCycle: r.lastCycle?.at ?? null, sources: r.sources.map((s) => ({ name: s.name, status: s.status, lastError: s.lastError })) }
-      },
-      sonic: () => (this.sonic ? this.sonic.sonic.status() : undefined),
-      workforce: () => {
+      }),
+      sonic: once('sonic', 60_000, () => (this.sonic ? this.sonic.sonic.status() : undefined)),
+      workforce: once('workforce', 10_000, () => {
         if (!this.workforce) return undefined
         const w = this.workforce.wf
         const o = w.overview()
         return { ...w.health(), tokensToday: o.resources.tokensToday, dailyTokens: o.resources.dailyTokens, running: o.counts.tasksRunning }
-      },
-      knowledge: async () => {
+      }),
+      knowledge: once('knowledge', 60_000, async () => {
         if (!this.knowledge) throw new Error('not started')
         const k = await this.knowledge.status()
         return { nodes: k.nodes, edges: k.edges, lastMaintenance: k.lastMaintenance, errors: k.errors, retrievalAt5: k.retrievalAt5, retrievalBaseline: k.retrievalBaseline, discoveriesNew: k.discoveriesNew, pendingExtraction: k.pendingExtraction, semantic: k.semantic, aiCalls: this.settings.memory.graphAiCalls ?? 4, jobStatus: this.repos.jobs.byKey('knowledge:maintain')?.status ?? null }
-      },
+      }),
       runs: this.brainRuns,
       repos: this.repos,
       registry: this.registry,
@@ -1164,26 +1167,26 @@ export class JarvisApp {
       vision: () => this.vision.status(this.cameraPermission()),
       camera: () => ({ permission: this.cameraPermission(), active: this.visionSession.active }),
       visual: () => ({ session: this.visual.session?.doc.title ?? null, lessons: (this.repos.db.$raw.prepare('SELECT count(*) AS n FROM visual_lessons').get() as { n: number }).n }),
-      archive: () => {
+      archive: once('archive', 10_000, () => {
         const f = this.archive.folders()
         return { stats: this.archive.stats(), settings: this.settings.archive, reader: this.native.available, folders: f.length, autoFolders: f.filter((x) => x.auto).length }
-      },
-      performance: () => {
+      }),
+      performance: once('performance', 10_000, () => {
         const o = this.performance.overview()
         return { active: o.counts.active, atRisk: o.counts.atRisk, overdue: o.overdue.length, habits: this.performance.habits().length, running: !!o.timer, lastReport: this.performance.reports()[0]?.periodStart ?? null, calendar: (() => { try { this.calendar(); return true } catch { return false } })() }
-      },
-      science: () => ({ ...this.science.overview(), calibration: this.science.calibration() }),
-      engineering: () => {
+      }),
+      science: once('science', 60_000, () => ({ ...this.science.overview(), calibration: this.science.calibration() })),
+      engineering: once('engineering', 10_000, () => {
         const ts = this.engineering.tasks(undefined, 100)
         return { projects: this.engineering.projects().length, analysed: this.engineering.projects().filter((p) => p.summary).length, running: ts.filter((t) => !['completed', 'failed', 'cancelled', 'awaiting-approval', 'queued'].includes(t.stage)).length, failed: ts.filter((t) => t.stage === 'failed' && Date.now() - Date.parse(t.updatedAt) < 86400000).length, awaiting: ts.filter((t) => t.stage === 'awaiting-approval').length, ai: this.providers.canSend().ok }
-      },
-      strategy: () => {
+      }),
+      strategy: once('strategy', 60_000, () => {
         const sc = this.strategy.scans(1)[0]
         const week = new Date(Date.now() - 7 * 86400000).toISOString()
         const opps = this.strategy.opportunities()
         return { opportunities: opps.length, fresh: opps.filter((o) => o.firstSeen >= week).length, sources: this.strategy.sources().map((x) => ({ name: x.name, enabled: x.enabled, lastError: x.lastError, needs: x.needs })), lastScan: sc?.at ?? null, scanFailed: sc?.status === 'failed' }
-      },
-      documents: () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) }),
+      }),
+      documents: once('documents', 60_000, () => ({ folders: this.documents.folders(), open: this.documents.findings().length, batches: this.documents.batches(20).map((b) => ({ status: b.status, organized: b.report?.organized ?? 0, at: b.createdAt })) })),
       studio: () => {
         const db = this.repos.db.$raw
         const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n

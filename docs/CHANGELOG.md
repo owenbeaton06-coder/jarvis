@@ -1,5 +1,13 @@
 # JARVIS release notes
 
+## 0.14.0 — Tightened and tidied
+
+- **Security fix: “Look only” now really is look only.** Your other devices can read an exact list of screens from your Mac. Before, JARVIS blocked words such as “delete”, and some requests that change or decide something got through, such as answering an approval. It needed your account and the setting turned on; it is off unless you turn it on.
+- **Operations on the website.** With Look only on, the website shows Operations, Timeline, Workflows, App Health and Research from your Mac. Changes are still made on the Mac.
+- **Package checks for more projects.** Python, Rust, Go, Ruby, PHP, Yarn and pnpm, besides npm. Packages that may be private are counted, never named.
+- **Less work in the background.** The status of all systems was worked out from scratch several times a minute. It is now shared and kept for a short while, and App Health shows how long each part takes.
+- **Tidier inside.** The main file went from 4,290 to about 2,750 lines, and no part of JARVIS depends on another in a circle any more.
+
 ## 0.13.0 — Operations
 
 - **Search and commands (⌘K).** Search tasks, notes, memories, projects, people, files, reports, research, Notion, conversations, workflows and the Knowledge Graph in one box, open any feature, or type what you want: "create task call the bank tomorrow", "check whether any automations have failed". Anything that changes something shows what it will do and waits for a yes. All Features moved to ⇧⌘K.

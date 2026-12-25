@@ -166,6 +166,12 @@ describe('workforce — organisation and central permissions', () => {
     expect(wf.store.ensureBuiltins()).toEqual(['sonic'])
     expect(wf.store.agents({ departmentId: 'sonic' }).map((a) => a.name)).toEqual(expect.arrayContaining(['Sonic Engineer', 'Audio Analyst', 'Music Theorist', 'Composer', 'Arranger', 'Sound Designer', 'Audio Engineer', 'Quality Evaluator']))
     expect(wf.store.ensureBuiltins()).toEqual([])
+    // One agent added to a department that existed already; an archived one is left alone.
+    db.prepare("DELETE FROM wf_agents WHERE id = 'cybersecurity'").run()
+    db.prepare("UPDATE wf_agents SET lifecycle = 'archived' WHERE id = 'web-research'").run()
+    wf.store.ensureBuiltins()
+    expect(wf.store.agent('cybersecurity')).toMatchObject({ lifecycle: 'active', kind: 'specialist', name: 'Cybersecurity Agent' })
+    expect(wf.store.agent('web-research')!.lifecycle).toBe('archived')
   })
 
   it('classifies actions: research is independent, changes supervised, sending/deleting/money restricted, the computer unavailable', () => {

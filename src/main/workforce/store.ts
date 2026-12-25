@@ -101,6 +101,7 @@ export class WorkforceStore {
     const have = new Set((this.db.prepare('SELECT id FROM wf_departments').all() as { id: string }[]).map((r) => r.id))
     if (!have.size) return []
     const missing = SEED_ORG.filter((d) => !have.has(d.id) && !this.db.prepare('SELECT 1 FROM wf_agents WHERE id = ?').get(d.director.id))
+    this.ensureBuiltinAgents(have)
     if (!missing.length) return []
     const at = this.now()
     this.db.transaction(() => {
@@ -113,6 +114,18 @@ export class WorkforceStore {
     })()
     for (const d of missing) this.history('department', d.id, 'create', null, { name: d.name, agents: d.agents.length + 1 }, 'system', 'New built-in department')
     return missing.map((d) => d.id)
+  }
+  /** The same for one agent added to a department that was there already. Agents are archived, never deleted, so one the user put away is not added again. */
+  private ensureBuiltinAgents(have: Set<string>): void {
+    for (const d of SEED_ORG) {
+      if (!have.has(d.id) || this.department(d.id)?.status !== 'active') continue
+      for (const a of d.agents) {
+        if (this.db.prepare('SELECT 1 FROM wf_agents WHERE id = ?').get(a.id)) continue
+        const kind = 'specialist' as const
+        this.insertAgent({ id: a.id, name: a.name, departmentId: d.id, role: a.role, specialization: a.specialization, kind, supervisorId: d.director.id, objective: a.specialization, instructions: instructionsFor(a, d.name), capabilities: a.capabilities, tools: a.tools, maxLevel: a.maxLevel, modelTier: a.modelTier, createdBy: 'system' })
+        this.history('agent', a.id, 'create', null, { name: a.name, department: d.name }, 'system', 'New built-in agent')
+      }
+    }
   }
 
   departments(o: { includeArchived?: boolean } = {}): Department[] {

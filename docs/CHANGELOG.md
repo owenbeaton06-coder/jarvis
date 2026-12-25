@@ -10,6 +10,7 @@
 - **Research pipeline.** From question to conclusion, with exact quotes, conflicts between sources and a memory you approve.
 - **Daily and weekly reports,** which can be saved as text or as a table.
 - **The intelligence bus.** JARVIS's systems pass work to each other by fixed rules, and every message is recorded.
+- **Fixed:** the Cybersecurity agent was missing in installations made before it existed. It is added at the next start.
 - **Agents rest** when the Mac is very busy or the battery is low, and the same mission cannot run twice.
 - Details: docs/INTELLIGENCE_CENTRE.md.
 

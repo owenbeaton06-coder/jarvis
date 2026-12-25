@@ -1359,7 +1359,7 @@ export interface Rpc {
   'ops.flowTools': () => { name: string; what: string; asks: boolean }[]
   'ops.health': () => { checks: import('./ops/arch').Check[]; methods: import('./ops/arch').MethodStat[]; vulnerable: { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean }[]; packagesAt: string | null; recommendations: import('./ops/arch').Recommendation[] }
   'ops.checkPackages': () => { checked: number; found: number }
-  'ops.checkProject': (path?: string) => { name: string; checked: number; skipped: number; flaws: { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean }[] } | null
+  'ops.checkProject': (path?: string) => { name: string; checked: number; skipped: number; files: string[]; notes: string[]; flaws: { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean }[] } | null
   'ops.architecture': () => Omit<import('./ops/arch').ArchMap, 'packages' | 'modules'> & { packages: { total: number; shipped: number; direct: number }; cycles: string[][]; modules: (import('./ops/arch').ArchModule & { usedBy: string[] })[] }
   'ops.recommend': (id: string) => string
   'ops.fault': (place: string, message: string) => void

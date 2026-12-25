@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { createECDH, randomBytes } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
-import { pushCategory, REMOTE_TOOLS, type MacAccess } from '../../src/shared/mobile'
+import { pushCategory, readableFromAnotherDevice, readableMethods, REMOTE_TOOLS, type MacAccess } from '../../src/shared/mobile'
+import { RPC_METHODS } from '../../src/shared/api'
 import { RemoteRequests } from '../../src/main/account/remote'
 import { ToolRegistry } from '../../src/main/tools/registry'
 import { jwtVerifier, SupabaseAdmin } from '../src/auth'
@@ -200,6 +201,16 @@ describe('the Mac link', () => {
     const off = mac.attach(A, { deviceId: 'o', name: 'Mac', access: 'off', send: () => undefined })
     await expect(mac.read(A, 'hockey.dashboard', [])).rejects.toThrow('does not share')
     off.close()
+  })
+  it('lists exactly what can be read: nothing that decides, changes, sends or spends', () => {
+    const all = new Set<string>(RPC_METHODS)
+    expect(readableMethods().filter((m) => !all.has(m))).toEqual([])
+    for (const m of ['approval.respond', 'ops.command', 'ops.confirm', 'ops.answer', 'ops.enableFlow', 'ops.useTemplate', 'ops.runFlow', 'res.accept', 'res.del', 'archive.emptyTrash', 'archive.bulk', 'documents.execute', 'anom.act', 'sec.answer', 'sec.trust', 'web.input', 'web.navigate', 'web.debugTool', 'chat.new', 'chat.regenerate', 'memory.save', 'settings.get', 'secrets.status', 'comms.call', 'comms.iphoneCall', 'kg.maintain', 'paper.manualEntry', 'vision.frame', 'tasks.complete', 'wsim.notes']) expect(readableFromAnotherDevice(m), m).toBe(false)
+    expect(readableFromAnotherDevice('hockey.briefingPrefs')).toBe(true)
+    expect(readableFromAnotherDevice('hockey.briefingPrefs', [{ teams: [] }])).toBe(false)
+    expect(readableFromAnotherDevice('tickr.brief', [true])).toBe(false)
+    // Names that say they change something never belong in the list.
+    expect(readableMethods().filter((m) => /\.(add|create|update|delete|remove|del|save|set|run[A-Z]|start|stop|send|approve|respond|reject|decide|accept|import|move|rename|record|enable|disable|connect|disconnect|reset|execute|empty|confirm|retry|clear|act$|remember|keep|answer)/.test(m))).toEqual([])
   })
   it('only a socket with a valid device credential becomes the Mac', async () => {
     const dev = await hub.registerDevice(A, 'Studio', 'darwin')

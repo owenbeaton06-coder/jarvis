@@ -29,6 +29,8 @@ const NotionCentre = lazy(() => import('../notion/NotionCentre').then((m) => ({ 
 const FileCentre = lazy(() => import('../files/FileCentre').then((m) => ({ default: m.FileCentre })))
 const AnomalyCentre = lazy(() => import('../anomaly/AnomalyCentre').then((m) => ({ default: m.AnomalyCentre })))
 const WorldSimulator = lazy(() => import('../world/WorldSimulator').then((m) => ({ default: m.WorldSimulator })))
+const ResearchView = lazy(() => import('../ops/LookOnly').then((m) => ({ default: m.ResearchView })))
+const onMac = (): boolean => window.jarvis.platform !== 'web'
 const OpsShell = lazy(() => import('../ops/OpsShell').then((m) => ({ default: m.OpsShell })))
 const ResearchCentre = lazy(() => import('../research/ResearchCentre').then((m) => ({ default: m.ResearchCentre })))
 const CommsCentre = lazy(() => import('../comms/CommsCentre').then((m) => ({ default: m.CommsCentre })))
@@ -132,7 +134,7 @@ export function CenterView({ view, wide }: { view: 'system' | 'research' | 'secu
       ) : view === 'research' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Suspense fallback={<div className="p-6 text-[13px] text-faint">Loading the Research Workspace…</div>}>
-            <ResearchCentre />
+            {onMac() ? <ResearchCentre /> : <ResearchView />}
           </Suspense>
         </div>
       ) : view === 'security' ? (

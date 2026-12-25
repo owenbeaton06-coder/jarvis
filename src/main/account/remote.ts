@@ -16,7 +16,7 @@ export class RemoteRequests {
     const no = (error: string) => ({ type: 'mac-rpc-result' as const, id, ok: false, error })
     if (this.d.locked()) return no('JARVIS is signed out on the Mac.')
     if (this.d.access() === 'off') return no('This Mac does not share its screens with other devices.')
-    if (!this.d.rpc || !readableFromAnotherDevice(method) || !(RPC_METHODS as readonly string[]).includes(method)) return no('This Mac does not share that.')
+    if (!this.d.rpc || !readableFromAnotherDevice(method, args) || !(RPC_METHODS as readonly string[]).includes(method)) return no('This Mac does not share that.')
     try {
       const data = JSON.parse(JSON.stringify((await this.d.rpc(method, args)) ?? null))
       return JSON.stringify(data).length > 7_000_000 ? no('That screen has too much data to send.') : { type: 'mac-rpc-result', id, ok: true, data }

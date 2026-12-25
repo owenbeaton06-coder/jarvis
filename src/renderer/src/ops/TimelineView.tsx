@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, type Category, type Entry } from '@shared/ops/timeline'
 import { call, errText } from '../lib/rpc'
 import { Small } from '../security/ui'
+import { onMac } from './LookOnly'
 import { dayOf, input, Line, Nothing, useOps } from './ui'
 
 const RANGE = [['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'Everything']] as const
@@ -37,7 +38,8 @@ export function TimelineView() {
         <input className={`${input} !w-[220px]`} placeholder="Words to look for" aria-label="Words to look for" value={text} onChange={(x) => setText(x.target.value)} data-testid="tl-text" />
         <select className={sel} aria-label="Kind" value={cat} onChange={(x) => setCat(x.target.value as Category | '')} data-testid="tl-cat"><option value="">All kinds</option>{Object.entries(CATEGORIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <select className={sel} aria-label="Part of JARVIS" value={source} onChange={(x) => setSource(x.target.value)}><option value="">All parts of JARVIS</option>{r?.sources.map((s) => <option key={s}>{s}</option>)}</select>
-        <select className={sel} aria-label="Project" value={project} onChange={(x) => setProject(x.target.value)}><option value="">All projects</option>{projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        {/* The website numbers projects its own way, so this filter only fits on the Mac. */}
+        {onMac() && <select className={sel} aria-label="Project" value={project} onChange={(x) => setProject(x.target.value)}><option value="">All projects</option>{projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <select className={sel} aria-label="Period" value={range} disabled={!!on} onChange={(x) => setRange(x.target.value)} data-testid="tl-range">{RANGE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <input type="date" className={sel} aria-label="One day" value={on} onChange={(x) => setOn(x.target.value)} />
         {(cat || source || project || text || on || range !== '7') && <Small onClick={() => { setCat(''); setSource(''); setProject(''); setText(''); setOn(''); setRange('7') }}>Clear</Small>}

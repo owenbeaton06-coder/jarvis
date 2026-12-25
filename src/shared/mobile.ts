@@ -71,15 +71,90 @@ export const mirrorKey = (method: string, args: unknown[]): string => `${method}
 export const MIRRORED_KEYS = new Set(MIRRORED.map(([m, a]) => mirrorKey(m, a)))
 
 // ---------------- reading any Mac screen's data from another device ----------------
-/** Never read from another device: credentials, account, settings, device controls, voice, the app shell. */
-const PRIVATE_NS = new Set(['secrets', 'account', 'settings', 'voice', 'app', 'companion', 'appearance', 'plugins', 'diagnostics', 'billing', 'mac', 'mirror'])
-/** Anything that changes something. Only reading goes through this path. */
-const WRITE_VERB = /^(add|create|update|delete|remove|save|set|run|start|stop|send|place|cancel|approve|reject|decide|promote|import|upload|move|rename|record|undo|redo|commit|enter|install|connect|disconnect|reset|refresh|sync|configure|generate|compose|edit|render|export|restore|purge|backup|verify|retention|watch|unwatch|follow|claim|toggle|apply|ask|analy[sz]e|research|investigate|cycle|evaluate|play|speak|open|close|focus|control|request|launch|kill|trash|write|post|submit|link|unlink|confirm|resolve|retry|pause|resume|duplicate|mark|clear|archive|reopen|deploy|rollback|propose|assess|scout|monitor|adapt|suggest|test|reveal|drag|expand|dismiss|choose|pick|grant|revoke|forget|pin|unpin|learn|teach|train|scan|check|fix|undoTrade|recordTrade|commitHoldings|previewHoldings)/i
-export function readableFromAnotherDevice(method: string): boolean {
-  const dot = method.indexOf('.')
-  if (dot < 1) return false
-  const ns = method.slice(0, dot), verb = method.slice(method.lastIndexOf('.') + 1)
-  return !PRIVATE_NS.has(ns) && !method.startsWith('system.control') && !WRITE_VERB.test(verb)
+/**
+ * Exactly what another signed-in device may read from a Mac, by area. A method that is not listed is refused,
+ * so a new one is private until someone adds it here on purpose. Never list anything that changes, sends,
+ * starts or decides something, spends AI credit, or touches credentials, settings, the account or the voice.
+ */
+const READABLE: Record<string, string> = {
+  performance: 'overview views view categories dependencies habits timer timeEntries coach recommendations reports freeSlots forecast forecastInput forecastLog simulate accuracy estimateHistory',
+  eng: 'projects tree file source impact search tasks task events diff bugs agents',
+  strat: 'opportunities opportunity compare config sources agents',
+  auto: 'audit rules ruleRuns',
+  looks: 'dashboard images imageData consents recommendations routines wardrobe outfitIdeas outfits products preferences report',
+  web: 'state task events shot audit changes',
+  tools: 'dashboard projects project versions assets assetData list',
+  science: 'overview candidates candidate datasets search document tasks events',
+  chess: 'overview summary profile weaknesses memories engineStatus engineStrengths lessons puzzleSets practiceKinds games game explorer searchOpenings repertoire librarySearch stats goals',
+  nt: 'overview search page databases entries',
+  fi: 'dashboard search insight compare aiInfo unneeded clusters map problems folders audit',
+  documents: 'folders batches batch findings prefs',
+  studio: 'list get versions approvals audioPlan assets providers voices spend jobs peaks overview',
+  archive: 'query get stats recent collections folders',
+  provider: 'status',
+  chat: 'history conversations',
+  approval: 'pending',
+  memory: 'list search stats pending timeline history universe episodes engine',
+  command: 'overview',
+  tasks: 'list search lists',
+  notes: 'list search categories',
+  activity: 'list',
+  google: 'status',
+  mail: 'overview priority search message thread drafts',
+  briefing: 'get',
+  intel: 'list',
+  timeline: 'list',
+  profile: 'get',
+  graph: 'get',
+  projects: 'overview list',
+  vision: 'status',
+  browser: 'state',
+  library: 'status search',
+  notifications: 'list',
+  system: 'snapshot detail history mac permissions',
+  finance: 'overview portfolio report accounts categories transactions budget holdings audit',
+  tickr: 'status listingIssues search quote history company recommendation recommendations intel trades news alertLog brief alerts logos',
+  tickr3: 'command profile bars sentiment portfolio discover performance lists health fallback',
+  tickr4: 'listingFixes health signals holdingEvents stage',
+  paper: 'overview performance journal detail replay strategies accounts',
+  contacts: 'list get dashboard categories tags',
+  jobs: 'list get timeline status',
+  branches: 'list detail',
+  systems: 'list',
+  sii: 'overview capabilities capabilityHistory proposals trace approvals experiments models devTasks metrics metricKeys llm discoveries history audit repoProjects',
+  kg: 'status slice node search timeline discoveries asOf changes analytics integrity relations sources',
+  hockey: 'dashboard search team standings prospects draft draftClass compare trade analytics history tactics me staff availability xgar goalies goalie dna comparables translationTable translate regression lines chemistry shotMap agingCurve draftHistory draftClassReview leaders discoveries quality news injuries briefing teammates clubAlumni world country gamePrep coachingStaff recentGames debateQuestions debates debate franchise capSheet teamPredictions university lesson personalProgress teamCompare leagues league leagueTeam leaguePlayer directory nationalities profile searchAll games alerts predictions predictionPerformance videos video assetCredits',
+  arc: 'overview search timeline health recovery',
+  devusage: 'data',
+  comms: 'status calls voices conversations messages sent',
+  sonic: 'overview projects project asset composition compositions revisions compare jobs job models find theory',
+  wf: 'overview department agents agent missions mission missionControl approvals collaboration performance schedules memory history tools events models',
+  hd: 'profile domains skills exercises goals plans insights reviews',
+  video: 'list detail downloader',
+  visual: 'session lessons history',
+  weather: 'current geocode',
+  news: 'headlines',
+  calendar: 'upcoming',
+  reminders: 'list',
+  integrations: 'status',
+  wsim: 'status map country countries presets list get compare implications',
+  wlab: 'defaults trade flows power timeline historyYear worlds world projects',
+  lab: 'overview feed detail compare habitability weights missions templates weekly weeklyArchive reports reportGet',
+  sec: 'overview accounts credentials devices permissions network threats incidents case reports actions graph audit',
+  anom: 'predictions process timeline workflows storage healthHistory overview live list incidents incident preview map analytics folders rules audit',
+  sysi: 'status health processes process explain thermal battery miners security loginItems network recommendations caches history reports',
+  ops: 'overview timeline events search flows flow runs questions flowTools health architecture',
+  res: 'list get candidates'
+}
+const READABLE_METHODS: ReadonlySet<string> = new Set(Object.entries(READABLE).flatMap(([ns, v]) => v.split(' ').map((m) => `${ns}.${m}`)))
+/** Methods that read when called with nothing and save when given something. Only the reading form is allowed. */
+const READ_WITHOUT_ARGS = new Set(['hockey.briefingPrefs'])
+/** Methods that also write a text with AI when their last value is true. That costs credit, so it stays on the Mac. */
+const NO_AI = new Set(['tickr.brief', 'tickr.recommendation', 'hockey.trade'])
+export const readableMethods = (): string[] => [...READABLE_METHODS, ...READ_WITHOUT_ARGS]
+export function readableFromAnotherDevice(method: string, args: unknown[] = []): boolean {
+  if (NO_AI.has(method) && args.includes(true)) return false
+  return READABLE_METHODS.has(method) || (READ_WITHOUT_ARGS.has(method) && args.length === 0)
 }
 export const macRpcSchema = z.object({ type: z.literal('mac-rpc'), id: z.string().uuid(), method: z.string().max(80), args: z.array(z.unknown()).max(10) })
 export const macRpcResultSchema = z.object({ type: z.literal('mac-rpc-result'), id: z.string().uuid(), ok: z.boolean(), data: z.unknown().optional(), error: z.string().max(4000).optional() })

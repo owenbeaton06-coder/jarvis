@@ -262,7 +262,7 @@ export class Workspace {
         throw new Error('This comes from the JARVIS Mac app: open it on your Mac once and it will show here.')
       }
       // Any other Mac screen: ask the Mac now and keep a copy; when it can't be reached, show the copy.
-      if (this.d.mac && readableFromAnotherDevice(method)) {
+      if (this.d.mac && readableFromAnotherDevice(method, args)) {
         const key = mirrorKey(method, args)
         try {
           const data = await this.d.mac.read(this.userId, method, args)

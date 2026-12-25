@@ -13,7 +13,8 @@ import { EventHub, SOURCES } from '../../src/main/ops/hub'
 import { AI_PER_DAY, FlowEngine, type FlowActions } from '../../src/main/ops/flows'
 import { Timeline } from '../../src/main/ops/timeline'
 import { ResearchWorkspace, type ResearchDeps } from '../../src/main/ops/research'
-import { AppHealth, fixFor, lockPackages, scrub, type HealthDeps } from '../../src/main/ops/health'
+import { AppHealth, fixFor, scrub, type HealthDeps } from '../../src/main/ops/health'
+import { cargoPackages, composerPackages, gemPackages, goPackages, lockPackages, pipfilePackages, pnpmPackages, poetryPackages, privateNpm, requirementPackages, uvPackages, yarnPackages } from '../../src/main/ops/lockfiles'
 import { Desk } from '../../src/main/ops/desk'
 import { KnowledgeStore } from '../../src/main/knowledge/store'
 import { ingestAll } from '../../src/main/knowledge/ingest'
@@ -302,8 +303,24 @@ describe('app health', () => {
   })
   it('names only public packages of a project, and says how many it left out', () => {
     const t = JSON.stringify({ packages: { '': { dependencies: { a: '1' } }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz' }, 'node_modules/@work/secret': { version: '2.0.0', resolved: 'https://npm.work.example/secret.tgz' }, 'node_modules/a/node_modules/b': { version: '3.0.0', resolved: 'https://registry.npmjs.org/b/-/b-3.0.0.tgz' }, 'packages/x': { version: '1.0.0' } } })
-    expect(lockPackages(t)).toEqual({ packages: [{ name: 'a', version: '1.0.0', direct: true }, { name: 'b', version: '3.0.0', direct: false }], skipped: 1 })
+    expect(lockPackages(t)).toEqual({ packages: [{ name: 'a', version: '1.0.0', direct: true, ecosystem: 'npm' }, { name: 'b', version: '3.0.0', direct: false, ecosystem: 'npm' }], skipped: 1 })
     expect(() => lockPackages('{')).toThrow('not valid')
+  })
+  it('reads Python, Rust, Go, Ruby, PHP, Yarn and pnpm lists, and never names what may be private', () => {
+    const none = new Set<string>(), open = () => false
+    const show = (r: { packages: { ecosystem: string; name: string; version: string; direct: boolean }[]; skipped: number }) => [r.packages.map((p) => `${p.ecosystem}:${p.name}@${p.version}${p.direct ? '*' : ''}`).join(' '), r.skipped]
+    expect(show(poetryPackages('[[package]]\nname = "Flask_Login"\nversion = "0.6.3"\n\n[[package]]\nname = "secret"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.work.example"\n', new Set(['flask-login'])))).toEqual(['PyPI:flask-login@0.6.3*', 1])
+    expect(show(uvPackages('[[package]]\nname = "me"\nversion = "1"\nsource = { editable = "." }\n[[package]]\nname = "idna"\nversion = "3.4"\nsource = { registry = "https://pypi.org/simple" }\n[[package]]\nname = "secret"\nversion = "1"\nsource = { registry = "https://pypi.work.example/simple" }\n', none))).toEqual(['PyPI:idna@3.4', 1])
+    expect(show(requirementPackages('requests[socks]==2.19.0 ; python_version > "3"\nflask>=2 # loose\n-r other.txt\n'))).toEqual(['PyPI:requests@2.19.0*', 1])
+    expect(show(requirementPackages('--extra-index-url https://pypi.work.example/simple\nsecret==1.0\n'))).toEqual(['', 1])
+    expect(show(pipfilePackages(JSON.stringify({ _meta: { sources: [{ name: 'pypi', url: 'https://pypi.org/simple' }, { name: 'work', url: 'https://x.example' }] }, default: { a: { version: '==1.0', index: 'pypi' }, b: { version: '==2.0', index: 'work' }, c: { version: '==3.0' } } })))).toEqual(['PyPI:a@1.0*', 2])
+    expect(show(cargoPackages('[[package]]\nname = "me"\nversion = "0.1.0"\n[[package]]\nname = "time"\nversion = "0.1.40"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n[[package]]\nname = "secret"\nversion = "1.0.0"\nsource = "git+ssh://git@work.example/x"\n', '[dependencies]\ntime = "0.1"\n'))).toEqual(['crates.io:time@0.1.40*', 1])
+    expect(show(goPackages('module github.com/me/app\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.6.0\n\tgolang.org/x/text v0.3.0 // indirect\n\tgithub.com/me/secret v1.0.0\n)\n'))).toEqual(['Go:github.com/gin-gonic/gin@1.6.0* Go:golang.org/x/text@0.3.0', 1])
+    expect(show(gemPackages('GEM\n  remote: https://rubygems.org/\n  specs:\n    nokogiri (1.10.0-arm64-darwin)\n      racc (~> 1.4)\n\nGEM\n  remote: https://gems.work.example/\n  specs:\n    secret (1.0)\n\nDEPENDENCIES\n  nokogiri\n'))).toEqual(['RubyGems:nokogiri@1.10.0*', 1])
+    expect(show(composerPackages(JSON.stringify({ packages: [{ name: 'a/b', version: 'v1.2.0', 'notification-url': 'https://packagist.org/downloads/' }, { name: 'work/secret', version: '1.0.0' }] }), '{"require":{"a/b":"^1"}}'))).toEqual(['Packagist:a/b@1.2.0*', 1])
+    expect(show(yarnPackages('"@a/b@^1.0.0", "@a/b@^1.1.0":\n  version "1.1.0"\n  resolved "https://registry.yarnpkg.com/@a/b/-/b-1.1.0.tgz#x"\n\nsecret@1:\n  version "1.0.0"\n  resolved "https://npm.work.example/s.tgz"\n', new Set(['@a/b']), open))).toEqual(['npm:@a/b@1.1.0*', 1])
+    expect(show(yarnPackages('"me@workspace:.":\n  version: 0.0.0-use.local\n  resolution: "me@workspace:."\n\n"ms@npm:^2.0.0":\n  version: 2.0.0\n  resolution: "ms@npm:2.0.0"\n', none, open))).toEqual(['npm:ms@2.0.0', 0])
+    expect(show(pnpmPackages("lockfileVersion: '9.0'\n\npackages:\n\n  '@a/b@1.1.0':\n    resolution: {integrity: x}\n\n  ms@2.0.0:\n    resolution: {integrity: x}\n\n  '@work/secret@1.0.0':\n    resolution: {integrity: x}\n\nsnapshots:\n\n  ms@2.0.0: {}\n", none, privateNpm('@work:registry=https://npm.work.example')))).toEqual(['npm:@a/b@1.1.0 npm:ms@2.0.0', 1])
   })
   it('asks only about packages inside the app, reads the fix, and tells about a flaw once', async () => {
     const sent: string[] = []

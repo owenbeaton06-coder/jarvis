@@ -69,7 +69,7 @@ export class MacLinks {
 
   /** Read a Mac screen's data (the Mac checks again what it allows). */
   async read(userId: string, method: string, args: unknown[]): Promise<unknown> {
-    if (!readableFromAnotherDevice(method)) throw new MacLinkError('That cannot be read from your Mac on another device.')
+    if (!readableFromAnotherDevice(method, args)) throw new MacLinkError('That cannot be read from your Mac on another device.')
     const l = this.links.get(userId)?.at(-1)
     if (!l) throw new MacLinkError('Your Mac is not connected.')
     if (l.access === 'off') throw new MacLinkError('Your Mac does not share its screens with other devices (JARVIS on the Mac: Settings → Account → Your other devices).')

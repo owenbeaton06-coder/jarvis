@@ -6,6 +6,7 @@ import { call } from '../lib/rpc'
 import { doIt, Small } from '../security/ui'
 import { Box, input, Nothing, State, useOps } from './ui'
 import { go } from './nav'
+import { onMac } from './LookOnly'
 
 const GROUPS: Check['group'][] = ['Core', 'Screens', 'Background work', 'Connections']
 const num = (n: number) => n.toLocaleString('en-CA')
@@ -20,10 +21,10 @@ export function Health() {
         {GROUPS.map((g) => { const cs = h.checks.filter((c) => c.group === g); return cs.length > 0 && <Box key={g} title={g}><ul className="space-y-2">{cs.map((c) => <li key={c.id} className="text-[13px]" data-testid={`check-${c.id}`}><div className="flex items-center justify-between gap-3">{c.open ? <button className="text-left text-ink hover:text-accent" onClick={() => go(c.open!)}>{c.label}</button> : <span className="text-ink">{c.label}</span>}<State s={c.state} /></div><p className="text-[12px] text-muted [overflow-wrap:anywhere]">{c.detail}{c.fix && c.state !== 'ok' ? ` ${c.fix}` : ''}</p></li>)}</ul></Box> })}
       </div>
       <Box title="What would make JARVIS better" testid="health-recs">{h.recommendations.length ? <ul className="divide-y divide-white/10">{h.recommendations.map((r) => <Rec key={r.id} r={r} />)}</ul> : <Nothing>Nothing stands out in what JARVIS measures.</Nothing>}</Box>
-      <Box title="Known flaws in packages" testid="health-packages" right={<Small testid="health-check-packages" disabled={busy} onClick={() => void packages()}>{busy ? 'Checking…' : 'Check packages'}</Small>}>
+      <Box title="Known flaws in packages" testid="health-packages" right={onMac() && <Small testid="health-check-packages" disabled={busy} onClick={() => void packages()}>{busy ? 'Checking…' : 'Check packages'}</Small>}>
         <p className="mb-2 text-[12.5px] text-muted">{h.packagesAt ? `Checked ${new Date(h.packagesAt).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not checked yet'}. Only the names and versions of the public packages JARVIS is made of are sent to osv.dev.</p>
         <Flaws xs={h.vulnerable} />
-        <Project />
+        {onMac() && <Project />}
       </Box>
       <Box title="Requests that take the most time" testid="health-methods">{!h.methods.length ? <Nothing>Nothing measured yet.</Nothing> : <div className="overflow-x-auto"><table className="w-full text-left text-[12.5px]"><thead className="text-muted"><tr>{['Request', 'Times in 7 days', 'Average', 'Longest', 'Failed'].map((t, i) => <th key={t} className={`py-1 pr-4 font-normal ${i ? 'text-right' : ''}`}>{t}</th>)}</tr></thead><tbody>{h.methods.slice(0, 15).map((m) => <tr key={m.method} className="border-t border-white/5"><td className="py-1 pr-4 text-ink" title={m.lastError ?? undefined}>{m.method}</td>{[num(m.calls), `${m.avgMs < 10 ? m.avgMs.toFixed(1) : num(Math.round(m.avgMs))} ms`, `${num(Math.round(m.maxMs))} ms`, num(m.errors)].map((v, i) => <td key={i} className="py-1 pr-4 text-right tabular-nums text-muted">{v}</td>)}</tr>)}</tbody></table></div>}</Box>
       <Architecture />
@@ -32,18 +33,18 @@ export function Health() {
 }
 type Flaw = { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean }
 const Flaws = ({ xs }: { xs: Flaw[] }) => xs.length > 0 && <ul className="divide-y divide-white/5">{xs.map((v) => <li key={v.id + v.package + v.version} className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-[13px]"><span className="text-ink">{v.package} {v.version}</span><span className="min-w-0 flex-1 text-muted">{v.summary}</span><span className="text-[12px] text-muted">{v.severity === 'unknown' ? 'severity not given' : v.severity}, {v.fixed ? `fixed in ${v.fixed}` : 'no fix published'}{v.direct ? '' : ', used by another package'}</span></li>)}</ul>
-/** One of your own npm projects, checked only when you choose it. */
+/** One of your own projects, checked only when you choose it. */
 function Project() {
-  const [r, setR] = useState<{ name: string; checked: number; skipped: number; flaws: Flaw[] } | null>(null)
+  const [r, setR] = useState<{ name: string; checked: number; skipped: number; files: string[]; notes: string[]; flaws: Flaw[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const check = async () => { setBusy(true); await doIt(call('ops.checkProject').then((x) => { if (x) setR(x) })); setBusy(false) }
-  return <div className="mt-3 border-t border-white/10 pt-3" data-testid="health-project"><div className="flex items-start gap-3"><p className="min-w-0 flex-1 text-[12.5px] text-muted">{r ? `${r.name}: checked ${r.checked} public packages, ${r.flaws.length ? `${r.flaws.length} known flaw${r.flaws.length === 1 ? '' : 's'}` : 'no known flaw'}.${r.skipped ? ` ${r.skipped} that are not public were left out.` : ''}` : 'Check one of your own npm projects too. Only its public package names and versions are sent.'}</p><Small disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Choose a project'}</Small></div>{r && <Flaws xs={r.flaws} />}</div>
+  return <div className="mt-3 border-t border-white/10 pt-3" data-testid="health-project"><div className="flex items-start gap-3"><p className="min-w-0 flex-1 text-[12.5px] text-muted">{r ? `${r.name} (${r.files.join(', ')}): checked ${r.checked} public packages, ${r.flaws.length ? `${r.flaws.length} known flaw${r.flaws.length === 1 ? '' : 's'}` : 'no known flaw'}.${r.skipped ? ` ${r.skipped} that may be private or have no exact version were left out.` : ''}${r.notes.map((n) => ` ${n}`).join('')}` : 'Check one of your own projects too: JavaScript, Python, Rust, Go, Ruby or PHP. Only its public package names and versions are sent.'}</p><Small disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Choose a project'}</Small></div>{r && <Flaws xs={r.flaws} />}</div>
 }
 function Rec({ r }: { r: Recommendation }) {
   const [sent, setSent] = useState<string | null>(null)
   return (
     <li className="py-2 text-[13px]" data-testid="health-rec">
-      <div className="flex items-start gap-3"><p className="min-w-0 flex-1 text-ink">{r.problem}</p><Small disabled={!!sent} onClick={() => void call('ops.recommend', r.id).then((id) => setSent(id), (e) => void doIt(Promise.reject(e)))}>{sent ? `Proposal ${sent}` : 'Make it a proposal'}</Small></div>
+      <div className="flex items-start gap-3"><p className="min-w-0 flex-1 text-ink">{r.problem}</p>{onMac() && <Small disabled={!!sent} onClick={() => void call('ops.recommend', r.id).then((id) => setSent(id), (e) => void doIt(Promise.reject(e)))}>{sent ? `Proposal ${sent}` : 'Make it a proposal'}</Small>}</div>
       <dl className="mt-1 grid grid-cols-[110px_1fr] gap-x-3 gap-y-0.5 text-[12.5px] text-muted">{[['Evidence', r.evidence.join('; ')], ['Impact', r.impact], ['Proposed', r.solution], ['Complexity', r.complexity], ['Risk', r.risk]].map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="[overflow-wrap:anywhere]">{v}</dd></div>)}</dl>
     </li>
   )

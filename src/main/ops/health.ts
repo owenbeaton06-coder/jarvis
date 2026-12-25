@@ -1,11 +1,11 @@
 // App health: what is measured while JARVIS runs, checks of its own parts, known flaws in its packages, and
 // recommendations about how it is built. It reads and reports. It never changes code, settings or packages.
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ArchMap, Check, MethodStat, Recommendation } from '@shared/ops/arch'
 import { recommend } from '@shared/ops/arch'
 import { redact } from '../autonomy/service'
+import { readProject } from './lockfiles'
 
 export interface HealthDeps {
   db: Database.Database
@@ -86,12 +86,12 @@ export class AppHealth {
   vulnerable(): { id: string; package: string; version: string; severity: string; summary: string; fixed: string | null; direct: boolean; dev: boolean }[] {
     return (this.d.db.prepare("SELECT * FROM ops_vulns ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, package").all() as Row[]).map((r) => ({ id: String(r.id), package: String(r.package), version: String(r.version), severity: String(r.severity), summary: String(r.summary), fixed: r.fixed as string | null, direct: !!r.direct, dev: !!r.dev }))
   }
-  private async lookUp(ps: { name: string; version: string; direct: boolean }[]): Promise<Flaw[]> {
+  private async lookUp(ps: { name: string; version: string; direct: boolean; ecosystem?: string }[]): Promise<Flaw[]> {
     const base = this.d.osv ?? 'https://api.osv.dev'
     const hits: { p: (typeof ps)[number]; id: string }[] = []
     for (let i = 0; i < ps.length; i += 500) {
       const part = ps.slice(i, i + 500)
-      const r = await this.d.fetch(`${base}/v1/querybatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ queries: part.map((p) => ({ version: p.version, package: { name: p.name, ecosystem: 'npm' } })) }), signal: AbortSignal.timeout(30_000) }).catch(() => { throw new Error('The vulnerability database could not be reached.') })
+      const r = await this.d.fetch(`${base}/v1/querybatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ queries: part.map((p) => ({ version: p.version, package: { name: p.name, ecosystem: p.ecosystem ?? 'npm' } })) }), signal: AbortSignal.timeout(30_000) }).catch(() => { throw new Error('The vulnerability database could not be reached.') })
       if (!r.ok) throw new Error(`The vulnerability database answered ${r.status}.`)
       const j = (await r.json()) as { results?: { vulns?: { id: string }[] }[] }
       if (!Array.isArray(j.results) || j.results.length !== part.length) throw new Error('The vulnerability database sent an answer JARVIS does not understand.')
@@ -106,14 +106,11 @@ export class AppHealth {
     })
   }
   /** One of your own projects, only when you ask. Packages that are not public are never named to anyone. */
-  async checkProject(dir: string): Promise<{ name: string; checked: number; skipped: number; flaws: Flaw[] }> {
-    const f = join(dir, 'package-lock.json')
-    if (!existsSync(f)) throw new Error('That folder has no package-lock.json. JARVIS can check npm projects that have one.')
-    if (statSync(f).size > 30e6) throw new Error('That package-lock.json is too large.')
-    const { packages, skipped } = lockPackages(readFileSync(f, 'utf8'))
+  async checkProject(dir: string): Promise<{ name: string; checked: number; skipped: number; flaws: Flaw[]; files: string[]; notes: string[] }> {
+    const { packages, skipped, files, notes } = readProject(dir)
     const flaws = packages.length ? await this.lookUp(packages) : []
     const rank = ['critical', 'high', 'medium', 'low', 'unknown']
-    return { name: basename(dir), checked: packages.length, skipped, flaws: flaws.sort((a, b) => rank.indexOf(a.severity) - rank.indexOf(b.severity) || a.package.localeCompare(b.package)) }
+    return { name: basename(dir), checked: packages.length, skipped, files, notes, flaws: flaws.sort((a, b) => rank.indexOf(a.severity) - rank.indexOf(b.severity) || a.package.localeCompare(b.package)) }
   }
   /** Sends only public package names and versions of JARVIS itself, which are the same for everyone. */
   async checkPackages(): Promise<{ checked: number; found: number }> {
@@ -149,24 +146,6 @@ export class AppHealth {
       notifications: { unread, topKind: kinds[0]?.kind ?? null, topShare: unread ? kinds[0].n / unread : 0 }
     })
   }
-}
-/** Public npm packages in a lock file. Private registries, git links and local folders are counted, not listed. */
-export function lockPackages(text: string): { packages: { name: string; version: string; direct: boolean }[]; skipped: number } {
-  let j: { packages?: Record<string, { version?: string; resolved?: string; link?: boolean; name?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }> }
-  try { j = JSON.parse(text) } catch { throw new Error('That package-lock.json is not valid.') }
-  if (!j.packages) throw new Error('That package-lock.json is an old kind. Run npm install once with a current npm, then try again.')
-  const root = j.packages[''] ?? {}, own = new Set([...Object.keys(root.dependencies ?? {}), ...Object.keys(root.devDependencies ?? {})])
-  const out = new Map<string, { name: string; version: string; direct: boolean }>()
-  let skipped = 0
-  for (const [path, p] of Object.entries(j.packages)) {
-    const i = path.lastIndexOf('node_modules/')
-    if (i < 0 || p.link) continue
-    const name = p.name ?? path.slice(i + 13)
-    if (!p.version || !p.resolved?.startsWith('https://registry.npmjs.org/')) { skipped++; continue }
-    const k = `${name}@${p.version}`, direct = own.has(name) && i === 0
-    out.set(k, { name, version: p.version, direct: direct || !!out.get(k)?.direct })
-  }
-  return { packages: [...out.values()], skipped }
 }
 const size = (db: Database.Database): number => Number(db.pragma('page_count', { simple: true })) * Number(db.pragma('page_size', { simple: true }))
 /** Error text without keys, addresses or your home folder's name. */

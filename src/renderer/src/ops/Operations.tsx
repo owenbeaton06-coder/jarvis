@@ -5,6 +5,7 @@ import { call } from '../lib/rpc'
 import { doIt, Small } from '../security/ui'
 import { Box, Line, Nothing, State, useOps, clock } from './ui'
 import { go, openOps } from './nav'
+import { onMac } from './LookOnly'
 
 function Read<T>({ p, children }: { p: Part<T>; children: (v: T) => ReactNode }) { return p.ok ? <>{children(p.v)}</> : <Nothing>This could not be read: {p.why}</Nothing> }
 const Fact = ({ n, label }: { n: ReactNode; label: string }) => <div className="flex items-baseline justify-between gap-3 py-0.5 text-[13px]"><span className="text-muted">{label}</span><span className="tabular-nums text-ink">{n}</span></div>
@@ -18,7 +19,7 @@ export function Operations() {
   if (!o) return <div className="p-4"><Nothing>Reading…</Nothing></div>
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin" data-testid="ops-page">
-      {o.automations.ok && <Questions qs={o.automations.v.questions} done={load} />}
+      {onMac() && o.automations.ok && <Questions qs={o.automations.v.questions} done={load} />}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         <Box title="What matters most" testid="ops-day" right={<Small onClick={() => openOps('today')}>Open today</Small>}>
           <Read p={o.day}>{(d) => <>
@@ -52,7 +53,7 @@ export function Operations() {
           <Read p={o.health}>{(h) => <><Fact label="Checks that pass" n={h.ok} /><Fact label="Need attention" n={h.warn} /><Fact label="Broken" n={h.bad} />{h.worst.map((w) => <p key={w.label} className="mt-1 text-[12.5px] text-ink">{w.label}: <span className="text-muted">{w.detail}</span></p>)}</>}</Read>
         </Box>
         <Box title="Discoveries" testid="ops-discoveries"><Read p={o.discoveries}>{(d) => d.length ? <ul className="divide-y divide-white/5">{d.map((e) => <Line key={e.id} e={e} day />)}</ul> : <Nothing>Nothing new.</Nothing>}</Read></Box>
-        <Box title={`Notifications (${o.unread.toLocaleString('en-CA')} unread)`} testid="ops-notices" right={o.unread > 0 && <Small testid="ops-read-all" onClick={() => void doIt(call('notifications.markRead', null), 'All marked as read. None was deleted.').then(load)}>Mark all as read</Small>}>
+        <Box title={`Notifications (${o.unread.toLocaleString('en-CA')} unread)`} testid="ops-notices" right={onMac() && o.unread > 0 && <Small testid="ops-read-all" onClick={() => void doIt(call('notifications.markRead', null), 'All marked as read. None was deleted.').then(load)}>Mark all as read</Small>}>
           {o.notices.length ? o.notices.map((n) => <p key={n.id} className="py-1 text-[13px] text-ink">{n.title}{n.body && <span className="block text-[12px] text-muted line-clamp-2">{n.body}</span>}</p>) : <Nothing>Nothing recent besides routine jobs.</Nothing>}
         </Box>
         <Box title="Latest activity" testid="ops-recent" right={<Small onClick={() => openOps('timeline')}>Timeline</Small>}>{o.recent.length ? <ul className="divide-y divide-white/5">{o.recent.map((e) => <Line key={e.id} e={e} day />)}</ul> : <Nothing>Nothing recorded yet.</Nothing>}</Box>

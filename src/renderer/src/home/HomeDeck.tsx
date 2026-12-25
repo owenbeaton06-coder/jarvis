@@ -46,7 +46,7 @@ export function HomeDeck({ className = '' }: { className?: string }) {
     <section className={`hud-panel flex min-h-0 flex-col ${className}`}>
       <header className="flex items-center gap-2 border-b border-[rgba(var(--accent-rgb),0.12)] px-3 py-2">
         <h2 className="shrink-0 font-display text-[12px] tracking-[0.14em] whitespace-nowrap text-accent uppercase glow-text">Intelligence centre</h2>
-        <nav className="ml-1 flex min-w-0 items-center overflow-x-auto rounded-sm border border-white/10 scroll-thin" role="tablist">
+        <nav className="ml-1 flex min-w-0 items-center overflow-x-auto rounded-sm border border-white/10" style={{ scrollbarWidth: 'none' }} role="tablist">
           {MAIN.map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => useStore.setState({ deckTab: t.id })} className={`deck-tab shrink-0 border-r border-white/[0.06] px-[7px] py-1.5 font-display text-[9.5px] tracking-[0.06em] uppercase last:border-r-0 ${tab === t.id ? 'is-active' : 'text-muted hover:text-ink'}`}>
               {t.label}

@@ -66,9 +66,11 @@ export function App() {
       } catch (e) {
         toast(`Could not load settings: ${errText(e)}`, 'error')
       }
+      // Once per visit: the website starts this screen again when it changes from the phone layout.
+      const first = !useStore.getState().ready
       useStore.setState({ ready: true })
       const st = useStore.getState()
-      if (st.provider?.state === 'unconfigured') openSettings('providers')
+      if (first && st.provider?.state === 'unconfigured') openSettings('providers')
       await load.google().catch(() => undefined) // calendar source depends on it
       const loaders = { chat: load.chat, conversations: load.conversations, tasks: load.tasks, notes: load.notes, memories: load.memories, activity: load.activity, reports: load.reports, projects: load.projects, notifications: load.notifications, account: load.account, system: load.system, weather: load.weather, news: load.news, calendar: load.calendar }
       await Promise.all(Object.entries(loaders).map(([name, f]) => f().catch((e) => toast(`${name} failed to load: ${errText(e)}`, 'warn'))))

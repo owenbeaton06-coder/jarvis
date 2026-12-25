@@ -39,6 +39,12 @@ What was built, what was checked and what is left. Newest first. Update it with 
 - `worldsim` and `worldsim2` pass only with stored World Bank data (`WSIM_SNAPSHOT`, `WSIM_SNAPSHOT2`). Without it, the live download can take longer than the 90 second start-up limit of the test.
 - Not run: `release.spec.ts`, because no 0.13.0 public installer was built, and `voice-engine.spec.ts`, because it needs a voice model folder.
 
+### Test results (0.14.0)
+
+- Unit tests and app tests: see the release commit. The one app test that failed in the wide run (`tickr-lab`, a scroll bar covering a tab) was fixed and passes.
+- The Mac link's list of readable methods is tested against the full method list, and from a real browser against a real Mac app.
+- The new package list readers were also run on ten well-known public projects.
+
 ### Outstanding
 
 - The website shows Operations, Workflows, Timeline, App Health and Research look only (0.14.0). Commands and changes need the Mac app.

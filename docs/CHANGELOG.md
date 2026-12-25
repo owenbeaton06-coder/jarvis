@@ -6,6 +6,7 @@
 - **Operations on the website.** With Look only on, the website shows Operations, Timeline, Workflows, App Health and Research from your Mac. Changes are still made on the Mac.
 - **Package checks for more projects.** Python, Rust, Go, Ruby, PHP, Yarn and pnpm, besides npm. Packages that may be private are counted, never named.
 - **Less work in the background.** The status of all systems was worked out from scratch several times a minute. It is now shared and kept for a short while, and App Health shows how long each part takes.
+- **Small fixes.** Settings no longer opens by itself on the website when the window changes between the desktop and phone layouts. The scroll bar no longer covers the Intelligence Centre tabs.
 - **Tidier inside.** The main file went from 4,290 to about 2,750 lines, and no part of JARVIS depends on another in a circle any more.
 
 ## 0.13.0 — Operations

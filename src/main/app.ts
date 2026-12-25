@@ -435,7 +435,7 @@ export class JarvisApp {
       paused: () => this.locked || this.stopping || this.settings.autonomy.paused,
       mission: (objective) => {
         if (!this.workforce) throw new Error('The Agent Workforce is not running.')
-        return { id: this.workforce.wf.createMission({ objective, origin: 'event' }).id }
+        return { id: this.workforce.wf.startWork({ objective, origin: 'event' }).id }
       },
       command: (o) => h()['command.overview'](o) as Promise<import('@shared/command').CommandOverview>,
       snapshot: () => this.monitor.snapshot(),
@@ -601,6 +601,10 @@ export class JarvisApp {
       runsTargets: ['mac', 'any', 'cloud'],
       autonomy: () => ({ ...this.settings.autonomy, paused: this.settings.autonomy.paused || this.locked }),
       foregroundBusy: () => this.orchestrator?.busy ?? false,
+      // Two more than the agents may use, so planning never waits behind long tasks.
+      agentLane: () => (this.workforce?.wf.settings().maxConcurrentAgents ?? 2) + 2,
+      admit: (job) => this.workforce?.wf.admit(job) ?? null,
+      order: (jobs) => this.workforce?.wf.order(jobs) ?? jobs,
       log: this.log,
       changed: () => {
         if (jobsTimer) return

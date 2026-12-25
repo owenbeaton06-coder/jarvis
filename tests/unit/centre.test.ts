@@ -365,8 +365,9 @@ describe('the Centre', () => {
     expect(c.handlers()['ic.saveSettings']({ restWhenBusy: false }).restWhenBusy).toBe(false)
   })
   it('the app hands the resting rule to the agents, and chat finds the Centre', async () => {
-    const mod = createWorkforceModule({ db: repos.db, repos, rest: async () => 'busy' } as never) as unknown as { wf?: { d: { rest?: () => Promise<string | null> } }; service?: { d: { rest?: () => Promise<string | null> } } }
-    expect(await (mod.wf ?? mod.service)!.d.rest!()).toBe('busy')
+    const mod = createWorkforceModule({ db: repos.db.$raw, repos, load: async () => ({ cpu: 99, memory: 50, resting: 'busy' }) } as never)
+    await mod.wf.governor.refresh()
+    expect(mod.wf.governor.resting()).toBe('busy')
     for (const t of ['Open the intelligence centre', 'How are my long-term objectives going?', 'Show me the weekly operations report', 'What needs my approval?']) expect(routeGroups(t, 'standby').has('workforce'), t).toBe(true)
     expect(routeGroups('What is the weather today?', 'standby').has('workforce')).toBe(false)
   })

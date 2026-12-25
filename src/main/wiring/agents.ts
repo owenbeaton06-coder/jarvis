@@ -7,6 +7,7 @@ import { app as electronApp } from 'electron'
 import { createSiiModule } from '../sii/module'
 import { backgroundToolFilter } from '../jobs/background'
 import { createWorkforceModule } from '../workforce/module'
+import createCrunchWorker from '../workforce/crunch.worker?nodeWorker'
 import type { JarvisApp } from '../app'
 import type { Centre } from '../centre/service'
 
@@ -176,7 +177,9 @@ export function workforceDeps(jarvis: JarvisApp): Parameters<typeof createWorkfo
       return s.provider === 'groq' ? { provider: 'groq', main: s.groqModel, utility: s.groqUtilityModel || null } : s.provider === 'anthropic' ? { provider: 'anthropic', main: s.anthropicModel, utility: s.utilityModel || null } : s.provider === 'openai' ? { provider: 'openai', main: s.openaiModel, utility: null } : { provider: s.provider, main: s.customModel, utility: null }
     },
     aiReady: () => jarvis.providers.canSend(),
-    rest: () => jarvis.centre.rest(),
+    load: () => jarvis.centre.pressure(),
+    crunchWorker: () => createCrunchWorker({}),
+    processes: async () => (await jarvis.monitor.busiest()).slice(0, 6).map((p) => ({ name: p.name, cpu: Math.round(p.cpu), memMb: Math.round(p.memBytes / 1_048_576) })),
     knowledge: (q, branch, max) => jarvis.knowledge?.kg.promptLines(q, branch, max) ?? Promise.resolve([]),
     remember: async (text) => {
       const r = await jarvis.memory.save(text, { category: 'project', source: 'extracted', importance: 2 })

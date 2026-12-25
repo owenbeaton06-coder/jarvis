@@ -265,6 +265,12 @@ export class SystemMonitor {
     return { paused: s.paused, intervalSec: s.intervalSec, sampleCpuMs: this.cost.cpuMs, sampleWallMs: this.cost.wallMs, samples: this.cost.n, alerts: this.alerts }
   }
 
+  /** The processes that use the processor most, not older than ten seconds. */
+  async busiest(): Promise<ProcessRow[]> {
+    if (Date.now() - this.procs.at > 10_000) await this.refreshProcesses()
+    return this.procs.byCpu
+  }
+
   /** Everything the System Intelligence view shows, with explicit availability for each metric. */
   async detail(): Promise<SystemDetail> {
     const snap = await this.snapshot()

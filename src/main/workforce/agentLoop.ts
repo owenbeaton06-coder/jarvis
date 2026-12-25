@@ -55,6 +55,8 @@ export interface LoopInput {
   budget: () => string | null
   meter: (u: { model: string; tier: ModelTier; input: number; output: number; reported: boolean; ok: boolean; ms: number; error?: string }) => void
   state: (s: 'thinking' | 'researching' | 'executing' | 'collaborating', detail: string) => void
+  /** What other agents sent since the last step (they work at the same time), or null. */
+  inbox?: () => string | null
 }
 
 export interface LoopResult {
@@ -165,6 +167,8 @@ export async function runAgentLoop(i: LoopInput): Promise<LoopResult> {
   for (; steps < i.maxSteps && !submission; steps++) {
     if (i.signal.aborted) throw i.signal.reason ?? new Error('cancelled')
     i.state('thinking', steps ? `Step ${steps + 1}` : 'Reading the task')
+    const mail = steps ? i.inbox?.() : null
+    if (mail) messages.at(-1)!.content.push({ type: 'text', text: mail })
     // The last step offers only the submit tool, so a run always ends with a deliverable.
     let last = steps === i.maxSteps - 1
     const limit = (i.maxRequestTokens ?? 6000) - REPLY_TOKENS

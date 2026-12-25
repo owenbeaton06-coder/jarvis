@@ -871,7 +871,12 @@ export function WorkforceSettingsPanel() {
       </Card>
       <Card title="Limits">
         <div className="grid gap-3 text-[12px] md:grid-cols-4">
-          {num('Agents at once', 'maxConcurrentAgents', 'Also limited by the job engine’s work lane (Autonomy → concurrency).', 1, 4)}
+          {num('Agents at once', 'maxConcurrentAgents', 'The most tasks that run at the same time.', 1, 10)}
+          {num('AI requests at once', 'maxModelRequests', 'All agents share one connection to your AI provider.', 1, 10)}
+          <label className="space-y-0.5">
+            <span className="flex items-center gap-1.5 text-muted"><input type="checkbox" checked={v.adaptive} onChange={(e) => save({ adaptive: e.target.checked })} data-testid="wf-adaptive" />Follow the load</span>
+            <span className="block text-[10.5px] text-faint">Fewer agents when the Mac is busy, fewer AI requests when the provider asks to slow down.</span>
+          </label>
           {num('Tasks per mission', 'maxTasksPerMission', 'Including the final synthesis.', 2, 20)}
           {num('Delegation depth', 'maxDelegationDepth', '0 = agents cannot delegate.', 0, 3)}
           {num('Temporary specialists', 'maxTemporaryAgents', 'Active at once.', 0, 20)}

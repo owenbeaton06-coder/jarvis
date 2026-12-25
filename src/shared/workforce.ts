@@ -124,7 +124,7 @@ export interface Mission {
   scheduleId: string | null
   priority: number
   deadline: string | null
-  plan: { summary?: string; source?: 'ai' | 'rules'; specialists?: string[]; notes?: string[] }
+  plan: { summary?: string; source?: 'ai' | 'rules' | 'you'; specialists?: string[]; notes?: string[]; items?: import('./parallel').GroupItem[]; breakdown?: boolean }
   budgetTokens: number
   budgetUsd: number | null
   usedInput: number
@@ -139,6 +139,11 @@ export interface Mission {
   updatedAt: string
   startedAt: string | null
   completedAt: string | null
+  /** group: several objectives you gave at once. One failing does not stop the others or the report. */
+  shape: 'mission' | 'group'
+  /** Most tasks of this mission at the same time (null = no limit of its own). */
+  maxParallel: number | null
+  synthesis: import('./parallel').Synthesis | null
 }
 
 export interface WfTask {
@@ -181,6 +186,13 @@ export interface WfTask {
   updatedAt: string
   startedAt: string | null
   completedAt: string | null
+  deadline: string | null
+  /** Tasks that share a label never run at the same time. */
+  locks: string[]
+  /** Paused by you, or blocked and waiting for you. */
+  held: boolean
+  /** Agents that could not do it (the task went to another one). */
+  tried: string[]
 }
 
 export interface WfMessage {
@@ -261,8 +273,12 @@ export const WORKFORCE_EVENTS: Record<string, string> = {
 
 export interface WorkforceSettings {
   enabled: boolean
-  /** Agents working at the same time (never more than the job engine's work lane). */
+  /** Agents working at the same time. */
   maxConcurrentAgents: number
+  /** AI requests at the same time, over all agents. */
+  maxModelRequests: number
+  /** Do less while this Mac or the AI provider is overloaded. */
+  adaptive: boolean
   maxTasksPerMission: number
   maxDelegationDepth: number
   maxTemporaryAgents: number
@@ -285,7 +301,9 @@ export interface WorkforceSettings {
 
 export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
   enabled: true,
-  maxConcurrentAgents: 2,
+  maxConcurrentAgents: 5,
+  maxModelRequests: 5,
+  adaptive: true,
   maxTasksPerMission: 10,
   maxDelegationDepth: 2,
   maxTemporaryAgents: 8,
@@ -309,7 +327,9 @@ export function clampSettings(s: WorkforceSettings): WorkforceSettings {
   const model = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null)
   return {
     enabled: s.enabled !== false,
-    maxConcurrentAgents: int(s.maxConcurrentAgents, 1, 4, D.maxConcurrentAgents),
+    maxConcurrentAgents: int(s.maxConcurrentAgents, 1, 10, D.maxConcurrentAgents),
+    maxModelRequests: int(s.maxModelRequests, 1, 10, D.maxModelRequests),
+    adaptive: s.adaptive !== false,
     maxTasksPerMission: int(s.maxTasksPerMission, 2, 20, D.maxTasksPerMission),
     maxDelegationDepth: int(s.maxDelegationDepth, 0, 3, D.maxDelegationDepth),
     maxTemporaryAgents: int(s.maxTemporaryAgents, 0, 20, D.maxTemporaryAgents),
@@ -503,9 +523,9 @@ export function validatePlan(raw: unknown, org: { departments: string[]; agents:
 }
 
 /** Tasks whose dependencies are all complete (and that are waiting to start). Failed dependencies block. */
-export function readyTasks<T extends { key: string; status: TaskStatus; dependsOn: string[] }>(tasks: T[]): T[] {
+export function readyTasks<T extends { key: string; status: TaskStatus; dependsOn: string[]; held?: boolean }>(tasks: T[]): T[] {
   const status = new Map(tasks.map((t) => [t.key, t.status]))
-  return tasks.filter((t) => t.status === 'pending' && t.dependsOn.every((d) => status.get(d) === 'completed' || status.get(d) === 'skipped'))
+  return tasks.filter((t) => t.status === 'pending' && !t.held && t.dependsOn.every((d) => status.get(d) === 'completed' || status.get(d) === 'skipped'))
 }
 
 /** Pending tasks that can never start because something they depend on failed or was cancelled. */

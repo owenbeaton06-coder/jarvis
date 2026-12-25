@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { Agent, AgentState, AgentStats, Department, Mission, WfApproval, WfMemory, WfMessage, WfSchedule, WfTask, WorkforceSettings } from '@shared/workforce'
+import type { RunRow } from '@shared/parallel'
 import { clampSettings, DEFAULT_WORKFORCE_SETTINGS, instructionsFor, JARVIS, SEED_ORG } from '@shared/workforce'
 
 type Row = Record<string, unknown>
@@ -18,15 +19,15 @@ const J = <T>(v: unknown, d: T): T => {
   }
 }
 
-const JSON_FIELDS = new Set(['capabilities', 'tools', 'memory', 'plan', 'verification', 'dependsOn', 'toolCeiling', 'evidence', 'review', 'input'])
-const BOOL_FIELDS = new Set(['builtin', 'isTemplate', 'important', 'verified', 'enabled', 'usdKnown'])
+const JSON_FIELDS = new Set(['capabilities', 'tools', 'memory', 'plan', 'verification', 'dependsOn', 'toolCeiling', 'evidence', 'review', 'input', 'locks', 'tried', 'synthesis'])
+const BOOL_FIELDS = new Set(['builtin', 'isTemplate', 'important', 'verified', 'enabled', 'usdKnown', 'held'])
 
 function fromRow<T>(r: Row | undefined): T | null {
   if (!r) return null
   const o: Row = {}
   for (const [k, v] of Object.entries(r)) {
     const c = camel(k)
-    o[c] = JSON_FIELDS.has(c) ? J(v, c === 'toolCeiling' || c === 'verification' || c === 'review' ? null : c === 'plan' || c === 'memory' ? {} : []) : BOOL_FIELDS.has(c) ? !!v : v
+    o[c] = JSON_FIELDS.has(c) ? J(v, c === 'toolCeiling' || c === 'verification' || c === 'review' || c === 'synthesis' ? null : c === 'plan' || c === 'memory' ? {} : []) : BOOL_FIELDS.has(c) ? !!v : v
   }
   return o as T
 }
@@ -194,10 +195,10 @@ export class WorkforceStore {
   mission(id: string): Mission | null {
     return fromRow<Mission>(this.db.prepare('SELECT * FROM wf_missions WHERE id = ?').get(id) as Row | undefined)
   }
-  insertMission(m: Pick<Mission, 'title' | 'objective' | 'origin' | 'priority' | 'budgetTokens' | 'budgetUsd'> & { deadline?: string | null; scheduleId?: string | null; status?: Mission['status'] }): Mission {
+  insertMission(m: Pick<Mission, 'title' | 'objective' | 'origin' | 'priority' | 'budgetTokens' | 'budgetUsd'> & { deadline?: string | null; scheduleId?: string | null; status?: Mission['status']; shape?: Mission['shape']; maxParallel?: number | null; plan?: Mission['plan'] }): Mission {
     const at = this.now()
     const id = randomUUID()
-    const row = toRow({ id, title: m.title.slice(0, 200), objective: m.objective.slice(0, 6000), status: m.status ?? 'planning', origin: m.origin, scheduleId: m.scheduleId ?? null, priority: m.priority, deadline: m.deadline ?? null, plan: {}, budgetTokens: m.budgetTokens, budgetUsd: m.budgetUsd, usedInput: 0, usedOutput: 0, usedUsd: 0, usdKnown: true, createdAt: at, updatedAt: at })
+    const row = toRow({ id, title: m.title.slice(0, 200), objective: m.objective.slice(0, 6000), status: m.status ?? 'planning', origin: m.origin, scheduleId: m.scheduleId ?? null, priority: m.priority, deadline: m.deadline ?? null, plan: m.plan ?? {}, shape: m.shape ?? 'mission', maxParallel: m.maxParallel ?? null, budgetTokens: m.budgetTokens, budgetUsd: m.budgetUsd, usedInput: 0, usedOutput: 0, usedUsd: 0, usdKnown: true, createdAt: at, updatedAt: at })
     this.db.prepare(`INSERT INTO wf_missions (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map((k) => `@${k}`).join(', ')})`).run(row)
     return this.mission(id)!
   }
@@ -216,10 +217,10 @@ export class WorkforceStore {
   tasksWhere(status: string[], limit = 200): WfTask[] {
     return (this.db.prepare(`SELECT * FROM wf_tasks WHERE status IN (${status.map(() => '?').join(',')}) ORDER BY priority, created_at LIMIT ?`).all(...status, limit) as Row[]).map((r) => fromRow<WfTask>(r)!)
   }
-  insertTask(t: Pick<WfTask, 'missionId' | 'key' | 'title' | 'objective' | 'kind' | 'departmentId' | 'agentId' | 'dependsOn'> & Partial<Pick<WfTask, 'parentId' | 'deliverable' | 'toolCeiling' | 'important' | 'priority' | 'depth' | 'maxAttempts'>>): WfTask {
+  insertTask(t: Pick<WfTask, 'missionId' | 'key' | 'title' | 'objective' | 'kind' | 'departmentId' | 'agentId' | 'dependsOn'> & Partial<Pick<WfTask, 'parentId' | 'deliverable' | 'toolCeiling' | 'important' | 'priority' | 'depth' | 'maxAttempts' | 'deadline' | 'locks'>>): WfTask {
     const at = this.now()
     const id = randomUUID()
-    const row = toRow({ id, missionId: t.missionId, parentId: t.parentId ?? null, key: t.key, title: t.title.slice(0, 200), objective: t.objective.slice(0, 4000), deliverable: (t.deliverable ?? '').slice(0, 400), kind: t.kind, departmentId: t.departmentId, agentId: t.agentId, dependsOn: t.dependsOn, toolCeiling: t.toolCeiling ?? null, important: !!t.important, status: 'pending', priority: t.priority ?? 3, depth: t.depth ?? 0, attempts: 0, maxAttempts: t.maxAttempts ?? 3, revisions: 0, evidence: [], stage: 'Waiting for its turn', createdAt: at, updatedAt: at })
+    const row = toRow({ id, missionId: t.missionId, parentId: t.parentId ?? null, key: t.key, title: t.title.slice(0, 200), objective: t.objective.slice(0, 4000), deliverable: (t.deliverable ?? '').slice(0, 400), kind: t.kind, departmentId: t.departmentId, agentId: t.agentId, dependsOn: t.dependsOn, toolCeiling: t.toolCeiling ?? null, important: !!t.important, status: 'pending', priority: t.priority ?? 3, depth: t.depth ?? 0, attempts: 0, maxAttempts: t.maxAttempts ?? 3, revisions: 0, evidence: [], deadline: t.deadline ?? null, locks: t.locks ?? [], tried: [], stage: 'Waiting for its turn', createdAt: at, updatedAt: at })
     this.db.prepare(`INSERT INTO wf_tasks (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map((k) => `@${k}`).join(', ')})`).run(row)
     return this.task(id)!
   }
@@ -228,6 +229,31 @@ export class WorkforceStore {
     this.db.prepare(`UPDATE wf_tasks SET ${Object.keys(row).map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...row, id })
     return this.task(id)!
   }
+
+  // ---------------------------------------------------------------- executions: one row each time a task runs
+  startRun(r: { taskId: string; missionId: string; agentId: string | null; attempt: number; queuedMs: number }): number {
+    return Number(this.db.prepare('INSERT INTO wf_runs (task_id, mission_id, agent_id, attempt, started_at, queued_ms) VALUES (?, ?, ?, ?, ?, ?)').run(r.taskId, r.missionId, r.agentId, r.attempt, this.now(), Math.round(r.queuedMs)).lastInsertRowid)
+  }
+  endRun(id: number, outcome: string, m: { calls: number; ms: number; heldBack: number }, note = ''): void {
+    this.db.prepare("UPDATE wf_runs SET ended_at = ?, outcome = ?, model_calls = ?, model_ms = ?, held_back_ms = ?, note = ? WHERE id = ? AND outcome = 'running'").run(this.now(), outcome, m.calls, Math.round(m.ms), Math.round(m.heldBack), note.slice(0, 400), id)
+  }
+  /** Runs a previous JARVIS process left open: they ended when it did, which is not known exactly, so they get their last sign of life. */
+  closeRuns(): number {
+    return this.db.prepare("UPDATE wf_runs SET outcome = 'interrupted', ended_at = max(started_at, coalesce((SELECT max(u.at) FROM wf_usage u WHERE u.task_id = wf_runs.task_id AND u.at >= wf_runs.started_at), started_at)) WHERE outcome = 'running'").run().changes
+  }
+  runs(o: { taskId?: string; missionId?: string; since?: string; limit?: number } = {}): RunRow[] {
+    const w: string[] = [], a: unknown[] = []
+    if (o.taskId) { w.push('task_id = ?'); a.push(o.taskId) }
+    if (o.missionId) { w.push('mission_id = ?'); a.push(o.missionId) }
+    if (o.since) { w.push('(started_at >= ? OR ended_at IS NULL)'); a.push(o.since) }
+    return (this.db.prepare(`SELECT * FROM wf_runs ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`).all(...a, o.limit ?? 200) as Row[]).map((r) => fromRow<RunRow>(r)!)
+  }
+  /** The AI requests of one task, newest first. */
+  calls(taskId: string): { at: string; model: string; purpose: string; input: number; output: number; ms: number; ok: boolean; error: string | null }[] {
+    return (this.db.prepare('SELECT at, model, purpose, input_tokens, output_tokens, ms, ok, error FROM wf_usage WHERE task_id = ? ORDER BY id DESC LIMIT 60').all(taskId) as Row[]).map((r) => ({ at: r.at as string, model: r.model as string, purpose: r.purpose as string, input: r.input_tokens as number, output: r.output_tokens as number, ms: r.ms as number, ok: !!r.ok, error: (r.error as string | null) ?? null }))
+  }
+  attach(taskId: string, a: { name: string; text: string }): void { this.db.prepare('INSERT OR REPLACE INTO wf_attachments (task_id, name, text) VALUES (?, ?, ?)').run(taskId, a.name.slice(0, 160), a.text) }
+  attachment(taskId: string): { name: string; text: string } | null { return (this.db.prepare('SELECT name, text FROM wf_attachments WHERE task_id = ?').get(taskId) as { name: string; text: string } | undefined) ?? null }
 
   // ---------------------------------------------------------------- communication
   addMessage(m: Omit<WfMessage, 'id' | 'createdAt'>): WfMessage {

@@ -129,7 +129,7 @@ const READABLE: Record<string, string> = {
   devusage: 'data',
   comms: 'status calls voices conversations messages sent',
   sonic: 'overview projects project asset composition compositions revisions compare jobs job models find theory',
-  wf: 'overview department agents agent missions mission missionControl approvals collaboration performance schedules memory history tools events models',
+  wf: 'overview department agents agent missions mission parallel taskLog approvals collaboration performance schedules memory history tools events models',
   hd: 'profile domains skills exercises goals plans insights reviews',
   video: 'list detail downloader',
   visual: 'session lessons history',

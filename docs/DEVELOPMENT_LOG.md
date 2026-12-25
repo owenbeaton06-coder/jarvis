@@ -2,6 +2,13 @@
 
 What was built, what was checked and what is left. Newest first. Update it with every version.
 
+## 0.16.0: Parallel execution
+
+- **Audit first.** Missions with dependencies, a durable job engine, approvals, messages between agents and restart recovery existed. The engine ran one or two agents at a time, a waiting task held a place, and nothing recorded when a task really ran. Extended, no second orchestrator.
+- **Checked:** in progress, see the final commit of this version.
+- **Found and fixed while testing:** sentences that differed only in a figure were treated as repeats, which hid contradictions; agents were not told they can wait for an answer; table and file work was required to cite web pages; a mission paused during planning could start anyway; “Look only” devices could control missions.
+- **Not checked:** long groups with a real AI provider. A small provider allowance will set the pace there.
+
 ## 0.15.0: Intelligence Centre
 
 - **Audit first.** Agents, missions, goals, research, reports, approvals and JARVIS Evolution existed. They were extended and connected, not rebuilt. Missing: one place for them, five core agents, planning and pace of objectives, scored decisions, a research pipeline, operations reports and fixed rules for what systems send each other.

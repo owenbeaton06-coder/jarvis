@@ -94,7 +94,7 @@ export class Centre {
     this.bus.handle('memory.suggest', async (m) => (await d.ops().suggestMemory(m.body || m.subject)).note)
     this.bus.handle('mission.request', (m) => {
       const ms = /^milestone:(\d+)$/.exec(m.ref)
-      const x = ms ? this.objectives.start(Number(ms[1]), 'jarvis') : (() => { const c = d.wf().createMission({ objective: m.body, title: m.subject, origin: 'jarvis' }); return { missionId: c.id, waits: c.status === 'awaiting_approval' } })()
+      const x = ms ? this.objectives.start(Number(ms[1]), 'jarvis') : (() => { const c = d.wf().startWork({ objective: m.body, title: m.subject, origin: 'jarvis' }); return { missionId: c.id, waits: c.status === 'awaiting_approval' } })()
       return x.waits ? 'A mission is ready and waits for your approval.' : 'The mission started.'
     })
   }
@@ -123,6 +123,12 @@ export class Centre {
 
   /** Why JARVIS leaves this Mac alone right now, or null. Measured at most every 20 seconds, and only when asked. */
   async rest(): Promise<string | null> { return (await this.load()).resting }
+  /** For the resource governor: the same measurement, not older than five seconds. */
+  async pressure(): Promise<{ cpu: number; memory: number; resting: string | null }> {
+    if (this.seen && Date.now() - this.seen.at > 5000) this.seen = null
+    const l = await this.load()
+    return { cpu: l.cpu, memory: l.mem, resting: l.resting }
+  }
   private async load(): Promise<{ cpu: number; mem: number; resting: string | null }> {
     if (this.d.paused()) return { cpu: this.seen?.cpu ?? 0, mem: this.seen?.mem ?? 0, resting: 'Background work is paused' }
     if (this.seen && Date.now() - this.seen.at < 20_000) return this.seen

@@ -37,6 +37,21 @@ export const workforceTools: Tool[] = [
     }
   }),
   defineTool({
+    name: 'parallel_tasks',
+    description: 'Run several separate objectives at the same time with different agents, then one combined report. Use when the user gives two or more tasks in one request ("do these", "at the same time", a list). Each objective: text, and optionally agent (id), priority (1 urgent … 5 low), deadline (ISO), after (numbers, from 1, of objectives that must finish first), separate (a label: objectives with the same label never run together). breakdown: true lets JARVIS split each objective into smaller tasks first. For one single large objective use workforce_start_mission.',
+    schema: z.object({ objectives: z.array(z.object({ text: z.string().min(5).max(2000), agent: z.string().max(120).optional(), priority: z.number().int().min(1).max(5).optional(), deadline: z.string().max(40).optional(), after: z.array(z.number().int().min(1).max(20)).max(19).optional(), separate: z.string().max(40).optional() })).min(1).max(20), title: z.string().max(120).optional(), breakdown: z.boolean().optional() }),
+    risk: 'confirm',
+    defaultMode: 'auto',
+    category: 'workforce',
+    describe: (i) => ({ title: `Start ${i.objectives.length} task${i.objectives.length === 1 ? '' : 's'}`, detail: i.objectives.map((x, n) => `${n + 1}. ${x.text}`).join('\n').slice(0, 600) }),
+    run: async (i, ctx) => {
+      const w = svc(ctx)
+      const m = w.createGroup({ title: i.title, breakdown: i.breakdown, origin: 'user', items: i.objectives.map((x) => ({ text: x.text, agentId: x.agent && w.store.agent(x.agent) ? x.agent : null, priority: x.priority ?? null, deadline: x.deadline && Number.isFinite(Date.parse(x.deadline)) ? new Date(x.deadline).toISOString() : null, after: x.after?.map((n) => n - 1), lock: x.separate ?? null })) })
+      ctx.emit({ type: 'navigate', target: 'view:centre', tab: 'tasks' })
+      return `Started “${m.title}” (id ${m.id.slice(0, 8)}) with ${i.objectives.length} objectives. What does not wait for something else runs at the same time, at most ${w.settings().maxConcurrentAgents} at once. The combined report comes when they are done; progress is in the Intelligence Centre under Tasks.`
+    }
+  }),
+  defineTool({
     name: 'workforce_status',
     description: 'Status of the Agent Workforce, or of one mission (by title or id): progress, current stage, which agents are doing what, blocked tasks, approvals waiting, verification and the final deliverable when done.',
     schema: z.object({ mission: z.string().max(200).optional() }),
@@ -68,15 +83,21 @@ export const workforceTools: Tool[] = [
   }),
   defineTool({
     name: 'workforce_control',
-    description: 'Pause, resume, cancel or retry a workforce mission (by title or id). Cancelling stops every agent on it.',
-    schema: z.object({ mission: z.string().max(200), action: z.enum(['pause', 'resume', 'cancel', 'retry']) }),
+    description: 'Pause, resume, cancel or retry a workforce mission or task group (by title or id), or with task (its title) only that one task. Cancelling stops the agents on it.',
+    schema: z.object({ mission: z.string().max(200), task: z.string().max(200).optional(), action: z.enum(['pause', 'resume', 'cancel', 'retry']) }),
     risk: 'confirm',
     category: 'workforce',
-    describe: (i) => ({ title: `${i.action[0].toUpperCase()}${i.action.slice(1)} mission`, detail: i.mission }),
+    describe: (i) => ({ title: `${i.action[0].toUpperCase()}${i.action.slice(1)} ${i.task ? 'task' : 'mission'}`, detail: i.task ? `${i.task} (${i.mission})` : i.mission }),
     run: async (i, ctx) => {
       const m = findMission(ctx, i.mission)
       if (!m) return `No mission matches “${i.mission}”.`
       const w = svc(ctx)
+      if (i.task) {
+        const q = i.task.toLowerCase(), all = w.store.tasks(m.id), t = all.find((x) => x.title.toLowerCase() === q) ?? all.find((x) => x.title.toLowerCase().includes(q))
+        if (!t) return `“${m.title}” has no task “${i.task}”. Its tasks: ${all.map((x) => x.title).join('; ')}.`
+        const x = w.updateTask(t.id, { action: i.action })
+        return `“${x.title}”: ${x.held ? 'paused' : x.status}.`
+      }
       const r = i.action === 'pause' ? w.pause(m.id) : i.action === 'resume' ? w.resume(m.id) : i.action === 'cancel' ? w.cancel(m.id) : w.retry(m.id)
       return `Mission “${r.title}” is now ${r.status}.`
     }

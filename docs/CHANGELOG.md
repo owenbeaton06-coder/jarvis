@@ -1,5 +1,19 @@
 # JARVIS release notes
 
+## 0.16.0 — Parallel execution
+
+- **Several tasks in one request.** Write them as a list in Intelligence Centre → Tasks, or ask in chat. Choose the agent, priority, deadline, what waits for what and what must not run together, or leave it to JARVIS.
+- **Up to five agents at the same time** (1 to 10 in the settings). Before, it was one or two.
+- **A live dashboard:** tasks by state, the graph with the chain that decides the end, a timeline of when each task really ran, resources and a full log per task.
+- **Controls that work on running tasks:** pause, continue, cancel, try again, priority, deadline and another agent.
+- **JARVIS follows the load.** Fewer agents on a busy Mac, fewer AI requests when your provider asks to slow down.
+- **Agents help each other while they work:** they share findings, ask each other and pass on what they cannot do.
+- **One report,** with contradictions shown, repeated text removed, figures checked and a link to every original result.
+- **After a restart** unfinished tasks continue, and nothing finished is done again.
+- **Exact table work.** Add a table to a task; the figures are computed, not guessed.
+- **Security fix:** a “Look only” device could pause, cancel or start a waiting mission. It can only watch now.
+- Details: docs/PARALLEL_EXECUTION.md.
+
 ## 0.15.0 — Intelligence Centre
 
 - **Intelligence Centre.** One screen with nine sections: overview, agents, tasks, objectives, strategy, improvement, research, history and diagnostics.

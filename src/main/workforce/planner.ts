@@ -73,6 +73,11 @@ export function rulePlan(objective: string, departments: Department[]): Plan {
 
 export const SYNTHESIS_KEY = 'synthesis'
 
+/** The report on several separate objectives. */
+export function groupReportObjective(texts: string[]): string {
+  return `Write one report on these objectives, from the task results only:\n${texts.map((t, i) => `${i + 1}. ${t}`).join('\n').slice(0, 2500)}\n\nOne section per objective, then what they mean together. Say each thing once. Where results disagree, say which one you accept and why, or that it stays open. Name what was not finished and what is not verified. Use only figures that are in the results.`
+}
+
 /** JARVIS's final task: combine the results, resolve conflicts, state what is verified. */
 export function synthesisObjective(objective: string): string {
   return `Combine the results of every task into the final deliverable for the mission objective:\n${objective}\n\nResolve conflicting findings explicitly (say which you accept and why). State what was verified and what was not. Do not add claims the task results do not support. End with any actions that still need the user's approval.`

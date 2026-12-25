@@ -52,6 +52,12 @@ export interface EngineDeps {
   outcome?: (job: Job, what: 'completed' | 'failed' | 'awaiting_approval') => void
   /** The user is in a conversation right now: AI jobs wait so they don't compete for the provider. */
   foregroundBusy?: () => boolean
+  /** Agent work has its own lane. How many of its jobs may be open at once (default: the work lane's limit). */
+  agentLane?: () => number
+  /** Asked before an agent job is claimed. A reason = not now; the job stays in the queue and takes no slot. */
+  admit?: (job: Job) => string | null
+  /** The order in which due agent jobs are tried (default: priority, then time). */
+  order?: (jobs: Job[]) => Job[]
   now?: () => Date
 }
 
@@ -65,7 +71,7 @@ const BREAKER = { failures: 3, openMs: 30 * 60_000 }
  * long work (engineering tasks, video generation): each lane has its own limit. The user's
  * `autonomy.concurrency` setting governs the work lane.
  */
-const LANE: Record<JobKind, 'instant' | 'maintenance' | 'work'> = { reminder: 'instant', briefing: 'instant', system: 'maintenance', agent: 'work', studio: 'work', engineering: 'work', discovery: 'work', workflow: 'work', improvement: 'work', knowledge: 'maintenance', mission: 'work', trading: 'work', hockey: 'maintenance' }
+const LANE: Record<JobKind, 'instant' | 'maintenance' | 'work' | 'agents'> = { reminder: 'instant', briefing: 'instant', system: 'maintenance', agent: 'work', studio: 'work', engineering: 'work', discovery: 'work', workflow: 'work', improvement: 'work', knowledge: 'maintenance', mission: 'agents', trading: 'work', hockey: 'maintenance' }
 const LANE_LIMIT = { instant: 4, maintenance: 1 } as const
 /** A running job's lease: renewed by a heartbeat while its runner is alive in this process. */
 const LEASE_MS = 3 * 60_000
@@ -117,7 +123,7 @@ export class JobEngine {
     for (const id of this.running.keys()) this.d.repos.jobs.renew(id, this.d.owner, new Date(now.getTime() + LEASE_MS).toISOString(), now.toISOString())
   }
 
-  private laneCount(lane: 'instant' | 'maintenance' | 'work'): number {
+  private laneCount(lane: 'instant' | 'maintenance' | 'work' | 'agents'): number {
     let n = 0
     for (const k of this.runningKind.values()) if (LANE[k] === lane) n++
     return n
@@ -125,7 +131,7 @@ export class JobEngine {
 
   private laneFull(kind: JobKind, a: AutonomySettings): boolean {
     const lane = LANE[kind]
-    return this.laneCount(lane) >= (lane === 'work' ? a.concurrency : LANE_LIMIT[lane])
+    return this.laneCount(lane) >= (lane === 'work' ? a.concurrency : lane === 'agents' ? (this.d.agentLane?.() ?? a.concurrency) : LANE_LIMIT[lane])
   }
 
   private event(job: Job | string, status: JobStatus | 'note', message: string): void {
@@ -260,7 +266,10 @@ export class JobEngine {
       const a = this.d.autonomy()
       if (a.paused) return
       const now = this.now()
-      for (const j of this.d.repos.jobs.due(now.toISOString(), 50)) {
+      const due = this.d.repos.jobs.due(now.toISOString(), 300)
+      // Agent jobs are put in the order the workforce wants; everything else keeps its place in front of them.
+      const agents = due.filter((j) => LANE[j.kind] === 'agents')
+      for (const j of [...due.filter((j) => LANE[j.kind] !== 'agents'), ...(this.d.order && agents.length > 1 ? this.d.order(agents) : agents)]) {
         if (this.running.has(j.id) || this.overrunning.has(j.id)) continue
         if (this.laneFull(j.kind, a)) continue
         // Too late to be useful: skip this occurrence (a recurring job moves to its next one).
@@ -279,6 +288,7 @@ export class JobEngine {
           continue
         }
         if (why) continue
+        if (LANE[j.kind] === 'agents' && this.d.admit?.(j)) continue
         if (!this.d.repos.jobs.claim(j.id, this.d.owner, new Date(now.getTime() + LEASE_MS).toISOString(), now.toISOString())) continue
         void this.execute(this.d.repos.jobs.get(j.id)!)
       }

@@ -96,23 +96,24 @@ function fakeTools(log: { name: string; input: unknown }[]): WorkforceTools {
   }
 }
 
-function setup(script: Script, o: { rest?: () => Promise<string | null>; central?: (n: string) => string | null; settings?: Record<string, unknown>; db?: ReturnType<typeof createRepos> } = {}) {
+function setup(script: Script, o: { load?: () => Promise<{ cpu: number; memory: number; resting: string | null }>; backoff?: number[]; central?: (n: string) => string | null; settings?: Record<string, unknown>; db?: ReturnType<typeof createRepos> } = {}) {
   const repos = o.db ?? createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-wf-')), 'db.sqlite'))
   const executed: { name: string; input: unknown }[] = []
   const { provider, stats } = scripted(script)
   const remembered: string[] = []
   const proposals: string[] = []
   let wf!: WorkforceService
-  const engine = new JobEngine({ repos, owner: 'test', runsTargets: ['any', 'mac'], runners: { mission: (job, ctx) => wf.runJob(job, ctx.signal) }, autonomy: () => ({ level: 3, paused: false, dailyAgentRuns: 99, concurrency: 2 }), log: () => undefined, changed: () => undefined })
+  const engine: JobEngine = new JobEngine({ repos, agentLane: () => wf.settings().maxConcurrentAgents + 2, admit: (j) => wf.admit(j), order: (j) => wf.order(j), owner: 'test', runsTargets: ['any', 'mac'], runners: { mission: (job, ctx) => wf.runJob(job, ctx.signal) }, autonomy: () => ({ level: 3, paused: false, dailyAgentRuns: 99, concurrency: 2 }), log: () => undefined, changed: () => undefined })
   wf = new WorkforceService({
     db: repos.db.$raw,
-    jobs: { create: (n) => engine.create(n), cancel: (id, r) => engine.cancel(id, r), ensure: (k, n, e) => engine.ensure(k, n, e), status: (id) => repos.jobs.get(id)?.status ?? null, paused: () => false },
+    jobs: { create: (n) => engine.create(n), cancel: (id, r) => engine.cancel(id, r), ensure: (k, n, e) => engine.ensure(k, n, e), status: (id) => repos.jobs.get(id)?.status ?? null, paused: () => false, tick: () => void engine.tick() },
     tools: fakeTools(executed),
     central: o.central ?? (() => null),
     providerFor: provider,
     providerModels: () => ({ provider: 'groq', main: 'big-model', utility: 'small-model' }),
     aiReady: () => ({ ok: true }),
-    rest: o.rest,
+    load: o.load,
+    backoff: o.backoff,
     remember: async (t) => (remembered.push(t), 1),
     propose: (p) => (proposals.push(p.title), 'p1'),
     emit: () => undefined,
@@ -423,6 +424,7 @@ describe('workforce — missions end to end (real job engine, scripted model)', 
     // "Crash": a task was running when JARVIS quit, and its job is gone.
     a.wf.store.updateTask(queued[0].id, { status: 'running' })
     a.repos.db.$raw.prepare('DELETE FROM jobs WHERE id = ?').run(queued[0].jobId)
+    a.engine.tick = async () => undefined // the old process is gone
     const b = setup({ plan: PLAN }, { db: a.repos })
     const r = b.wf.reconcile()
     expect(r.requeued).toBe(1)
@@ -451,23 +453,21 @@ describe('workforce — missions end to end (real job engine, scripted model)', 
     expect(wf.missionView(m.id).mission.status).toBe('cancelled')
   })
 
-  it('agents rest while the Mac is busy, urgent work does not, and a cancel during the check is respected', async () => {
-    const { wf, engine } = setup({ plan: PLAN }, { rest: async () => 'This Mac is busy' })
+  it('agents rest while the Mac is busy; urgent work does not; waiting uses no place', async () => {
+    const { wf, engine, repos } = setup({ plan: PLAN }, { load: async () => ({ cpu: 20, memory: 50, resting: 'The battery is at 9%' }) })
+    await wf.governor.refresh()
     const m = wf.createMission({ objective: 'Research A and B and compare them', origin: 'user' })
     await wf.plan(m.id)
-    const t = wf.store.tasks(m.id).find((x) => x.status === 'queued')!
-    const signal = new AbortController().signal
-    expect(await wf.runTask(t.id, t.jobId!, signal)).toMatchObject({ status: 'waiting_external', result: expect.stringContaining('busy') })
-    expect(wf.store.task(t.id)!.status).toBe('queued')
-    const p = wf.runTask(t.id, t.jobId!, signal)
+    await engine.tick()
+    const t = wf.store.tasks(m.id).filter((x) => x.status === 'queued')
+    expect(t).toHaveLength(2)
+    expect(wf.waitReason(t[0].id)).toMatch(/Resting: The battery/)
+    expect(repos.jobs.get(t[0].jobId!)!.attempts).toBe(0)
+    wf.updateTask(t[0].id, { priority: 1 })
+    await engine.tick()
+    expect(wf.store.task(t[0].id)!.status).toBe('running')
+    expect(wf.store.task(t[1].id)!.status).toBe('queued')
     wf.cancel(m.id)
-    expect((await p).result).toMatch(/Not run/)
-    expect(wf.store.task(t.id)!.status).toBe('cancelled')
-    const u = wf.createMission({ objective: 'Something urgent to compare now', priority: 1, origin: 'user' })
-    await wf.plan(u.id)
-    const x = wf.store.tasks(u.id).find((y) => y.status === 'queued')!
-    expect((await wf.runTask(x.id, x.jobId!, signal)).status).not.toBe('waiting_external')
-    void engine
   })
 
   it('JARVIS-initiated missions wait for your approval; background schedules start missions', async () => {

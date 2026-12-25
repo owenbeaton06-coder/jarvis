@@ -13,6 +13,13 @@ import type { AppModule } from '../modules/types'
 import type { Repos } from '../db'
 import { toSpec, type ToolRegistry } from '../tools/registry'
 import { WorkforceService } from './service'
+import type { Worker } from 'node:worker_threads'
+import type { ParallelView } from '@shared/parallel'
+import { MAX_ATTACHMENT, MAX_ITEMS } from '@shared/parallel'
+import { crunch } from './crunch'
+import { CrunchPool } from './crunchPool'
+import type { Load } from './governor'
+import { parallelView, taskLog } from './parallel'
 
 export interface WorkforceHost {
   db: Database.Database
@@ -27,7 +34,11 @@ export interface WorkforceHost {
   remember?: (text: string) => Promise<number | null>
   propose?: (p: { title: string; description: string; kind: 'investigate' | 'config' | 'research'; level: 0 | 1 | 2 | 3 }) => string | null
   notify?: (title: string, body: string, level: 'info' | 'warn') => void
-  rest?: () => Promise<string | null>
+  /** How busy this Mac is right now. */
+  load?: () => Promise<Load>
+  /** Makes a worker thread for table arithmetic. Without it the arithmetic runs in this thread. */
+  crunchWorker?: () => Worker
+  processes?: () => Promise<ParallelView['processes']>
   emit: (e: MainEvent) => void
   log: (m: string, e?: unknown) => void
 }
@@ -46,6 +57,7 @@ export function createWorkforceModule(h: WorkforceHost) {
     h.db.prepare("INSERT INTO wf_kv (key, value) VALUES ('conversationId', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(c))
     return c
   }
+  const pool = h.crunchWorker ? new CrunchPool(h.crunchWorker) : null
   const wf = new WorkforceService({
     db: h.db,
     jobs: {
@@ -53,7 +65,8 @@ export function createWorkforceModule(h: WorkforceHost) {
       cancel: (jid, reason) => h.jobs.cancel(jid, reason),
       ensure: (key, n, enabled) => h.jobs.ensure(key, n, enabled),
       status: (jid) => h.repos.jobs.get(jid)?.status ?? null,
-      paused: () => h.jobs.status().paused
+      paused: () => h.jobs.status().paused,
+      tick: () => void h.jobs.tick()
     },
     tools: {
       facts: (name) => {
@@ -81,7 +94,8 @@ export function createWorkforceModule(h: WorkforceHost) {
     aiReady: h.aiReady,
     knowledge: h.knowledge,
     remember: h.remember,
-    rest: h.rest,
+    load: h.load,
+    crunch: (job) => (pool ? pool.run(job) : Promise.resolve().then(() => crunch(job))),
     propose: h.propose,
     notify: h.notify,
     emit: h.emit,
@@ -111,13 +125,22 @@ export function createWorkforceModule(h: WorkforceHost) {
       const p = z.object({ objective: z.string().min(8).max(6000), title: z.string().max(120).optional(), priority: z.number().int().min(1).max(5).optional(), budgetTokens: z.number().int().min(10_000).max(5_000_000).optional(), budgetUsd: z.number().positive().max(1000).nullable().optional(), deadline: z.string().max(40).nullable().optional() }).parse(o)
       return wf.createMission({ ...p, origin: 'user' })
     },
+    'wf.createGroup': (o: unknown) => {
+      const p = z.object({
+        items: z.array(z.object({ text: z.string().trim().min(5).max(4000), agentId: z.string().max(120).nullish(), priority: z.number().int().min(1).max(5).nullish(), deadline: z.string().max(40).refine((x) => Number.isFinite(Date.parse(x))).nullish(), after: z.array(z.number().int().min(0).max(MAX_ITEMS)).max(MAX_ITEMS).optional(), lock: z.string().trim().max(40).nullish(), attachment: z.object({ name: z.string().max(160), text: z.string().min(1).max(MAX_ATTACHMENT) }).nullish() })).min(1).max(MAX_ITEMS),
+        title: z.string().max(120).optional(), breakdown: z.boolean().optional(), priority: z.number().int().min(1).max(5).optional(), deadline: z.string().max(40).refine((x) => Number.isFinite(Date.parse(x))).nullish(), maxParallel: z.number().int().min(1).max(10).nullish()
+      }).parse(o)
+      return wf.createGroup({ ...p, origin: 'user' })
+    },
+    'wf.parallel': () => parallelView(wf, h.processes),
+    'wf.taskLog': (t: string) => taskLog(wf, id.parse(t), (j) => h.repos.jobs.events(j).slice(-60).map((e) => ({ at: e.at, message: e.message }))),
     'wf.missionControl': (m: string, action: string) => {
       const a = z.enum(['pause', 'resume', 'cancel', 'retry', 'approve']).parse(action)
       const mid = id.parse(m)
       return a === 'pause' ? wf.pause(mid) : a === 'resume' ? wf.resume(mid) : a === 'cancel' ? wf.cancel(mid) : a === 'retry' ? wf.retry(mid) : wf.approveMission(mid)
     },
     'wf.updateMission': (m: string, patch: unknown) => wf.updateMission(id.parse(m), z.object({ priority: z.number().int().min(1).max(5), budgetTokens: z.number().int().min(10_000).max(5_000_000), budgetUsd: z.number().positive().max(1000).nullable(), deadline: z.string().max(40).nullable(), title: z.string().min(2).max(120) }).partial().parse(patch)),
-    'wf.updateTask': (t: string, patch: unknown) => wf.updateTask(id.parse(t), z.object({ agentId: z.string().max(120), priority: z.number().int().min(1).max(5), objective: z.string().min(5).max(4000), title: z.string().min(2).max(200), action: z.enum(['retry', 'skip']) }).partial().parse(patch)),
+    'wf.updateTask': (t: string, patch: unknown) => wf.updateTask(id.parse(t), z.object({ agentId: z.string().max(120), priority: z.number().int().min(1).max(5), objective: z.string().min(5).max(4000), title: z.string().min(2).max(200), deadline: z.string().max(40).refine((x) => Number.isFinite(Date.parse(x))).nullable(), action: z.enum(['pause', 'resume', 'cancel', 'retry', 'skip']) }).partial().parse(patch)),
     'wf.addTask': (m: string, o: unknown) => wf.addTask(id.parse(m), z.object({ title: z.string().min(3).max(200), objective: z.string().min(10).max(4000), agentId: z.string().max(120), dependsOn: z.array(z.string().max(40)).max(20).optional() }).parse(o)),
     'wf.approvals': (o?: { status?: string[] }) => wf.store.approvals({ status: o?.status ?? ['pending'], limit: 200 }).map((a) => ({ ...a, agentName: wf.store.nameOf(a.agentId), missionTitle: a.missionId ? (wf.store.mission(a.missionId)?.title ?? '') : '', toolDescription: h.registry.get(a.tool)?.description.split('.')[0] ?? '' })),
     'wf.decide': (a: string, approve: boolean) => wf.decide(id.parse(a), z.boolean().parse(approve)),
@@ -128,7 +151,7 @@ export function createWorkforceModule(h: WorkforceHost) {
     'wf.settings': () => wf.settings(),
     'wf.updateSettings': (patch: unknown) => {
       const p = z
-        .object({ enabled: z.boolean(), maxConcurrentAgents: z.number(), maxTasksPerMission: z.number(), maxDelegationDepth: z.number(), maxTemporaryAgents: z.number(), maxStepsPerTask: z.number(), maxRequestTokens: z.number(), defaultMissionTokens: z.number(), dailyTokens: z.number(), prices: z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })), missionUsd: z.number().nullable(), models: z.object({ light: z.string().nullable(), standard: z.string().nullable(), deep: z.string().nullable() }).partial(), peerReview: z.enum(['important', 'always', 'off']), approveJarvisMissions: z.boolean(), autoOptimize: z.boolean() })
+        .object({ enabled: z.boolean(), maxConcurrentAgents: z.number(), maxModelRequests: z.number(), adaptive: z.boolean(), maxTasksPerMission: z.number(), maxDelegationDepth: z.number(), maxTemporaryAgents: z.number(), maxStepsPerTask: z.number(), maxRequestTokens: z.number(), defaultMissionTokens: z.number(), dailyTokens: z.number(), prices: z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })), missionUsd: z.number().nullable(), models: z.object({ light: z.string().nullable(), standard: z.string().nullable(), deep: z.string().nullable() }).partial(), peerReview: z.enum(['important', 'always', 'off']), approveJarvisMissions: z.boolean(), autoOptimize: z.boolean() })
         .partial()
         .parse(patch)
       const out = wf.store.setSettings(p as never, 'user')

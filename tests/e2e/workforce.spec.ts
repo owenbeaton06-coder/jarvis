@@ -92,6 +92,9 @@ test.beforeAll(async () => {
   await page.waitForSelector('text=J.A.R.V.I.S.')
   if (await page.getByText('System config').isVisible()) await page.keyboard.press('Escape')
   await call('settings.update', { provider: 'custom', customBaseUrl: `http://127.0.0.1:${port}/v1`, customModel: 'mock-large' })
+  // Agents rest on a low battery or a busy Mac; this test must not depend on either.
+  await call('ic.saveSettings', { restWhenBusy: false })
+  await call('wf.updateSettings', { adaptive: false })
   taskId = ((await call('tasks.add', { title: 'Planning' })) as { id: number }).id
 })
 test.afterAll(async () => {

@@ -1,6 +1,6 @@
 // Parallel execution on the real job engine and a real (temporary) database. The AI is scripted and slow on purpose, so
 // overlap can be measured from the recorded start and end times.
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -291,7 +291,7 @@ describe('parallel execution — the real engine', () => {
     const before = a.wf.store.tasks(m.id).filter((t) => t.status === 'completed').map((t) => t.id)
     // A crash: the database is copied in the middle of the work; the old process never gets to clean up.
     const file = join(mkdtempSync(join(tmpdir(), 'jarvis-par-')), 'copy.sqlite')
-    await a.repos.db.$raw.backup(file)
+    writeFileSync(file, a.repos.db.$raw.serialize()) // in one moment: no task can finish during the copy
     const b = setup({ ms: 20, repos: createRepos(file) })
     expect(b.wf.store.runs({ missionId: m.id }).filter((r) => r.outcome === 'running')).toHaveLength(2)
     b.wf.store.updateTask(b.wf.store.tasks(m.id).find((t) => t.status === 'running')!.id, { status: 'review' })

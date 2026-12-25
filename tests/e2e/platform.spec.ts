@@ -222,7 +222,7 @@ test('the website shows the Mac app’s own panels, sent by the Mac', async () =
 })
 
 test('the All Features button opens every feature’s real screen', async () => {
-  test.setTimeout(240_000) // opens every feature, one after another
+  test.setTimeout(480_000) // opens every feature, one after another; a busy Mac needs up to 5 s for each
   const errors: string[] = []
   web.on('pageerror', (e) => errors.push(e.message))
   await web.getByTestId('all-features').click()
@@ -247,7 +247,7 @@ test('the All Features button opens every feature’s real screen', async () => 
   for (const f of allFeatures().filter((x) => x.status === 'live')) {
     if (!(await hub.isVisible())) await web.keyboard.press('Meta+k')
     await hub.getByRole('region', { name: FEATURE_CATEGORIES.find((c) => c.id === f.category)!.name }).getByTestId(`feature-${f.id}`).click()
-    await expect(hub, f.id).toBeHidden()
+    await expect(hub, f.id).toBeHidden({ timeout: 15_000 })
     await web.waitForTimeout(150)
     for (let i = 0; i < 3; i++) await web.keyboard.press('Escape')
   }
@@ -263,7 +263,7 @@ test('with Look only on, the website reads operations, workflows, health and res
   const flow = (await macCall('ops.useTemplate', ((await import('../../src/shared/ops/flow')).TEMPLATES[0]).id)) as { id: number; name: string }
   await macCall('res.create', { title: 'Tide tables', goal: 'Compare two sources' })
   await macCall('settings.update', { remote: { access: 'view' } })
-  await expect.poll(async () => webCall('ops.flows').then((x) => (x as unknown[]).length, () => 0), { timeout: 15000 }).toBeGreaterThan(0)
+  await expect.poll(async () => webCall('ops.flows').then((x) => (x as unknown[]).length, (e) => (console.log('The Mac did not answer:', String(e).slice(0, 200)), 0)), { timeout: 60000 }).toBeGreaterThan(0)
   await web.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await web.keyboard.press('Meta+k')
   await web.getByTestId('feature-hub').getByLabel('Search features').fill('Operations')

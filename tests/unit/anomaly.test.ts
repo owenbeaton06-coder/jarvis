@@ -151,6 +151,7 @@ describe('the engine', () => {
   })
   it('an unfamiliar program talking to a listed address becomes one investigation with evidence', async () => {
     quietHost()
+    e.setSettings({ daily: false, weekly: false }) // the evening summary is a notification too
     await pass()
     procs = [...procs, proc({ pid: 900, name: 'updater', path: '/private/tmp/.x/updater', cpu: 10 })]
     conns = [{ pid: 900, proc: 'updater', proto: 'TCP', local: 'x', remote: evil, remotePort: 443, state: 'ESTABLISHED' }]

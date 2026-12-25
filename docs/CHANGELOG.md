@@ -1,5 +1,11 @@
 # JARVIS release notes
 
+## 0.14.1
+
+- **Clearer message when macOS locks the saved keys.** After an update macOS can block JARVIS from its secure storage. JARVIS used to say “paste the key again”; it now says the key is still there and how to unlock it. Signing in says the same.
+- **Tidier start-up.** What each service is given at start-up moved out of the main file into `src/main/wiring/`. The main file is now about 2,190 lines, half of what it was in 0.13.0. Nothing changes in how JARVIS works.
+- **Measured:** the status of all systems takes about a third of the time it took in 0.13.0 (about 45 ms instead of 140 ms on a copy of real data).
+
 ## 0.14.0 — Tightened and tidied
 
 - **Security fix: “Look only” now really is look only.** Your other devices can read an exact list of screens from your Mac. Before, JARVIS blocked words such as “delete”, and some requests that change or decide something got through, such as answering an approval. It needed your account and the setting turned on; it is off unless you turn it on.

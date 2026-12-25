@@ -49,7 +49,7 @@ What was built, what was checked and what is left. Newest first. Update it with 
 
 - The website shows Operations, Workflows, Timeline, App Health and Research look only (0.14.0). Commands and changes need the Mac app.
 - Package checks read the folder you choose, not the folders inside it.
-- Research and workflows are stored on this Mac and are not synced through the account.
-- `src/main/app.ts` still builds every service in one long constructor (about 1,200 lines). Its handlers and self-tests moved to `src/main/handlers/` in 0.14.0.
+- `src/main/app.ts` still decides the start-up order. Handlers are in `src/main/handlers/`, what each service is given is in `src/main/wiring/`.
+- Research and workflows are not synced through the account. The live server refuses a whole batch that contains a kind it does not know, so the server has to be updated before any app sends them.
 - AI steps, "Suggest from text" and agent missions were tested with stand-ins, not with a live AI provider.
 - The builder is made for a mouse and a wide window. Steps can be moved with arrow keys.

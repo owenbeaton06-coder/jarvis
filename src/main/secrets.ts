@@ -6,6 +6,9 @@ import type { SecretName, SecretStatus } from '@shared/types'
 import { secrets } from './db/schema'
 import { now, type Db } from './db/client'
 
+/** What to do when macOS blocks the Keychain (usual after an update): the saved keys are still there. */
+export const UNLOCK_HELP = 'Quit JARVIS from the menu bar, open it again, and click “Always Allow” when macOS asks about “JARVIS Safe Storage”.'
+
 export interface Cipher {
   isAvailable(): boolean
   encrypt(plain: string): Buffer
@@ -55,7 +58,7 @@ export class SecretVault {
   set(name: SecretName, value: string): SecretStatus {
     const v = value.trim()
     if (!v) return this.clear(name)
-    if (!this.cipher.isAvailable()) throw new Error('Secure storage is unavailable on this system; refusing to store the key in plaintext.')
+    if (!this.cipher.isAvailable()) throw new Error(`macOS is blocking JARVIS from its secure storage, so nothing was saved. ${UNLOCK_HELP}`)
     const ciphertext = this.cipher.encrypt(v).toString('base64')
     const hint = v.length > 8 ? v.slice(-4) : null
     this.db

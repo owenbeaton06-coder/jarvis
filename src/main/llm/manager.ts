@@ -1,7 +1,7 @@
 // Single source of truth for "is the AI usable right now?". The UI never infers this from
 // the presence of a key: a provider is only "online" after a real call has succeeded.
 import type { MainEvent, ProviderStatus, Settings } from '@shared/types'
-import type { SecretVault } from '../secrets'
+import { UNLOCK_HELP, type SecretVault } from '../secrets'
 import { AnthropicProvider } from './anthropic'
 import { GROQ_BASE_URL, OpenAICompatProvider } from './openaiCompat'
 import { ProviderError, type LLMProvider } from './provider'
@@ -33,7 +33,7 @@ export class ProviderManager {
     const label = { groq: 'GroqCloud', anthropic: 'Anthropic', openai: 'OpenAI', custom: 'custom provider' }[s.provider]
     if (s.provider !== 'custom' && !this.keyFor(s)) {
       const stored = this.vault.status().find((x) => x.name === s.provider)?.configured
-      return stored ? `The saved ${label} key could not be unlocked from the macOS Keychain (access was refused). Paste the key again.` : `No ${label} API key is configured.`
+      return stored ? `The saved ${label} key is still here, but macOS is blocking JARVIS from unlocking it. ${UNLOCK_HELP}` : `No ${label} API key is configured.`
     }
     if (s.provider === 'custom' && !s.customBaseUrl) return 'The custom provider needs a base URL.'
     if (!this.modelOf(s)) return `Choose a ${label} model.`

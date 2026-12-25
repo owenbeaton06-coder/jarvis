@@ -29,6 +29,6 @@ describe('secret vault', () => {
   it('refuses to store when secure storage is unavailable', () => {
     const r = createRepos(join(mkdtempSync(join(tmpdir(), 'jarvis-')), 's.db'))
     const v = new SecretVault(r.db, { ...xor, isAvailable: () => false })
-    expect(() => v.set('tavily', 'tvly-abc')).toThrow(/Secure storage/)
+    expect(() => v.set('tavily', 'tvly-abc')).toThrow(/nothing was saved.*Always Allow/)
   })
 })

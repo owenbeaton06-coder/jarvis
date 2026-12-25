@@ -33,4 +33,4 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/key.pem" -out "$W/cert.pem
 PASS=$(openssl rand -hex 12)
 openssl pkcs12 -export -inkey "$W/key.pem" -in "$W/cert.pem" -name "$NAME" -out "$W/id.p12" -passout "pass:$PASS" 2>/dev/null
 security import "$W/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$PASS" -T /usr/bin/codesign
-security find-identity -p codesigning | grep "$NAME" && echo "Done. Rebuild JARVIS; from now on its permissions survive rebuilds."
+security find-identity -p codesigning | grep "$NAME" && echo "Done. Rebuild JARVIS; its privacy permissions should then survive rebuilds. (The Keychain still asks once per build.)"

@@ -35,8 +35,8 @@ exports.default = async function (context) {
   }
   // No certificate: sign ad-hoc, but give the app and its helper an explicit designated requirement
   // based on their bundle identifiers instead of the default (a hash of this exact build). macOS
-  // privacy permissions and the Keychain item are tied to that requirement, so they now survive
-  // rebuilds and updates. (Weaker than a certificate, which also proves who built it; fine for a
+  // privacy permissions are tied to that requirement, so they survive rebuilds and updates.
+  // The Keychain is stricter: it lists allowed apps by exact build, so it asks once per build. (Weaker than a certificate, which also proves who built it; fine for a
   // personal build, and a Developer ID release replaces it.)
   console.log('  • JARVIS: ad-hoc signing with a stable identity requirement (permissions survive rebuilds)')
   const req = (id) => `designated => identifier "${id}"`

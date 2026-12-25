@@ -1,7 +1,7 @@
 // Installing, updating and notifications for the JARVIS web app.
 import { useSyncExternalStore } from 'react'
 import { DEFAULT_PUSH, type PushCategory, type PushStatus } from '@shared/mobile'
-import type { WebAccount } from './account'
+import type { WebAccount } from '../account'
 
 interface InstallPrompt extends Event { prompt(): Promise<{ outcome: string }> }
 interface Pwa { update: boolean; install: InstallPrompt | null; online: boolean; installed: boolean }

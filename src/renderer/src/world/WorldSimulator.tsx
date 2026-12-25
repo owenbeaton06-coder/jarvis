@@ -3,7 +3,7 @@
 // labelled with its year and source; projections are labelled as model projections.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Box, GitCompare, Globe2, Loader2, Map as MapIcon, Pause, Play, Plus, RefreshCw, Trash2, Wand2, X } from 'lucide-react'
-import { CHOKEPOINTS, COMMODITIES, INDICATORS, PRESETS, SHOCK_LABEL, type CountryMeta, type ScenarioSpec, type Shock, type ShockType, type SimResult } from '@shared/worldsim'
+import { CHOKEPOINTS, COMMODITIES, INDICATORS, PRESETS, SHOCK_LABEL, type CountryMeta, type ScenarioSpec, type Shock, type ShockType, type SimResult } from '@shared/wsim/core'
 import { moduleTitle } from '@shared/wsim/modules'
 import type { HistoryInput } from '@shared/wsim/history'
 import { call, errText } from '../lib/rpc'

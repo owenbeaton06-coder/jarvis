@@ -1,6 +1,7 @@
 // Identity: every request carries a Supabase access token. It is verified locally against the
 // project's signing keys (JWKS, or the legacy shared secret), and its session must still exist,
 // so signing out or revoking a device takes effect immediately rather than at token expiry.
+import { AuthError } from './common/errors'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose'
 import type { Sql } from './sql'
 
@@ -14,9 +15,7 @@ export interface Verifier {
   verify(token: string): Promise<Principal>
 }
 
-export class AuthError extends Error {
-  readonly statusCode = 401
-}
+export { AuthError }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

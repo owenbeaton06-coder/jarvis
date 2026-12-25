@@ -4,7 +4,7 @@
 // with an honest note, never a placeholder link.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Apple, Check, Laptop, Download as DownloadIcon, Globe, Minus, MonitorSmartphone, Plus, Share, ShieldAlert, ShieldCheck, Smartphone, SquarePlus, X } from 'lucide-react'
-import { usePwa } from '../pwa'
+import { usePwa } from '../app/pwa'
 import { Link, Section } from './ui'
 import { detectPlatform, type Platform } from './platform'
 

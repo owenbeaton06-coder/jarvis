@@ -2,7 +2,7 @@
 // engine. Everything here is fictional and labelled as such.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Eraser, Plus, Save, Trash2 } from 'lucide-react'
-import type { ScenarioSpec, Shock } from '@shared/worldsim'
+import type { ScenarioSpec, Shock } from '@shared/wsim/core'
 import { GRID, blankCountry, potential, sampleWorld, type FictionalCountry, type World } from '@shared/wsim/worlds'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'

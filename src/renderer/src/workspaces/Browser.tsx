@@ -6,7 +6,7 @@ import type { BrowserMode, BrowserState } from '@shared/types'
 import { toolLabel } from '@shared/toolLabels'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
-import { WsHeader } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
 
 const MODES: { id: BrowserMode; label: string; hint: string }[] = [
   { id: 'observe', label: 'Observe only', hint: 'JARVIS can read pages and tabs, but not click, type or navigate.' },

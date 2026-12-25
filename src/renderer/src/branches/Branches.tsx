@@ -8,7 +8,7 @@ import type { PermissionMode } from '@shared/types'
 import { Panel } from '../components/Panel'
 import { call, errText } from '../lib/rpc'
 import { openSettings, toast, useStore } from '../state/store'
-import { WsHeader } from '../workspaces/Workspaces'
+import { WsHeader } from '../components/WsHeader'
 import { openMemoryUniverse } from '../memory/MemoryUniverse'
 
 export const BRANCH_ICON: Record<BranchId, (size: number) => ReactNode> = {

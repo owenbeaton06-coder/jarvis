@@ -2,7 +2,7 @@
 // JARVIS's analysis and follow-up questions; and the side-by-side comparison.
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Sparkles } from 'lucide-react'
-import { METRIC_LABEL, type CountryMeta, type Metric, type ScenarioSpec, type SimResult } from '@shared/worldsim'
+import { METRIC_LABEL, type CountryMeta, type Metric, type ScenarioSpec, type SimResult } from '@shared/wsim/core'
 import { LineChart, SERIES } from '../finance/charts'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Orchestrator, sanitize, toViews } from '../../src/main/llm/orchestrator'
 import type { LLMProvider, NeutralMessage, RunParams, TurnResult } from '../../src/main/llm/provider'
-import { analyzeCommand } from '../../src/main/tools/desktop'
+import { analyzeCommand } from '../../src/main/safety/shell'
 import { effectiveMode } from '../../src/main/tools/registry'
 import { harness } from './helpers'
 

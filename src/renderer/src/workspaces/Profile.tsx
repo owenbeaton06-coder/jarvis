@@ -6,7 +6,8 @@ import { toolLabel } from '@shared/toolLabels'
 import type { MemoryCategory, ProfileView } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { load, toast, updateSettings } from '../state/store'
-import { WsHeader, openRef } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
+import { openRef } from './Workspaces'
 
 export function Profile() {
   const [p, setP] = useState<ProfileView | null>(null)

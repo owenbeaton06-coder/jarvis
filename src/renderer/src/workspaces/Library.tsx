@@ -5,7 +5,7 @@ import { Copy, ExternalLink, FolderOpen, FolderPlus, Loader2, RefreshCw, Search,
 import type { LibraryFile, LibraryHit, LibraryStatus } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { load, send, toast, updateSettings, useStore } from '../state/store'
-import { WsHeader } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
 
 export function Library() {
   const web = window.jarvis.platform === 'web'

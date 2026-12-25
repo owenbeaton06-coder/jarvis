@@ -1,5 +1,5 @@
 // WORLD SIMULATOR 2 — fictional worlds. The user invents every value; the same engine then simulates them.
-import { type Dataset } from '../worldsim'
+import { type Dataset } from './core'
 
 export const GRID = { w: 48, h: 24 }
 export interface FictionalCountry {

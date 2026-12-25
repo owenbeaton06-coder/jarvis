@@ -66,7 +66,7 @@ import type { Attachments } from './llm/orchestrator'
 import type { OutgoingAttachment } from '@shared/types'
 import { IntelService } from './intel'
 import { Notifier } from './notifier'
-import { buildBriefing, spokenBriefing } from './briefing'
+import { buildBriefing, spokenBriefing } from './insight/briefing'
 import { diagnoseGroq, diagnoseVoice, type ExtraCheck } from './diagnostics'
 import { CALENDAR_SERVICE, GMAIL_SERVICE, GOOGLE_ENDPOINTS, GoogleAuth } from './integrations/google/oauth'
 import { calendarSource } from './integrations/calendarSource'
@@ -93,7 +93,8 @@ import { JARVIS_VOICE, PROFILES } from './voice/engine/identity'
 import { phonemizeBritish } from './voice/engine/kokoro'
 import { pronounce, type PronunciationEntry } from './voice/engine/pronunciation'
 import { listMacVoices } from './voice/tts'
-import { contactBookFor, coreHandlers, type Core, type Handlers } from './core/handlers'
+import { contactBookFor } from './contacts/books'
+import { coreHandlers, type Core, type Handlers } from './core/handlers'
 import { AccountService, DEFAULT_SERVER } from './account/service'
 import { DocumentService } from './documents/service'
 import { PerformanceService } from './performance/service'
@@ -4049,7 +4050,7 @@ export class JarvisApp {
       'wsim.country': (iso3: string) => this.world.country(z.string().length(3).parse(iso3)),
       'wsim.countries': () => this.world.dataset().countries,
       'wsim.presets': () => this.world.presets(),
-      'wsim.run': (spec: import('@shared/worldsim').ScenarioSpec, save?: boolean) => this.world.run(spec, save !== false),
+      'wsim.run': (spec: import('@shared/wsim/core').ScenarioSpec, save?: boolean) => this.world.run(spec, save !== false),
       'wsim.plan': (text: string) => this.world.plan(z.string().min(3).max(1000).parse(text)),
       'wsim.list': () => this.world.list(),
       'wsim.get': (id: number) => this.world.get(z.number().int().positive().parse(id)),

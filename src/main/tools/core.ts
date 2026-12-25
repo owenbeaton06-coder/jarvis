@@ -1,6 +1,6 @@
 // Memory, tasks and notes: JARVIS's own data, stored in SQLite.
 import { z } from 'zod'
-import { overviewText, projectOverview } from '../core/intelligence'
+import { overviewText, projectOverview } from '../insight/intelligence'
 import { defineTool, type Tool } from './registry'
 import type { Task } from '@shared/types'
 

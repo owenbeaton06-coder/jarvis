@@ -5,7 +5,8 @@ import { Loader2, Search } from 'lucide-react'
 import type { GraphEdge, GraphNode, GraphNodeType } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
-import { WsHeader, openRef } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
+import { openRef } from './Workspaces'
 
 const TYPES: { id: GraphNodeType; label: string; color: string }[] = [
   { id: 'project', label: 'Projects', color: '#3fe6ff' },

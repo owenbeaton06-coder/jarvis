@@ -7,7 +7,7 @@
 //   the result numbers).
 import type { Worker } from 'node:worker_threads'
 import type Database from 'better-sqlite3'
-import { CHOKEPOINTS, COMMODITIES, INDICATORS, INDICATOR_SOURCE, ORGANIZATIONS, PRESETS, SHOCK_LABEL, latest, MODEL_VERSION, type CountryMeta, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/worldsim'
+import { CHOKEPOINTS, COMMODITIES, INDICATORS, INDICATOR_SOURCE, ORGANIZATIONS, PRESETS, SHOCK_LABEL, latest, MODEL_VERSION, type CountryMeta, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/wsim/core'
 import { EXTRA_SOURCES, pool, refreshExtra } from './sources'
 import { moduleTitle, validateModule } from '@shared/wsim/modules'
 

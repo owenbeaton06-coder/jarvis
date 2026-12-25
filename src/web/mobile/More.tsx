@@ -4,7 +4,7 @@ import { PUSH_CATEGORIES, PUSH_INFO, type MacStatus, type PushCategory } from '@
 import { Notifications } from '@renderer/panels/Notifications'
 import { load, openSettings, openWorkspace, toast, useStore } from '@renderer/state/store'
 import { call, errText } from '@renderer/lib/rpc'
-import { isIOS, usePwa, type Push, type PushState } from '../pwa'
+import { isIOS, usePwa, type Push, type PushState } from '../app/pwa'
 import { RowButton, Sheet } from './ui'
 
 export type MorePage = 'alerts' | 'push' | 'mac' | 'install' | null

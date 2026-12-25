@@ -6,7 +6,7 @@ import { AppWindow, Battery, Bluetooth, CheckCircle2, Loader2, Monitor, Moon, Re
 import type { BluetoothStatus, MacSystemOverview, PermissionInfo, PermissionState, SettingsPane, SystemControl } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
-import { WsHeader } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
 
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(0)} GB`
 

@@ -1,6 +1,6 @@
 import { Droplets, Home, Wind, X } from 'lucide-react'
 import { shortName } from '@shared/weather'
-import { PlaceSearch, removePlace, usePlaces, viewPlace, WeatherIcon } from '../panels/places'
+import { PlaceSearch, removePlace, usePlaces, viewPlace, WeatherIcon } from '../components/places'
 
 /** Every saved city at once, beside the globe that carries their pins. */
 export function EarthWeather() {

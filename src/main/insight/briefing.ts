@@ -1,12 +1,12 @@
 // The daily briefing: one structured snapshot built only from real integrations.
 // Each section is either data or an explicit "unavailable" with the reason and the fix.
 import type { Briefing, BriefingSection, Settings, Task } from '@shared/types'
-import type { Repos } from './db'
-import { projectOverview } from './core/intelligence'
-import type { NativeBridge } from './integrations/native'
-import { fetchWeather } from './integrations/weather'
-import { fetchHeadlines } from './integrations/news'
-import { systemSnapshot } from './integrations/system'
+import type { Repos } from '../db'
+import { projectOverview } from './intelligence'
+import type { NativeBridge } from '../integrations/native'
+import { fetchWeather } from '../integrations/weather'
+import { fetchHeadlines } from '../integrations/news'
+import { systemSnapshot } from '../integrations/system'
 
 async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
   try {
@@ -16,7 +16,7 @@ async function section<T>(f: () => Promise<T>): Promise<BriefingSection<T>> {
   }
 }
 
-export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('./integrations/calendarSource').CalendarSource; /** Performance Intelligence: today's goal priorities and risks. */ goals?: () => { level: 'info' | 'warn' | 'critical'; text: string }[]; /** Set when running off the Mac (website): why Mac-only sections are empty. */ offMac?: string }): Promise<Briefing> {
+export async function buildBriefing(deps: { repos: Repos; native: NativeBridge; settings: Settings; pendingApprovals: number; calendar?: () => import('../integrations/calendarSource').CalendarSource; /** Performance Intelligence: today's goal priorities and risks. */ goals?: () => { level: 'info' | 'warn' | 'critical'; text: string }[]; /** Set when running off the Mac (website): why Mac-only sections are empty. */ offMac?: string }): Promise<Briefing> {
   const { repos, native, settings } = deps
   const now = new Date()
   const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)

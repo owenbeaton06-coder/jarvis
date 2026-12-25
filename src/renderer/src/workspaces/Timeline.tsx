@@ -5,7 +5,8 @@ import { BookMarked, CalendarClock, CheckCircle2, FileText, FolderKanban, Lightb
 import type { TimelineItem, TimelineKind } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { toast, useStore } from '../state/store'
-import { WsHeader, openRef } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
+import { openRef } from './Workspaces'
 
 const KINDS: { id: TimelineKind; label: string; icon: React.ReactNode }[] = [
   { id: 'conversation', label: 'Conversations', icon: <MessageSquare size={13} /> },

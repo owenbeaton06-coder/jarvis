@@ -6,7 +6,7 @@ import '@renderer/styles.css'
 import { WebAccount, type WebConfig } from './account'
 import { AuthScreen } from './Auth'
 import { webBridge } from './bridge'
-import { applyUpdate, Push, startPwa, usePwa, watchErrors } from './pwa'
+import { applyUpdate, Push, startPwa, usePwa, watchErrors } from './app/pwa'
 
 const root = createRoot(document.getElementById('root')!)
 

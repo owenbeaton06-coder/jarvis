@@ -2,7 +2,7 @@
 // resource discovery, a lost supplier) into per-country effects for the shared engine, scaled by that
 // country's real data. Every number the module assumes is a Param with a range and a stated basis, and every
 // exposure it read or calculated is returned as a note. Ranges are deliberately wide: evidence is mixed.
-import { latest, type CountryBase, type Dataset, type Param } from '../worldsim'
+import { latest, type CountryBase, type Dataset, type Param } from './core'
 
 export type Channel = 'growth' | 'inflation' | 'debt' | 'unemployment' | 'exports' | 'migration'
 export interface ChannelItem {

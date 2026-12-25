@@ -8,7 +8,7 @@ import { feature } from 'topojson-client'
 import countries50 from 'world-atlas/countries-50m.json'
 import isoCountries from 'i18n-iso-countries'
 import { Plus, X } from 'lucide-react'
-import { CHOKEPOINTS, type CountryMeta } from '@shared/worldsim'
+import { CHOKEPOINTS, type CountryMeta } from '@shared/wsim/core'
 import { isLite } from '../lib/perf'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

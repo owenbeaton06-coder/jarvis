@@ -7,7 +7,7 @@ import { groupOf } from '@shared/memoryUniverse'
 import type { Repos } from '../db'
 import { redact } from '../db/repos/activity'
 import { cosine, fromBlob } from '../ai/embeddings'
-import { mentions } from '../core/intelligence'
+import { mentions } from '../insight/intelligence'
 
 export const SIMILAR_THRESHOLD = 0.6
 const SIMILAR_PER_NODE = 3

@@ -1,7 +1,7 @@
 // WORLD SIMULATOR 2 — global power index. Nine separate categories built from published statistics; the user
 // sets the weights. There is no objective "power": the choice of indicators and weights is a judgement, and
 // the index says so and shows every input.
-import { IND, ORGANIZATIONS, latest, type Dataset } from '../worldsim'
+import { IND, ORGANIZATIONS, latest, type Dataset } from './core'
 
 export const POWER_CATEGORIES: { id: string; label: string; why: string; parts: { key: string; weight: number; log?: boolean; invert?: boolean }[] }[] = [
   { id: 'economic', label: 'Economic power', why: 'Total output counts most, then output per person.', parts: [{ key: 'gdp', weight: 3, log: true }, { key: 'gdpPpp', weight: 2, log: true }, { key: 'gdpPc', weight: 1, log: true }] },

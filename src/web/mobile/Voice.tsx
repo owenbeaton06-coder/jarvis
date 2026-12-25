@@ -3,7 +3,7 @@ import { MessageSquare, Volume2, VolumeX, X } from 'lucide-react'
 import { Core } from '@renderer/hud/Core'
 import { Approvals } from '@renderer/panels/Approvals'
 import { useStore } from '@renderer/state/store'
-import { cancelListening, meter, setSpeakReplies, speakRepliesEnabled, tapCore } from '@renderer/audio/webVoice'
+import { cancelListening, meter, setSpeakReplies, speakRepliesEnabled, tapCore } from '@renderer/webapp/webVoice'
 
 /** Red dot, elapsed time and live level: never any doubt about whether the microphone is on. */
 function Recording() {

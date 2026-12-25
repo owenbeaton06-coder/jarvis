@@ -2,7 +2,7 @@
 // Population starts from the UN medium projection. Income follows conditional convergence towards a moving
 // technology frontier. Emissions follow income, energy intensity and the clean-energy share; warming follows
 // cumulative CO₂ (IPCC AR6 TCRE) and feeds back as damage. Every parameter is sampled in a Monte Carlo.
-import { latest, rng, type Band, type Dataset, type Param } from '../worldsim'
+import { latest, rng, type Band, type Dataset, type Param } from './core'
 
 export interface FutureInput { name: string; technology: number; population: number; climate: number; growth: number; cooperation: number; energy: number; industry: number }
 export const FUTURE_KNOBS: { id: Exclude<keyof FutureInput, 'name'>; label: string; low: string; high: string }[] = [

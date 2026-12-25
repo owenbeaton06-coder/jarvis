@@ -6,7 +6,7 @@ import { TEMPLATES } from '@shared/visual/spec'
 import { TEMPLATE_DEFS } from '@shared/visual/templates'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
-import { WsHeader } from '../workspaces/Workspaces'
+import { WsHeader } from '../components/WsHeader'
 
 export const BLURB: Record<(typeof TEMPLATES)[number], string> = {
   'black-hole': 'Event horizon, shadow, photon sphere, accretion disk and lensed starlight.',

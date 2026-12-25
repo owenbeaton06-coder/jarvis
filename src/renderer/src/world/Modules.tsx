@@ -2,7 +2,7 @@
 // and shows the engine's result beside them.
 import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2, Play } from 'lucide-react'
-import type { CountryMeta, ScenarioSpec, Shock, SimResult } from '@shared/worldsim'
+import type { CountryMeta, ScenarioSpec, Shock, SimResult } from '@shared/wsim/core'
 import { ADOPTION, HAZARDS, LEVERS, RESOURCES, TECHS, type LeverId } from '@shared/wsim/modules'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'

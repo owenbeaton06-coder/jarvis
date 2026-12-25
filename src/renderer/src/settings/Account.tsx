@@ -1,4 +1,5 @@
 // Settings → Account: the shared JARVIS account (same screen on the Mac and on the website).
+import { isWeb } from '../lib/platform'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Cloud, CloudOff, CreditCard, ExternalLink, Laptop, Loader2, LogOut, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import type { AccountDetails, AccountStatus, BillingStatus, Settings as S } from '@shared/types'
@@ -6,7 +7,6 @@ import { load, toast, updateSettings, useStore } from '../state/store'
 import { call, errText } from '../lib/rpc'
 import { H, Row, Sub } from './Settings'
 
-export const isWeb = () => window.jarvis.platform === 'web'
 
 function when(iso: string | null): string {
   if (!iso) return 'never'

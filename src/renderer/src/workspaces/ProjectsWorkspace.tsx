@@ -5,7 +5,8 @@ import { AlertTriangle, CheckSquare, Flag, Loader2, MessageSquare, Plus, Sparkle
 import type { Milestone, ProjectOverview } from '@shared/types'
 import { call, errText } from '../lib/rpc'
 import { load, send, toast, useStore } from '../state/store'
-import { WsHeader, openRef } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
+import { openRef } from './Workspaces'
 
 export function ProjectsWorkspace() {
   const projects = useStore((s) => s.projects)

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from '../../src/main/core/intelligence'
+import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from '../../src/main/insight/intelligence'
 import { LibraryService, chunkText } from '../../src/main/library'
 import { NativeBridge } from '../../src/main/integrations/native'
 import { harness } from './helpers'

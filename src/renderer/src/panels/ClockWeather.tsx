@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Droplets, Plus, Wind, X } from 'lucide-react'
 import { shortName } from '@shared/weather'
 import { Panel } from '../components/Panel'
-import { PlaceSearch, removePlace, usePlaces, viewPlace, WeatherIcon } from './places'
+import { PlaceSearch, removePlace, usePlaces, viewPlace, WeatherIcon } from '../components/places'
 
 /** `weatherOnly` leaves out the clock (a phone already shows one). */
 export function ClockWeather({ weatherOnly }: { weatherOnly?: boolean }) {

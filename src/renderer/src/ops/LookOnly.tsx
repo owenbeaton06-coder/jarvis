@@ -3,11 +3,12 @@ import { useState } from 'react'
 import { NODES, triggerOf } from '@shared/ops/flow'
 import { EVENTS, type EventType } from '@shared/ops/events'
 import type { ResFull } from '@shared/ops/research'
+import { isWeb } from '../lib/platform'
 import { call } from '../lib/rpc'
 import { Small } from '../security/ui'
 import { Box, Nothing, State, useOps } from './ui'
 
-export const onMac = (): boolean => window.jarvis.platform !== 'web'
+export const onMac = (): boolean => !isWeb()
 export const LookOnlyNote = () => onMac() ? null : <p className="border-b border-white/10 px-3 py-1.5 text-[12.5px] text-muted" data-testid="look-only">Read from your Mac. You can look here; changes are made in the JARVIS Mac app.</p>
 const when = (iso: string) => new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const RUN = { running: ['ok', 'Running'], waiting: ['warn', 'Waiting'], done: ['ok', 'Finished'], failed: ['bad', 'Failed'], cancelled: ['off', 'Stopped'] } as const

@@ -14,7 +14,7 @@ import { SystemWorkspace } from './SystemWorkspace'
 import { VisualGallery } from '../visual/Gallery'
 import { Intelligence } from './Intelligence'
 import { BranchesWorkspace } from '../branches/Branches'
-import { isWeb } from '../settings/Account'
+import { isWeb } from '../lib/platform'
 
 const TABS: { id: WorkspaceId; label: string; icon: ReactNode }[] = [
   { id: 'intelligence', label: 'Intelligence', icon: <BrainCircuit size={15} /> },
@@ -75,18 +75,6 @@ export function Workspaces() {
 function OpenUniverse() {
   useEffect(() => useStore.setState({ workspace: null, centerView: 'knowledge' }), [])
   return null
-}
-
-export function WsHeader({ title, sub, right }: { title: string; sub?: ReactNode; right?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-end gap-3 border-b border-[rgba(var(--accent-rgb),0.1)] px-5 pt-4 pb-3 pr-12">
-      <div className="min-w-0 flex-1">
-        <h2 className="font-display text-[14px] tracking-[0.22em] text-accent uppercase">{title}</h2>
-        {sub && <p className="mt-1 text-[13px] text-muted">{sub}</p>}
-      </div>
-      {right}
-    </div>
-  )
 }
 
 /** Open whatever a timeline/graph item refers to, in the place it lives. */

@@ -1,7 +1,7 @@
 // World Simulator engine: baselines from each country's history, shock transmission (growth, oil, FTA,
 // shipping routes, birth rates), spillovers through gravity trade shares, uncertainty bands, validation.
 import { describe, expect, it } from 'vitest'
-import { gravityShares, countryBase, simulate, PRESETS, type Dataset, type ScenarioSpec } from '../../src/shared/worldsim'
+import { gravityShares, countryBase, simulate, PRESETS, type Dataset, type ScenarioSpec } from '../../src/shared/wsim/core'
 import { validate } from '../../src/main/worldsim/service'
 
 const yrs = (from: number, f: (y: number) => number) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [from + i, f(from + i)]))

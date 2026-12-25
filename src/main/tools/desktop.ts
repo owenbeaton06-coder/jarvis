@@ -1,21 +1,15 @@
 // Desktop control. Everything here is permission-gated; destructive or external actions
 // always require an explicit approval card, and every call is in the activity log.
+import { analyzeCommand, expandPath } from '../safety/shell'
 import { readAny } from '../files/readers'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, renameSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path'
 import { z } from 'zod'
 import { defineTool, type Tool, type ToolContext } from './registry'
 
 // ---------- paths & permissions ----------
-
-export function expandPath(p: string, home: string): string {
-  const t = p.trim()
-  if (t === '~') return home
-  if (t.startsWith('~/')) return join(home, t.slice(2))
-  return isAbsolute(t) ? resolve(t) : resolve(home, t)
-}
 
 const within = (child: string, parent: string) => {
   const r = relative(parent, child)
@@ -31,31 +25,6 @@ export function isPreApproved(path: string, ctx: Pick<ToolContext, 'settings' | 
 const SENSITIVE = [/\/\.ssh(\/|$)/, /\/\.gnupg(\/|$)/, /\/\.aws(\/|$)/, /\/Library\/Keychains(\/|$)/, /\/\.config\/gh(\/|$)/, /\/\.netrc$/, /\/\.env(\.|$)/, /\/Library\/Application Support\/JARVIS(\/|$)/i]
 const isSensitive = (p: string) => SENSITIVE.some((r) => r.test(p))
 
-// ---------- shell safety ----------
-
-const DANGER: [RegExp, string][] = [
-  [/(^|[;&|\s])sudo\b/, 'runs with administrator privileges'],
-  [/(^|[;&|\s])rm\s/, 'deletes files'],
-  [/(^|[;&|\s])(rmdir|unlink|shred|srm)\b/, 'deletes files'],
-  [/(^|[;&|\s])(dd|mkfs|diskutil|fdisk|newfs\w*)\b/, 'modifies disks'],
-  [/(^|[;&|\s])(chmod|chown|chflags)\s+(-R|.*\s\/)/, 'changes permissions recursively or on system paths'],
-  [/(^|[^>])>(?!&|>)\s*[^\s|&;]/, 'overwrites a file via redirection'],
-  [/(curl|wget)[^|]*\|\s*(ba|z|da)?sh\b/, 'pipes a download straight into a shell'],
-  [/(^|[;&|\s])(kill|killall|pkill)\b/, 'terminates processes'],
-  [/(^|[;&|\s])(shutdown|reboot|halt)\b/, 'shuts down or restarts the machine'],
-  [/git\s+(push\s+.*--force|push\s+-f|reset\s+--hard|clean\s+-[a-z]*f)/, 'rewrites or discards git history/changes'],
-  [/(^|[;&|\s])(launchctl|defaults\s+write|osascript|csrutil|spctl|security)\b/, 'changes system configuration'],
-  [/(^|[;&|\s])mv\s/, 'moves/renames files (may overwrite)'],
-  [/(^|[;&|\s])(npm|pnpm|yarn|pip3?|brew|gem|cargo)\s+(install|uninstall|remove|add|publish)\b/, 'installs/removes software or publishes packages'],
-  [/(^|[;&|\s])(ssh|scp|rsync|sftp|ftp|nc|telnet)\b/, 'connects to another machine'],
-  [/(^|[;&|\s])(curl|wget)\b.*(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s)/i, 'sends data to an external service'],
-  [/:\(\)\s*\{\s*:\|:&\s*\};:/, 'fork bomb']
-]
-
-export function analyzeCommand(cmd: string): { danger: boolean; reasons: string[] } {
-  const reasons = [...new Set(DANGER.filter(([r]) => r.test(cmd)).map(([, why]) => why))]
-  return { danger: reasons.length > 0, reasons }
-}
 
 // ---------- applications ----------
 

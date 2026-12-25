@@ -10,7 +10,7 @@ import { BriefingPanel } from './panels/BriefingPanel'
 import { Settings } from './settings/Settings'
 import { Workspaces } from './workspaces/Workspaces'
 import { openSettings, openWorkspace, useStore } from './state/store'
-import { useWebBoot } from './lib/webBoot'
+import { useWebBoot } from './webapp/webBoot'
 import { call } from './lib/rpc'
 import { providerChip } from './lib/status'
 import { WebCore } from './panels/WebCore'
@@ -18,7 +18,7 @@ import { HomeDeck } from './home/HomeDeck'
 import { SystemStatus } from './home/SystemStatus'
 import { SystemNav } from './systems/Systems'
 import { load, toast } from './state/store'
-import { BrandMark } from './components/TopBar'
+import { BrandMark } from './home/TopBar'
 
 export function WebApp() {
   const ready = useStore((s) => s.ready)

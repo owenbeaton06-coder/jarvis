@@ -2,7 +2,7 @@
 // contacts and log interactions — all against the user's own stored contacts (never invented).
 import { z } from 'zod'
 import { KIND_LABEL, INTERACTION_KINDS, followUps, upcomingDates, type Contact } from '@shared/contacts'
-import { contactBookFor } from '../core/handlers'
+import { contactBookFor } from '../contacts/books'
 import { defineTool, type Tool, type ToolContext } from './registry'
 
 const book = (ctx: ToolContext) => {

@@ -3,7 +3,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Principal, Verifier } from '../auth'
-import { AuthError } from '../auth'
+import { AuthError } from '../common/errors'
 import type { Commerce } from '../commerce'
 import type { Sql } from '../sql'
 import { OwenAccounts } from './accounts'

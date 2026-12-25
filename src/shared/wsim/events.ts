@@ -1,6 +1,6 @@
 // WORLD SIMULATOR 2 — world event timeline. Documented events only, each with a public reference. Dates are the
 // commonly used ones; the text is a short neutral summary. sim links an event to something to simulate.
-import type { ScenarioSpec } from '../worldsim'
+import type { ScenarioSpec } from './core'
 import type { HistoryInput } from './history'
 
 export type EventCategory = 'economy' | 'technology' | 'politics' | 'demography' | 'environment' | 'trade'

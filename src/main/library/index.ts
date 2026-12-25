@@ -8,7 +8,7 @@ import type { Repos } from '../db'
 import { FileIntel } from '../files/service'
 import type { NativeBridge } from '../integrations/native'
 import type { MemoryService } from '../memory/service'
-import { expandPath } from '../tools/desktop'
+import { expandPath } from '../safety/shell'
 
 export { chunkText } from '../files/indexer'
 

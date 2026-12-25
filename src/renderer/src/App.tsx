@@ -3,7 +3,7 @@ import { Boundary } from './components/Boundary'
 import { Palette } from './ops/Palette'
 import { ContextPanel } from './ops/ContextPanel'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { TopBar } from './components/TopBar'
+import { TopBar } from './home/TopBar'
 // The Development Centre (Monaco, xterm) loads only when you open it.
 const DevCentre = lazy(() => import('./devcentre/DevCentre').then((m) => ({ default: m.DevCentre })))
 import { Toasts } from './components/Toasts'

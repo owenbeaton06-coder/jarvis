@@ -7,7 +7,7 @@ import type { CompanionState, InterfaceMode, QuickActionId, Settings as S, Smart
 import { updateSettings } from '../state/store'
 import { call } from '../lib/rpc'
 import { H, Row, Seg, Sub, Toggle } from './Settings'
-import { QUICK_ACTIONS } from '../companion/CommandRoot'
+import { QUICK_ACTIONS } from '../lib/quickActions'
 
 /** A slider that shows its value live and saves at most ~7 times a second while dragging. */
 function Range(p: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format?: (v: number) => string }) {

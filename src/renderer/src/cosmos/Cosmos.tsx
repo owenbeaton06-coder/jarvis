@@ -5,7 +5,7 @@ import { BASIS, OBJECTS, SOURCES, TIMELINE, UNCERTAINTY, type Obj, type Scale } 
 import { CASES, TOPICS, type Tag } from './library'
 import { createScene, type Mode, type Options } from './scene'
 import { shortName } from '@shared/weather'
-import { usePlaces, viewPlace } from '../panels/places'
+import { usePlaces, viewPlace } from '../components/places'
 import { EarthWeather } from './EarthWeather'
 import './cosmos.css'
 

@@ -7,7 +7,7 @@ import { AlarmClock, Bot, Clapperboard, CheckCircle2, Code2, Radar, Workflow, Ci
 import { describeRule, type Job, type JobEvent, type JobStatus } from '@shared/jobs'
 import { call, errText } from '../lib/rpc'
 import { toast, updateSettings, useStore } from '../state/store'
-import { WsHeader } from './Workspaces'
+import { WsHeader } from '../components/WsHeader'
 
 const GROUPS: { title: string; statuses: JobStatus[] }[] = [
   { title: 'Waiting for you', statuses: ['awaiting_approval'] },

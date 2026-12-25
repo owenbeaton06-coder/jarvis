@@ -2,7 +2,7 @@
 // full run history, and JARVIS's own suggestions of what to test next.
 import { useEffect, useState } from 'react'
 import { Copy, FolderPlus, GitCompare, Lightbulb, Pencil, Trash2 } from 'lucide-react'
-import type { CountryMeta, ScenarioSpec } from '@shared/worldsim'
+import type { CountryMeta, ScenarioSpec } from '@shared/wsim/core'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
 import { Section } from './parts'

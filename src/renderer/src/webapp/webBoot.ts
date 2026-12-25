@@ -1,8 +1,8 @@
 // Start-up shared by the website's desktop and phone layouts.
 import { useEffect } from 'react'
-import { startWebVoice } from '../audio/webVoice'
+import { startWebVoice } from './webVoice'
 import { handleEvent, load, openSettings, toast, useStore } from '../state/store'
-import { errText } from './rpc'
+import { errText } from '../lib/rpc'
 
 export function useWebBoot(): void {
   const settings = useStore((s) => s.settings)

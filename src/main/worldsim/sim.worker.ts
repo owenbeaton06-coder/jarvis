@@ -1,6 +1,6 @@
 // World Simulator runs off the main thread (Monte Carlo over ~200 economies must never freeze JARVIS).
 import { parentPort } from 'node:worker_threads'
-import { simulate, type Dataset, type ScenarioSpec } from '@shared/worldsim'
+import { simulate, type Dataset, type ScenarioSpec } from '@shared/wsim/core'
 import { simulateFuture, type FutureInput } from '@shared/wsim/futures'
 
 let ds: Dataset | null = null

@@ -4,7 +4,7 @@
 // • Our World in Data: Maddison Project Database 2023, population with UN projections, reserves, temperature.
 // • IMF DataMapper: World Economic Outlook growth, inflation and government debt, including projections.
 import type Database from 'better-sqlite3'
-import { INDICATORS } from '@shared/worldsim'
+import { INDICATORS } from '@shared/wsim/core'
 
 type Get = (url: string) => Promise<string>
 const now = () => new Date().toISOString()

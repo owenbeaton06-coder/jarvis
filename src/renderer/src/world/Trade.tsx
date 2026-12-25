@@ -1,7 +1,7 @@
 // Trade and supply chains: observed goods trade by partner and product, what a country depends on, animated
 // flows on the map, and what happens when a supplier cuts back.
 import { useEffect, useMemo, useState } from 'react'
-import type { CountryMeta } from '@shared/worldsim'
+import type { CountryMeta } from '@shared/wsim/core'
 import { call, errText } from '../lib/rpc'
 import { toast } from '../state/store'
 import { Empty, Page, RunButton, opts, useRun, type Ran } from './Modules'

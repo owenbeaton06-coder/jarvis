@@ -15,9 +15,10 @@ import { memoryUniverse } from '../memory/universe'
 import type { PlaceIndex } from '../integrations/places'
 import { fetchHeadlines } from '../integrations/news'
 import { CommandCentre, type CommandSources } from './command'
-import { ContactsService, contactInput } from './contacts'
+import { contactBooks } from '../contacts/books'
+import { ContactsService, contactInput } from '../contacts/service'
 import { z } from 'zod'
-import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from './intelligence'
+import { knowledgeGraph, profileView, projectOverview, resetProfile, timeline } from '../insight/intelligence'
 
 export type Handlers = { [M in RpcMethod]: (...args: Parameters<Rpc[M]>) => ReturnType<Rpc[M]> | Promise<Awaited<ReturnType<Rpc[M]>>> }
 
@@ -36,9 +37,6 @@ export interface Core {
   commandSources?: CommandSources
 }
 const centres = new WeakMap<object, CommandCentre>()
-const contactBooks = new WeakMap<object, ContactsService>()
-/** The contacts service for a database (created by coreHandlers). */
-export const contactBookFor = (repos: Repos): ContactsService | null => contactBooks.get(repos) ?? null
 
 type Entity = Extract<MainEvent, { type: 'data-changed' }>['entity']
 

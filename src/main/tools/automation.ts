@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs'
 import { basename } from 'node:path'
 import { z } from 'zod'
 import { defineTool, type Tool } from './registry'
-import { expandPath, isPreApproved, scrubEnv } from './desktop'
+import { expandPath } from '../safety/shell'
+import { isPreApproved, scrubEnv } from './desktop'
 
 const run = (cmd: string, args: string[], timeout = 15000) =>
   new Promise<string>((res, rej) => execFile(cmd, args, { timeout, maxBuffer: 16 * 1024 * 1024 }, (e, out, err) => (e ? rej(new Error((err || e.message).toString().trim())) : res(out.toString()))))

@@ -5,7 +5,7 @@
 import type { Repos } from '../db'
 import type { CalendarEvent, MailOverview, PriorityMail, Reminder, Task } from '@shared/types'
 import { changesSince, greeting, prioritise, recommend, snapshotOf, daysUntil, type CommandOverview, type Level, type ProjectSignal, type Snapshot, type SourceState } from '@shared/command'
-import { projectOverview } from './intelligence'
+import { projectOverview } from '../insight/intelligence'
 
 export interface CommandSources {
   mail?: () => Promise<{ list: PriorityMail[]; overview: MailOverview | null }>

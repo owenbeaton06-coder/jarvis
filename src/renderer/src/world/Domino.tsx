@@ -1,7 +1,7 @@
 // The domino effect: event → direct consequences → knock-on effects at home → trade partners → their partners.
 // Built from the engine's own stages (at the most likely parameters); ranges come from the Monte Carlo runs.
 import { useMemo, useState } from 'react'
-import { SHOCK_LABEL, type SimResult } from '@shared/worldsim'
+import { SHOCK_LABEL, type SimResult } from '@shared/wsim/core'
 import { moduleTitle } from '@shared/wsim/modules'
 import { sign, useName } from './parts'
 

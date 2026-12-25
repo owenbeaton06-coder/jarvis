@@ -6,7 +6,7 @@ import { BookOpen, Globe, ListTodo, Mic, Newspaper, Square, Volume2, VolumeX } f
 import { HoloCore } from '../hud/HoloCore'
 import { load, send, useStore } from '../state/store'
 import { call } from '../lib/rpc'
-import { setSpeakReplies, speakRepliesEnabled, stopSpeaking, tapCore } from '../audio/webVoice'
+import { setSpeakReplies, speakRepliesEnabled, stopSpeaking, tapCore } from '../webapp/webVoice'
 
 const STATE_TEXT = { idle: 'Standby', listening: 'Listening', processing: 'Processing', speaking: 'Speaking', executing: 'Executing', error: 'Attention' } as const
 

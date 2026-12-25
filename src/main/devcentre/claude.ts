@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { AGENT_ROLES, type AgentItem, type AgentMode, type AgentRole, type AgentSession, type ClaudeInstall, type DevEvent } from '@shared/devcentre'
-import { analyzeCommand } from '../tools/desktop'
+import { analyzeCommand } from '../safety/shell'
 import { devEnv, which } from './env'
 import { isSensitive } from './files'
 

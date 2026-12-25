@@ -1,7 +1,7 @@
 // Alternative history (recorded path against a speculative one) and the timeline of documented events.
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
-import type { CountryMeta, ScenarioSpec } from '@shared/worldsim'
+import type { CountryMeta, ScenarioSpec } from '@shared/wsim/core'
 import type { EventCategory, WorldEvent } from '@shared/wsim/events'
 import { HISTORY_PRESETS, type HistoryChange, type HistoryInput, type HistoryResult } from '@shared/wsim/history'
 import { LineChart, SERIES } from '../finance/charts'

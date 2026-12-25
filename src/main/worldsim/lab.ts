@@ -2,7 +2,7 @@
 // futures, alternative history, the power index, fictional worlds, the event timeline, projects, reports, and
 // JARVIS's own analysis (suggestions, reality checks, alternatives). Everything here is computed from stored
 // data and results; AI is never needed and never supplies a number.
-import { COMMODITIES, CHOKEPOINTS, MODEL_VERSION, latest, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/worldsim'
+import { COMMODITIES, CHOKEPOINTS, MODEL_VERSION, latest, type Dataset, type ScenarioSpec, type Shock, type SimResult } from '@shared/wsim/core'
 import { EVENTS, type WorldEvent } from '@shared/wsim/events'
 import { FUTURE_KNOBS, FUTURE_PRESETS, MILESTONES, type FutureInput, type FutureResult } from '@shared/wsim/futures'
 import { HISTORY_PRESETS, simulateHistory, type HistoryInput, type HistoryResult, type LongSeries } from '@shared/wsim/history'

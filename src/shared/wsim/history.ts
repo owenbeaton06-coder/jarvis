@@ -1,6 +1,6 @@
 // WORLD SIMULATOR 2 — alternative history. The recorded path is the Maddison Project Database (2023) income
 // per person and population; the alternative path changes one assumption and is speculation by construction.
-import { rng, type Band } from '../worldsim'
+import { rng, type Band } from './core'
 
 export type LongSeries = Record<string, Record<number, number>>
 export type HistoryChange =

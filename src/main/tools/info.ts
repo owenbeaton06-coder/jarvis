@@ -533,7 +533,7 @@ export const infoTools: Tool[] = [
     risk: 'safe',
     describe: () => ({ title: 'Daily briefing', detail: '' }),
     run: async (_i, ctx) => {
-      const { buildBriefing, briefingText } = await import('../briefing')
+      const { buildBriefing, briefingText } = await import('../insight/briefing')
       const b = await buildBriefing({ repos: ctx.repos, native: ctx.native, settings: ctx.settings(), pendingApprovals: 0, calendar: ctx.calendar })
       ctx.emit({ type: 'show-briefing' })
       return {
